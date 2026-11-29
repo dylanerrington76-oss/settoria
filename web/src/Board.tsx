@@ -4,6 +4,7 @@ import { Glyph, PieceShadow, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, i
 import { DesertArt, DesertDefs, DesertRobberShade } from './DesertArt';
 import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
+import { seenBoard } from './mist';
 import { GameView, Terrain, Vertex } from './types';
 
 const S = 64; // pixels per hex radius (board units are multiples of this)
@@ -24,6 +25,8 @@ export const STYLE: Record<Terrain, Style> = {
   volcano: { center: '#6b5b55', edge: '#4a3c38', border: '#2f2421', hi: '#9a7f74' },
   gold: { center: '#d9a63c', edge: '#c48a2e', border: '#b46f22', hi: '#f2c747' },
 };
+/** A hex that is face down: cool grey, with the fog drawn over it (`MistArt`). It is not a terrain, so it is not in `STYLE`. */
+const MIST_STYLE: Style = { center: '#d3dce2', edge: '#a8b6c0', border: '#7f909c', hi: '#eef3f6' };
 export const RES_OF: Record<Terrain, number | null> = { hills: 0, forest: 1, mountains: 2, fields: 3, pasture: 4, desert: null, volcano: null, gold: null };
 export const ART: Record<Terrain, { fill: string; fill2: string; stroke?: string }> = {
   hills: { fill: '#f9d3c4', fill2: '#f0b3a0', stroke: '#e48b72' },
@@ -35,6 +38,31 @@ export const ART: Record<Terrain, { fill: string; fill2: string; stroke?: string
   volcano: { fill: '#000', fill2: '#000' },
   gold: { fill: '#000', fill2: '#000' },
 };
+
+/** The fog on a hex under mist: soft white clouds and a question mark. Centred on the hex at (cx, cy), at the board's scale. */
+export function MistArt({ cx, cy, scale = S }: { cx: number; cy: number; scale?: number }) {
+  const u = scale;
+  // [x, y, radius, opacity] in hex radii from the centre
+  const puffs: [number, number, number, number][] = [
+    [-0.42, 0.14, 0.34, 0.5],
+    [0.08, -0.2, 0.4, 0.55],
+    [0.44, 0.1, 0.32, 0.5],
+    [-0.08, 0.34, 0.36, 0.5],
+    [-0.4, -0.3, 0.26, 0.4],
+    [0.42, -0.36, 0.24, 0.4],
+    [0.0, 0.0, 0.3, 0.35],
+  ];
+  return (
+    <g pointerEvents="none">
+      {puffs.map(([dx, dy, r, o], k) => (
+        <circle key={k} cx={cx + dx * u} cy={cy + dy * u} r={r * u} fill="#fff" opacity={o} />
+      ))}
+      <text x={cx} y={cy} dy="0.36em" textAnchor="middle" fontSize={0.6 * u} fontWeight="800" fill="#62758a" opacity=".85">
+        ?
+      </text>
+    </g>
+  );
+}
 
 /** Where corner `i` (0 to 5, clockwise from the upper right) of a hex of radius `r` is. The server numbers a volcano's corners `i + 1`. */
 export function hexCorner(cx: number, cy: number, r: number, i: number): [number, number] {
@@ -457,6 +485,10 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
             <stop offset="1" stopColor={STYLE[t].edge} />
           </radialGradient>
         ))}
+        <radialGradient id="g-mist" cx="50%" cy="46%" r="62%">
+          <stop offset="0" stopColor={MIST_STYLE.center} />
+          <stop offset="1" stopColor={MIST_STYLE.edge} />
+        </radialGradient>
         <DesertDefs uid="bd" scale={S} />
         {/* black copies of the resource symbols: drawn translucent and a little lower, they are the symbols' shadows */}
         {[0, 1, 2, 3, 4].map((r) => (
@@ -534,9 +566,10 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
       {board.hexes.map((h, i) => {
         const cx = h.x * S;
         const cy = h.y * S;
-        const st = STYLE[h.terrain];
-        const res = RES_OF[h.terrain];
-        const art = ART[h.terrain];
+        const under = h.terrain === 'mist';
+        const st = h.terrain === 'mist' ? MIST_STYLE : STYLE[h.terrain];
+        const res = h.terrain === 'mist' ? null : RES_OF[h.terrain];
+        const art = h.terrain === 'mist' ? ART.desert : ART[h.terrain];
         const hot = h.number === 6 || h.number === 8;
         const pips = h.number ? 6 - Math.abs(7 - h.number) : 0;
         const ty = cy + 0.31 * S;
@@ -580,6 +613,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
             )}
             {h.terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} numbers={false} />}
             {h.terrain === 'gold' && <GoldArt cx={cx} cy={cy} />}
+            {under && <MistArt cx={cx} cy={cy} />}
 
             {/* number token */}
             {h.number !== null && (
@@ -655,6 +689,8 @@ function BridgePlanks({ a, b, stroke }: { a: Vertex; b: Vertex; stroke: string }
 export default function Board({ view, vertexTargets, edgeTargets, hexTargets, showPips = true, onVertex, onEdge, onHex, zoomApi, onZoomEdge }: Props) {
   const board = useStableBoard(view.board);
   const geo = useMemo(() => computeGeometry(board), [board]);
+  // What the hexes turned over so far are (the board itself always says "mist"); the same object as `board` until one is.
+  const seen = useMemo(() => seenBoard(board, view.revealed), [board, view.revealed]);
   const { box } = geo;
   const { ref, scale, size } = useScreenScale(box);
   // Zoom and pan move the two layers inside the host; nothing outside the board is touched (see mapZoom.ts).
@@ -670,7 +706,7 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
     <div ref={ref} className={'board' + (zoom > 1 ? ' zoomed' : '')} role="img" aria-label="Catan board" {...handlers}>
       <div ref={staticLayer} className="board-static">
         <svg className="board-svg" viewBox={viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
-          <BoardStatic board={board} geo={geo} showPips={showPips} />
+          <BoardStatic board={seen} geo={geo} showPips={showPips} />
         </svg>
       </div>
       <svg className="board-svg board-overlay" viewBox={viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
@@ -747,9 +783,10 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
           {/* robber */}
           {(() => {
             const h = board.hexes[view.robber];
+            const desert = seen.hexes[view.robber].terrain === 'desert';
             return (
               <>
-              {h.terrain === 'desert' && <DesertRobberShade x={h.x * S - 0.5 * S} y={h.y * S + 0.06 * S + 20} uid="bo" />}
+              {desert && <DesertRobberShade x={h.x * S - 0.5 * S} y={h.y * S + 0.06 * S + 20} uid="bo" />}
               <g transform={`translate(${h.x * S - 0.5 * S} ${h.y * S + 0.06 * S}) scale(1.18)`} className="robber">
                 <path
                   d="M-14 14 C-16 4 -9 -2 0 -2 C9 -2 16 4 14 14 C10 19 -10 19 -14 14Z M-11 -11 A11 10.5 0 1 1 11 -11 A11 10.5 0 1 1 -11 -11Z"

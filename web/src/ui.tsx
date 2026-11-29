@@ -46,6 +46,7 @@ import {
 } from './types';
 import { changedCount, settingsRows } from './GameSettings';
 import { formatPostgame, postgamePercent } from './postgame';
+import { TERRAIN_NAMES, seenTerrain } from './mist';
 
 /** Small color swatch; with no color it is an empty outline (an open seat). */
 export function Chip({ color, name }: { color?: string; name?: string }) {
@@ -149,13 +150,17 @@ export function VolcanoBar({ v, onPick }: { v: GameView; onPick: (res: number) =
   if (!vol) return null;
   const mine = vol.player === v.you;
   const who = v.players[vol.player];
-  const gold = v.board.hexes[vol.hex]?.terrain === 'gold';
+  const gold = seenTerrain(v.board, v.revealed, vol.hex) === 'gold';
   const place = gold ? 'a gold field' : 'a volcano';
   return (
     <section className={gold ? 'volcano-bar gold' : 'volcano-bar'} aria-label={gold ? 'Gold' : 'Volcano'} aria-live="polite">
       <h2>
         <span aria-hidden="true">{gold ? '🪙' : '🌋'}</span>{' '}
-        {vol.setup
+        {vol.mist
+          ? mine
+            ? `The mist lifts from ${place}! Pick a free resource`
+            : `${who.name} turned over ${place} and is picking a free resource`
+          : vol.setup
           ? mine
             ? `Your settlement is next to ${place}! Pick a free resource`
             : `${who.name} is picking a free resource for their settlement next to ${place}`
@@ -427,7 +432,7 @@ export function AlchemistDialog({ onClose, onPick }: { onClose: () => void; onPi
 /** "1 point", "2 points". */
 const pts = (n: number): string => `${n} point${n === 1 ? '' : 's'}`;
 
-export function RulesDialog({ settings, volcano, gold, onClose }: { settings: Settings; volcano?: boolean; gold?: boolean; onClose: () => void }) {
+export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settings: Settings; volcano?: boolean; gold?: boolean; mist?: boolean; onClose: () => void }) {
   const row = (label: ReactNode, cost: Res) => (
     <div className="cost-row">
       <span>{label}</span>
@@ -489,6 +494,14 @@ export function RulesDialog({ settings, volcano, gold, onClose }: { settings: Se
             Gold: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Nothing
             erupts, so buildings next to gold are never at risk. The robber on the gold stops the free cards. Gold makes no cards of its own,
             so your last starting settlement gets 1 free card of your choice for each gold field it touches.
+          </li>
+        )}
+        {mist && (
+          <li>
+            Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement may be next to
+            one, and the robber can't go there. A road or bridge that reaches a corner of a hex with mist turns it over for everyone and
+            pays the builder 1 card of what it makes (a desert pays nothing). Turning over a gold field or a volcano gives 1 free card of your
+            choice instead, and no lava flows.
           </li>
         )}
         <li>
@@ -975,6 +988,26 @@ function describe(e: LogEvent, v: GameView): ReactNode {
       );
     case 'gold_blocked':
       return 'gold resources blocked by robber';
+    case 'mist_lifted':
+      return (
+        <>
+          {` turned over ${TERRAIN_NAMES[e.terrain]} under the mist`}
+          {e.card !== null ? (
+            <>
+              {' and took a '}
+              <MiniCard res={e.card} />
+            </>
+          ) : e.terrain === 'gold' || e.terrain === 'volcano' ? ' and picks a free resource' : e.terrain === 'desert' ? ': nothing there' : ': the bank had none left'}
+        </>
+      );
+    case 'mist_picked':
+      return (
+        <>
+          {' took a free '}
+          <MiniCard res={e.resource} />
+          {' for the hex they turned over'}
+        </>
+      );
     case 'volcano_bank_empty':
       return 'The bank is out of cards: the rest of the picks were dropped';
     case 'lava_flow': {

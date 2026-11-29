@@ -10,6 +10,7 @@ file format and the `validate` command.
 - [The map editor](#the-map-editor)
 - [The map file](#the-map-file)
 - [Volcanoes and gold](#volcanoes-and-gold)
+- [Mist](#mist)
 - [Checking a map: `validate`](#checking-a-map-validate)
 
 ## Maps that come with the game
@@ -82,6 +83,7 @@ remove it. Ctrl+Z and Ctrl+Shift+Z undo and redo, the wheel zooms and dragging t
 | Desert | a hex with `"terrain": "desert"` |
 | Volcano | a numbered hex with `"terrain": "volcano"`: free resources, then lava (see [Volcanoes and gold](#volcanoes-and-gold)) |
 | Gold | a numbered hex with `"terrain": "gold"`: free resources, no lava |
+| Mist (the **Mist** button, or the M key, with a hex selected) | `"mist": true` on the hex. The hex keeps its terrain and number in the editor, drawn under a thin fog; in a game nobody sees them until a road reaches it (see [Mist](#mist)) |
 | Port | a harbour on the coast of a hex, its kind dealt at random (a port can only sit on a coast edge; a hex placed against it removes it) |
 
 Striped means "dealt at random" everywhere in the editor. The `terrain_pool`, `token_pool` and harbour `pool` are worked
@@ -156,6 +158,24 @@ Both are written like any other terrain, either on a hex (`"terrain": "volcano"`
   gold included, so it won't object to a map with no resource hexes at all; it does warn when one of the five
   resources has no hex (*missing resource*). Give a map with volcanoes ordinary resource hexes as well, because lava
   wrecks what is built beside a volcano.
+
+## Mist
+
+Any hex can say `"mist": true` (`false`, the default, may be left out):
+
+    { "q": 1, "r": 0, "terrain": "gold", "mist": true }
+
+It can go on a fixed or a dealt hex, with or without a number: the terrain and token are dealt as usual, and then hidden from
+the players until a road or bridge reaches the hex. The rules are in [Rules](Rules.md#mist); what a map author needs to know:
+
+- **No starting settlement may touch a hex under mist**, so the room for the starting settlements is counted without
+  the corners of those hexes (`validate` and the editor both do this, exactly, and the default player range follows it). A map
+  with too much mist for its players to place their starting settlements is an error (*not enough settlement room*), like
+  any other map without room.
+- If every desert on the map is under mist, the robber still starts on one of them, and that hex is turned over.
+  Otherwise a desert that is not under mist is chosen. `robber_start` is turned over too if it names a hex under mist.
+- `examples/maps/fog-isles.json` is a small example: the Standard layout with mist on its six corner hexes, one of them gold.
+- The `"mist"` field is new: a server from before it refuses a map that has one (unknown fields are errors).
 
 ## Checking a map: `validate`
 

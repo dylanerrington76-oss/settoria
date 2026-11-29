@@ -13,6 +13,12 @@ impl Game {
                 .all(|&n| self.buildings[n].is_none())
     }
 
+    /// Where a starting settlement may go: a free corner that no hex under mist touches. (Later settlements need no
+    /// such check: they have to be joined to a road, and the road turned over the mist around its ends.)
+    pub fn setup_spot_free(&self, v: usize) -> bool {
+        self.settlement_free(v) && !self.touches_mist(v)
+    }
+
     pub fn settlement_connected(&self, p: PlayerId, v: usize) -> bool {
         self.settlement_free(v)
             && self.board.vertices[v]
@@ -86,7 +92,7 @@ impl Game {
                         .collect();
                 } else {
                     l.settlements = (0..self.buildings.len())
-                        .filter(|&v| self.settlement_free(v))
+                        .filter(|&v| self.setup_spot_free(v))
                         .collect();
                 }
             }
@@ -125,9 +131,13 @@ impl Game {
 
     /// Hexes where `p` may put the robber. With Friendly Robber on, a hex is off limits
     /// if any other player with `Settings::friendly_robber_max_vp` or fewer visible points has a
-    /// building on it (unless that would leave nowhere to go).
+    /// building on it (unless that would leave nowhere to go). A hex under mist is off limits too: nobody can have a
+    /// building beside it, and moving the robber there would show what it is (again unless nowhere else is left).
     pub fn robber_hexes(&self, p: PlayerId) -> Vec<usize> {
-        let all: Vec<usize> = (0..self.board.hexes.len()).filter(|&h| h != self.robber).collect();
+        let mut all: Vec<usize> = (0..self.board.hexes.len()).filter(|&h| h != self.robber && !self.hex_hidden(h)).collect();
+        if all.is_empty() {
+            all = (0..self.board.hexes.len()).filter(|&h| h != self.robber).collect();
+        }
         if !self.settings.friendly_robber {
             return all;
         }

@@ -14,6 +14,7 @@
 //! | `dev_cards.rs` | buying and playing development cards, the Monopoly lock |
 //! | `robber.rs` | the 7: discarding, moving the robber, stealing |
 //! | `volcano.rs` | volcanoes and gold: the free picks, the lava |
+//! | `mist.rs` | mist: hexes that start face down, and the free card a road earns by turning one over |
 //! | `trade.rs` | harbours, bank trades, offers between players |
 //! | `scoring.rs` | points, Longest Road, Largest Army, winning |
 //! | `clock.rs`, `timeout.rs` | the countdowns, and the move played for a player who ran out of time |
@@ -28,6 +29,7 @@ mod build;
 mod clock;
 mod dev_cards;
 mod legal;
+mod mist;
 mod player;
 mod robber;
 mod scoring;
@@ -50,6 +52,7 @@ pub use settings::Settings;
 pub use trade::Reply;
 pub use view::{GameView, LOG_WINDOW};
 use clock::Clock;
+use mist::MistPick;
 use player::{Player, PlayerStats};
 use trade::Trade;
 use view::{HarbourView, Legal, VpBreakdown};
@@ -132,6 +135,14 @@ pub struct Game {
     /// (one card each, no eruption). The picks use the volcano phase; when they are done the game goes back to
     /// `Phase::Setup`, where that player still has a road to place.
     pub setup_pick: bool,
+    /// Per hex (in the order of `board.hexes`): whether it is still under mist, that is, face down. A hex the map
+    /// marks with `mist` starts face down (except the one the robber starts on) and is turned over by the first road
+    /// or bridge that reaches one of its corners (see `mist.rs`).
+    pub mist: Vec<bool>,
+    /// Set while a player picks the free cards that turning over gold or volcano hexes with a road earned them. The
+    /// picks use the volcano phase (`volcano_queue` holds the hexes still to pick for); when they are done the game
+    /// goes back to `resume`.
+    pub mist_pick: Option<MistPick>,
     /// Settlements that were cities until lava hit them while their owner had no settlement piece left to
     /// put in their place. The settlement stands anyway but is on loan: it holds no piece from the stock,
     /// and its owner may build no other city until it is upgraded again (repaired).

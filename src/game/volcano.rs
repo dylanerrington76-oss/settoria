@@ -85,12 +85,15 @@ impl Game {
             if let Some(hex) = self.volcano_active.take() {
                 // (the volcanoes beside a starting settlement only give their card; they don't erupt. Neither
                 // does gold: it gives its card and that is all)
-                if !self.setup_pick && self.board.hexes[hex].terrain.is_volcano() {
+                if !self.setup_pick && self.mist_pick.is_none() && self.board.hexes[hex].terrain.is_volcano() {
                     self.erupt(hex);
                 }
             }
             if self.volcano_queue.is_empty() {
-                if self.setup_pick {
+                if let Some(m) = self.mist_pick.take() {
+                    // The free picks for hexes a road turned over are done: back to what the player was doing.
+                    self.phase = m.resume;
+                } else if self.setup_pick {
                     // Back to setup: the player still has the road for their settlement to place.
                     self.setup_pick = false;
                     self.phase = Phase::Setup;
@@ -101,6 +104,13 @@ impl Game {
                 return;
             }
             let hex = self.volcano_queue.remove(0);
+            if let Some(m) = self.mist_pick {
+                // A hex a road turned over: one free pick for whoever built the road. Nobody need be on the hex,
+                // and the robber can't be (it never goes to a hex under mist), and a volcano doesn't erupt.
+                self.volcano_active = Some(hex);
+                self.volcano_picks = vec![(m.player, 1)];
+                continue;
+            }
             // A volcano nobody is on doesn't erupt. (This is checked as each one comes up, not when the dice
             // were rolled: the lava of an earlier volcano may just have wrecked the last building here.)
             if !self.volcano_occupied(hex) {
@@ -140,8 +150,9 @@ impl Game {
         }
         self.bank[r] -= 1;
         self.players[p].hand[r] += 1;
-        if !self.setup_pick {
-            // (a starting card is not dice income, like the cards a last starting settlement collects)
+        if !self.setup_pick && self.mist_pick.is_none() {
+            // (a starting card is not dice income, like the cards a last starting settlement collects; nor is
+            // the card for turning over a hex)
             self.add_dice_income(p, 1);
         }
         self.volcano_picks[0].1 -= 1;
@@ -149,7 +160,9 @@ impl Game {
             self.volcano_picks.remove(0);
         }
         let from_gold = matches!(self.volcano_active, Some(h) if self.board.hexes[h].terrain.is_gold());
-        if from_gold {
+        if self.mist_pick.is_some() {
+            self.log(LogEvent::MistPicked { player: p, resource: r });
+        } else if from_gold {
             self.log(LogEvent::GoldPicked { player: p, resource: r });
         } else {
             self.log(LogEvent::VolcanoPicked { player: p, resource: r });

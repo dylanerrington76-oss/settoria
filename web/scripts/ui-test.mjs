@@ -1,5 +1,6 @@
 // Renders real components to HTML in Node (no browser) and checks what the person would read.
 //
+//   npm test
 //
 // The components are bundled with Vite's server-side build, so this uses nothing that isn't already a
 // dependency of the app. It checks the text and the enabled/disabled state of what is rendered; clicking is
@@ -32,7 +33,7 @@ writeFileSync(file, code);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const ui = await import(pathToFileURL(file).href);
-const { Lobby, GameScreen, Board, Log, settingsDifferences, DEFAULT_SETTINGS, fixture } = ui;
+const { Lobby, GameScreen, Board, Log, settingsDifferences, DEFAULT_SETTINGS, fixture, seenBoard } = ui;
 
 globalThis.location = { host: 'localhost:3000', search: '' }; // the lobby tells friends where to join
 
@@ -47,7 +48,7 @@ const MAPS = [
   info('trio', 'Trio', 3, 4, { builtin: false }),
   info('duo', 'Duo', 2, 2, { builtin: false }),
 ];
-const people = (n) => ['Ada', 'Bo', 'Cy', 'Di'].slice(0, n).map((name, i) => ({ name, color: ['#FE5100', '#613393', '#FFCD00', '#69BE28'][i], connected: true }));
+const people = (n) => ['Ada', 'Bo', 'Cy', 'Di'].slice(0, n).map((name, i) => ({ name, color: ['#FE5100', '#613393', '#FFB81C', '#69BE28'][i], connected: true }));
 
 function lobby(over = {}) {
   const sent = [];
@@ -135,9 +136,9 @@ test('a guest sees no Start button at all', () => {
   assert.ok(html.includes('Waiting for Ada to start'));
 });
 
-//bots in the lobby
+// ---------------------------------------------------------------- bots in the lobby
 
-const COLORS = ['#FE5100', '#613393', '#FFCD00', '#69BE28', '#0033A0', '#CC0000', '#7BAFD4', '#FFFFFF'];
+const COLORS = ['#FE5100', '#613393', '#FFB81C', '#69BE28', '#0033A0', '#CC0000', '#7BAFD4', '#FFFFFF'];
 const withBots = (humans, bots) => [
   ...people(humans),
   ...Array.from({ length: bots }, (_, i) => ({ name: `Bot ${i + 1}`, color: COLORS[humans + i], connected: true, bot: true })),
@@ -357,4 +358,62 @@ test('the log tells what the volcano and the lava did', () => {
   assert.match(text({ type: 'lava_flow', hex: 0, die: 2, effect: 'destroyed', owner: 1 }), /corner 2: .* settlement was destroyed/);
   assert.match(text({ type: 'lava_flow', hex: 0, die: 6, effect: 'demoted', owner: 1 }), /corner 6: .* city was reduced to a settlement/);
   assert.match(text({ type: 'timed_out', player: 1, kind: 'volcano' }), /free resources were picked for them at random/);
+});
+
+// ---------------------------------------------------------------- mist
+
+/** The mid-game fixture with hexes 1 and 2 face down, as the server sends them (`"mist"` and no number). */
+function mistView(over = {}) {
+  const v = fixture('main').view;
+  const hexes = v.board.hexes.map((h, i) => (i === 1 || i === 2 ? { ...h, terrain: 'mist', number: null } : h));
+  return { ...v, board: { ...v.board, hexes }, ...over };
+}
+const fogs = (html) => (html.match(/\?<\/text>/g) ?? []).length;
+
+test('a hex under mist is drawn as fog with no number, until it is turned over', () => {
+  const html = drawBoard(mistView());
+  assert.equal(fogs(html), 2);
+  assert.equal(fogs(drawBoard(fixture('main').view)), 0);
+  const flipped = drawBoard(mistView({ revealed: [[1, 'gold', 5]] }));
+  assert.equal(fogs(flipped), 1, 'one is still face down');
+  assert.ok(flipped.includes('url(#g-gold)'), 'the other shows what it is');
+});
+
+test('seenBoard puts what was turned over on the board, and is the board itself when nothing was', () => {
+  const v = mistView();
+  assert.equal(seenBoard(v.board, undefined), v.board);
+  assert.equal(seenBoard(v.board, []), v.board);
+  const seen = seenBoard(v.board, [[2, 'forest', 9]]);
+  assert.deepEqual([seen.hexes[2].terrain, seen.hexes[2].number], ['forest', 9]);
+  assert.equal(seen.hexes[1].terrain, 'mist');
+  assert.equal(v.board.hexes[2].terrain, 'mist', 'the board it was given is not changed');
+  assert.equal(seen.vertices, v.board.vertices);
+});
+
+test('a free pick for a hex a road turned over says so, and names what it was', () => {
+  const pick = (player, over = {}) =>
+    mistView({
+      phase: 'volcano_pick',
+      revealed: [[1, 'gold', 5]],
+      volcano: { hex: 1, player, left: 1, setup: false, mist: true },
+      timer: { kind: 'volcano', player, remaining_ms: 12_000, total_ms: 15_000 },
+      ...over,
+    });
+  const mine = drawGame(pick(fixture('main').view.you));
+  assert.match(plain(mine), /The mist lifts from a gold field! Pick a free resource/);
+  assert.equal(((mine.slice(mine.indexOf('class="volcano-bar'))).match(/<button[^>]*res-btn/g) ?? []).length, 5);
+  const v = pick(1);
+  assert.match(plain(drawGame(v)), new RegExp(`${v.players[1].name} turned over a gold field and is picking a free resource`));
+  const volcano = pick(v.you, { revealed: [[1, 'volcano', 8]] });
+  assert.match(plain(drawGame(volcano)), /The mist lifts from a volcano!/);
+});
+
+test('the log tells what a road found under the mist', () => {
+  const v = mistView();
+  const text = (event) => plain(renderToStaticMarkup(createElement(Log, { lines: [event], v })));
+  assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'forest', card: 1 }), /turned over a forest under the mist and took a/);
+  assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'desert', card: null }), /turned over a desert under the mist: nothing there/);
+  assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'gold', card: null }), /turned over a gold field under the mist and picks a free resource/);
+  assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'fields', card: null }), /the bank had none left/);
+  assert.match(text({ type: 'mist_picked', player: 0, resource: 2 }), /took a free .* for the hex they turned over/);
 });

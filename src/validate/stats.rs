@@ -31,6 +31,38 @@ pub(super) fn settlement_room(geo: &Geometry) -> Option<usize> {
     max_independent_set_size(&corners)
 }
 
+/// `settlement_room` for starting settlements on a map with mist: no starting settlement may touch a hex under mist,
+/// so the corners of those hexes are left out (and take no room for the others).
+pub(super) fn starting_room(def: &MapDef, geo: &Geometry) -> Option<usize> {
+    if !def.hexes.iter().any(|h| h.mist) {
+        return settlement_room(geo);
+    }
+    let mut blocked = vec![false; geo.vertices.len()];
+    for (hex, corners) in def.hexes.iter().zip(&geo.hex_vertices) {
+        if hex.mist {
+            for &v in corners {
+                blocked[v] = true;
+            }
+        }
+    }
+    // Number the corners that are left from 0, so the graph holds only them.
+    let mut at = vec![usize::MAX; geo.vertices.len()];
+    let mut left = 0;
+    for v in 0..geo.vertices.len() {
+        if !blocked[v] {
+            at[v] = left;
+            left += 1;
+        }
+    }
+    let mut corners: Vec<Vec<usize>> = vec![vec![]; left];
+    for (v, vertex) in geo.vertices.iter().enumerate() {
+        if !blocked[v] {
+            corners[at[v]] = vertex.neighbors.iter().filter(|&&w| !blocked[w]).map(|&w| at[w]).collect();
+        }
+    }
+    max_independent_set_size(&corners)
+}
+
 /// Groups of hexes joined by shared edges, as lists of hex indices.
 pub(super) fn islands(geo: &Geometry) -> Vec<Vec<usize>> {
     let mut seen = vec![false; geo.coords.len()];

@@ -246,6 +246,8 @@ export interface TimerView {
 }
 
 export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold';
+/** What the board says a hex is: a terrain, or `'mist'` for a hex that is face down (see mist.ts). */
+export type HexTerrain = Terrain | 'mist';
 export type Phase =
   | 'setup'
   | 'roll'
@@ -262,7 +264,7 @@ export interface Hex {
   r: number;
   x: number;
   y: number;
-  terrain: Terrain;
+  terrain: HexTerrain;
   number: number | null;
 }
 export interface Vertex {
@@ -288,7 +290,7 @@ export interface MapStyle {
  * A hex as the server sends it: `[q, r, terrain, number]`. Everything else about a hex (where it is drawn, its
  * corners and sides) follows from `q` and `r`, so the server leaves it out; see `expandBoard` in boardGeometry.ts.
  */
-export type WireHex = [q: number, r: number, terrain: Terrain, number: number | null];
+export type WireHex = [q: number, r: number, terrain: HexTerrain, number: number | null];
 /**
  * The board as it comes over the socket (`impl Serialize for Board` in src/board_wire.rs): the hexes, the harbours
  * and the few things that can't be worked out from the hexes. `expandBoard` turns it into a `BoardData`.
@@ -399,6 +401,8 @@ export interface VolcanoView {
   left: number;
   /** True while a last starting settlement is picking (no eruption follows). */
   setup: boolean;
+  /** True while the pick is the free card for a gold field or volcano that a road has just turned over (`hex` is that hex; no eruption follows). */
+  mist: boolean;
 }
 /** What a lava flow did to the corner it reached (`LavaEffect` in src/log_event.rs). */
 export type LavaEffect = 'nothing' | 'destroyed' | 'demoted';
@@ -436,6 +440,9 @@ export type LogEvent =
   | { type: 'volcano_blocked'; hex: number }
   | { type: 'gold_picked'; player: number; resource: number }
   | { type: 'gold_blocked'; hex: number }
+  /** A road or bridge turned a hex over; `card` is the resource it paid the builder (null: a desert, an empty bank, or a free pick to come). */
+  | { type: 'mist_lifted'; player: number; hex: number; terrain: Terrain; card: number | null }
+  | { type: 'mist_picked'; player: number; resource: number }
   | { type: 'volcano_bank_empty' }
   | { type: 'lava_flow'; hex: number; die: number; effect: LavaEffect; owner: number | null }
   | { type: 'placed_settlement'; player: number }
@@ -494,6 +501,11 @@ export interface GameView {
   steal_candidates: number[];
   /** Set while players pick free resources from an erupting volcano (one player at a time). */
   volcano: VolcanoView | null;
+  /**
+   * The hexes that began under mist and have been turned over, as `[hex, terrain, number]`. The board always says
+   * `"mist"` for these; this is what they are (see `seenBoard` in mist.ts). Left out until there is one.
+   */
+  revealed?: [hex: number, terrain: Terrain, number: number | null][];
   /** Where the last lava flow went; cleared by the next roll. */
   lava: Lava | null;
   /** Corners holding a settlement that is on loan after lava hit a city and its owner had no settlement piece left. */

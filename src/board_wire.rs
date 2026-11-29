@@ -13,7 +13,8 @@
 //! ```
 //!
 //! - `hexes` are `[q, r, terrain, number]`, in the order of the map's file. That order is what numbers the
-//!   corners and sides, so it must not change.
+//!   corners and sides, so it must not change. A hex under mist is `[q, r, "mist", null]`: nobody is told what
+//!   it is until a road reaches it, and then it is told in the view's `revealed`, not here.
 //! - `bridges` are the bridge sites as pairs of corner numbers, in edge order (left out when the map has
 //!   none). The browser numbers them on from the last land side. They are sent rather than worked out because
 //!   there are few of them and the search for them (`add_bridge_sites`) would otherwise exist twice.
@@ -24,15 +25,31 @@
 //! fails if the file is out of date, and `web/scripts/board-geometry-test.mjs` checks the browser against it,
 //! so the two can't drift apart unnoticed.
 
-use crate::board::Board;
+use crate::board::{Board, Hex};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 /// The hexes as `[q, r, terrain, number]`.
 struct Hexes<'a>(&'a Board);
 
+/// One hex. A hex under mist is sent as `[q, r, "mist", null]` whatever it is and whether or not it has since been
+/// turned over: the board never changes during a game, so what a turned-over hex turned out to be is sent in the
+/// view instead (`GameView::revealed`).
+struct WireHex<'a>(&'a Hex);
+
+impl Serialize for WireHex<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let h = self.0;
+        if h.mist {
+            (h.q, h.r, "mist", None::<u8>).serialize(serializer)
+        } else {
+            (h.q, h.r, h.terrain, h.number).serialize(serializer)
+        }
+    }
+}
+
 impl Serialize for Hexes<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.hexes.iter().map(|h| (h.q, h.r, h.terrain, h.number)))
+        serializer.collect_seq(self.0.hexes.iter().map(WireHex))
     }
 }
 
@@ -111,6 +128,26 @@ mod tests {
         assert!(hexes.iter().any(|h| h[3].is_null()), "the desert has no number: null, not left out");
         assert_eq!(v["ports"].as_array().unwrap().len(), 9);
         assert!(v["ports"][0].get("a").is_some() && v["ports"][0].get("resource").is_some());
+    }
+
+    #[test]
+    fn a_hex_under_mist_is_sent_as_mist_without_its_number() {
+        let mut def = builtin("standard").unwrap().clone();
+        def.hexes[3].mist = true;
+        def.hexes[4].mist = true;
+        let b = board_of("standard", &def);
+        let v = json_of(&b);
+        let hexes = v["hexes"].as_array().unwrap();
+        for (i, (sent, h)) in hexes.iter().zip(&b.hexes).enumerate() {
+            if i == 3 || i == 4 {
+                assert_eq!(sent, &json!([h.q, h.r, "mist", null]), "hex {i} is hidden");
+            } else {
+                assert_eq!(sent, &json!([h.q, h.r, h.terrain, h.number]));
+            }
+        }
+        // Nothing else in the board gives the hidden hexes away.
+        let text = v.to_string();
+        assert_eq!(text.matches("\"mist\"").count(), 2);
     }
 
     #[test]

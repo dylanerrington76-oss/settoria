@@ -144,13 +144,21 @@ pub struct HexDef {
     /// A fixed token (2-12, not 7), or random. A desert never has one, whatever this says.
     #[serde(default = "Slot::random", skip_serializing_if = "Slot::is_random")]
     pub number: Slot<u8>,
+    /// Face down: nobody sees what this hex is (or its token) until a road or bridge reaches one of its corners, and no
+    /// starting settlement may touch it. The terrain and token are dealt as usual; only who knows them changes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mist: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl HexDef {
     /// A hex whose terrain and number are both dealt at random.
     #[cfg(test)]
     pub fn at(q: i32, r: i32) -> HexDef {
-        HexDef { q, r, terrain: Slot::Random, number: Slot::Random }
+        HexDef { q, r, terrain: Slot::Random, number: Slot::Random, mist: false }
     }
 }
 
@@ -479,6 +487,16 @@ mod tests {
     }
 
     #[test]
+    fn mist_is_a_flag_on_a_hex_and_is_left_out_when_off() {
+        let m = parse(r#"{"version":1,"name":"x","hexes":[{"q":0,"r":0,"mist":true},{"q":1,"r":0},{"q":0,"r":1,"mist":false}]}"#).unwrap();
+        assert!(m.hexes[0].mist && !m.hexes[1].mist && !m.hexes[2].mist);
+        let text = serde_json::to_string(&m).unwrap();
+        assert_eq!(text.matches("\"mist\"").count(), 1, "only the hex under mist says so: {text}");
+        assert_eq!(parse(&text).unwrap(), m);
+        assert!(parse(r#"{"version":1,"name":"x","hexes":[{"q":0,"r":0,"mist":"yes"}]}"#).is_err());
+    }
+
+    #[test]
     fn the_style_hints_are_read_and_checked() {
         let m = parse(r#"{"version":1,"name":"x","hexes":[],"style":{"sea_grid":true}}"#).unwrap();
         assert!(m.style.sea_grid);
@@ -539,8 +557,8 @@ mod tests {
             players: PlayerRange { min: 3, max: 4 },
             hexes: vec![
                 HexDef::at(0, 0),
-                HexDef { q: 1, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random },
-                HexDef { q: 0, r: 1, terrain: Slot::Random, number: Slot::Fixed(9) },
+                HexDef { q: 1, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random, mist: false },
+                HexDef { q: 0, r: 1, terrain: Slot::Random, number: Slot::Fixed(9), mist: false },
             ],
             terrain_pool: BTreeMap::from([(Terrain::Forest, 1), (Terrain::Mountains, 1)]),
             token_pool: BTreeMap::from([(4, 1)]),

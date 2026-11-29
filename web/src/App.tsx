@@ -5,6 +5,7 @@ import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import Footer from './Footer';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
+import { seenBoard, seenTerrain } from './mist';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
 import { GameSettingsPanel, settingsDifferences } from './GameSettings';
 import {
@@ -543,7 +544,7 @@ function statusFor(v: GameView): string {
     case 'volcano_pick':
       return v.volcano?.player === v.you
         ? 'Pick a Free Resource'
-        : `${v.players[v.volcano?.player ?? v.current]?.name} is picking from the ${v.volcano && v.board.hexes[v.volcano.hex]?.terrain === 'gold' ? 'gold field' : 'volcano'}`;
+        : `${v.players[v.volcano?.player ?? v.current]?.name} is picking from the ${v.volcano && seenTerrain(v.board, v.revealed, v.volcano.hex) === 'gold' ? 'gold field' : 'volcano'}`;
     case 'main':
       if (v.settings.speed) return mine ? 'Next robber: you' : `Next robber: ${cur}`;
       return mine ? 'Your Turn' : `${cur}'s Turn`;
@@ -879,7 +880,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
           }}
         />
       )}
-      {dialog === 'rules' && <RulesDialog settings={v.settings} volcano={v.board.hexes.some((h) => h.terrain === 'volcano')} gold={v.board.hexes.some((h) => h.terrain === 'gold')} onClose={() => setDialog(null)} />}
+      {dialog === 'rules' && <RulesDialog settings={v.settings} volcano={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'volcano')} gold={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'gold')} mist={v.board.hexes.some((h) => h.terrain === 'mist')} onClose={() => setDialog(null)} />}
       {/* The phone layout has no book icon, so its info dialog carries a button to the building costs. */}
       {dialog === 'info' && <InfoDialog v={v} onClose={() => setDialog(null)} onCosts={phone ? () => setDialog('rules') : undefined} />}
       {dialog === 'settings' && <SettingsDialog pips={pips} onPips={setPips} onFullscreen={toggleFull} onClose={() => setDialog(null)} />}

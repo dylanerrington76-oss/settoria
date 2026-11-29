@@ -113,8 +113,12 @@ fn pips(number: Option<u8>) -> i32 {
 
 /// What a hex yields to a building on it, in score units. A volcano gives a free pick of any resource when its
 /// number is rolled, but its lava can wreck the building, so it counts for half. Gold gives the same free pick
-/// with no lava, so it counts in full.
+/// with no lava, so it counts in full. A hex under mist is worth what an ordinary hex is (three pips): a bot knows
+/// no more of it than a player does.
 fn hex_value(g: &Game, hex: usize) -> i32 {
+    if g.hex_hidden(hex) {
+        return 3 * PIP;
+    }
     let h = &g.board.hexes[hex];
     let value = pips(h.number) * PIP;
     if h.terrain.is_volcano() {
@@ -228,7 +232,7 @@ impl<'a> Mind<'a> {
         let g = self.g;
         let mut score = spot_production(g, v);
         let mut here = ByResource::splat(false);
-        for &h in &g.board.vertices[v].hexes {
+        for &h in g.board.vertices[v].hexes.iter().filter(|&&h| !g.hex_hidden(h)) {
             if let Some(r) = g.board.hexes[h].terrain.resource() {
                 if !self.produced[r] && !here[r] {
                     score += NEW_RESOURCE_BONUS;
@@ -699,7 +703,7 @@ pub fn choose<R: Rng>(g: &Game, me: PlayerId, acted: u32, rng: &mut R) -> Option
     }
 }
 
-/// bot names
+/// The names bots are given
 pub const NAMES: [&str; 12] = [
     "Bender", "C-3PO", "Multivac", "Skynet", "AM", "Hal 9000", "Data", "GLaDOS", "Marvin", "WOPR", "Josef K", "Walter One",
 ];

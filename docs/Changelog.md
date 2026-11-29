@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.11.29]
+added mist
+- a map can put mist on any hex: it starts face down, with its terrain and number hidden
+- no starting settlement may touch a hex under mist, and the robber can't go there
+- a road or bridge that touches a hex under mist turns it over and pays its builder 1 card of its resource (a free card of their choice for gold and volcanoes)
+- the map editor has a Mist button, and maps are checked for room with the mist taken into account
+
 ### [v2026.11.27]
 UI updates
 - added the Alchemist development card

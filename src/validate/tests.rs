@@ -75,7 +75,7 @@ fn with_ring(spacing: Vec<usize>, any: u32) -> MapDef {
 /// A map of a single forest hex, which is far too small for the starting settlements.
 fn one_hex() -> MapDef {
     let mut d = flower();
-    d.hexes = vec![HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5) }];
+    d.hexes = vec![HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5), mist: false }];
     d.terrain_pool.clear();
     d.token_pool.clear();
     d.robber_start = Some(HexRef { q: 0, r: 0 });

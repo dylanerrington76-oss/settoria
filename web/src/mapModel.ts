@@ -7,6 +7,7 @@
 //   desert        a land hex that is always a desert:            { "q": 0, "r": 0, "terrain": "desert" }
 //   volcano       a numbered hex that is always a volcano (its number is always a 6 or 8): { "q": 0, "r": 0, "terrain": "volcano" }
 //   gold          a numbered hex that is always gold (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "gold" }
+//   mist          any land hex can also be under mist (face down in the game until a road reaches it): add "mist": true
 //   port          a harbour on a coast edge, kind dealt at random: { "q": 0, "r": 0, "side": 4 }
 //
 // The pools the game deals from (`terrain_pool`, `token_pool`, the harbour `pool`) are worked out from what
@@ -21,13 +22,17 @@ import { MAX_PLAYERS, MIN_PLAYERS } from './types';
 
 export type PortKind = 'any' | 'brick' | 'lumber' | 'ore' | 'grain' | 'wool';
 
-/** A land hex. `terrain` null = dealt at random; `number` null = dealt at random (a desert never has one). */
+/**
+ * A land hex. `terrain` null = dealt at random; `number` null = dealt at random (a desert never has one). `mist`: the hex
+ * starts face down in the game, so nobody knows what it is until a road or bridge reaches one of its corners (left out when not).
+ */
 export interface EdHex {
   id: number;
   q: number;
   r: number;
   terrain: Terrain | null;
   number: number | null;
+  mist?: boolean;
 }
 
 /** A harbour on side `side` of the hex at (q, r). `kind` null = dealt at random. */
@@ -276,9 +281,15 @@ function buildGraph(hexes: { q: number; r: number }[]): Graph {
  * The most settlements that fit under the distance rule (no two on corners joined by an edge). The corners of
  * a hex map are bipartite, so this is exact: all corners less a maximum matching (Konig's theorem), which is
  * how the server counts it too.
+ *
+ * With `startingOnly`, only the room for starting settlements: no corner of a hex under mist counts, and such corners
+ * take no room from the others (`starting_room` in src/validate/stats.rs).
  */
-export function settlementRoom(hexes: { q: number; r: number }[]): number {
-  const { adj } = buildGraph(hexes);
+export function settlementRoom(hexes: { q: number; r: number; mist?: boolean }[], startingOnly = false): number {
+  const graph = buildGraph(hexes);
+  const blocked = new Array<boolean>(graph.adj.length).fill(false);
+  if (startingOnly) hexes.forEach((h, i) => h.mist && graph.corners[i].forEach((v) => (blocked[v] = true)));
+  const adj = graph.adj.map((next, v) => (blocked[v] ? [] : next.filter((w) => !blocked[w])));
   const n = adj.length;
   const side = new Array<number>(n).fill(-1);
   for (let s = 0; s < n; s++) {
@@ -309,7 +320,7 @@ export function settlementRoom(hexes: { q: number; r: number }[]): number {
   let matched = 0;
   let round = 0;
   for (let v = 0; v < n; v++) if (side[v] === 0 && augment(v, ++round)) matched++;
-  return n - matched;
+  return blocked.filter((b) => !b).length - matched;
 }
 
 /** The coast, as closed loops of (hex, side) edges, each in order round the loop. One loop per island or lake. */
@@ -450,7 +461,7 @@ export function planPools(layout: Layout, meta: Meta): Pools {
 /** The player range the map is saved with. */
 export function resolvePlayers(layout: Layout, meta: Meta): { min: number; max: number } {
   if (!meta.playersAuto) return { min: meta.playersMin, max: meta.playersMax };
-  const room = settlementRoom(layout.hexes);
+  const room = settlementRoom(layout.hexes, true);
   const per = startingSettlements(meta);
   // The most players first: [8, 7, ... 2]. Room for twice the starting settlements is the comfortable fit.
   const counts = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MAX_PLAYERS - i);
@@ -479,6 +490,7 @@ export function buildMapFile(layout: Layout, meta: Meta): { [k: string]: Json } 
     const o: { [k: string]: Json } = { q: h.q, r: h.r };
     if (h.terrain !== null) o.terrain = h.terrain;
     if (h.number !== null && h.terrain !== 'desert') o.number = h.number;
+    if (h.mist) o.mist = true;
     return o;
   });
   const ordered = <T extends string>(keys: readonly T[], pool: Partial<Record<T, number>>) =>
@@ -623,7 +635,7 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
     }
   }
 
-  const room = settlementRoom(hexes);
+  const room = settlementRoom(hexes, true);
   const needed = players.max * startingSettlements(meta);
   if (room < needed) {
     issues.push({
@@ -738,7 +750,12 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
       notes.push(`The desert at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
       number = null;
     }
-    hexes.push({ id: id++, q: h.q, r: h.r, terrain, number });
+    let mist = false;
+    if (h.mist !== undefined) {
+      if (typeof h.mist !== 'boolean') return errors.push(`${where} (${h.q}, ${h.r}) has "mist" set to ${JSON.stringify(h.mist)}, but it must be true or false.`);
+      mist = h.mist;
+    }
+    hexes.push(mist ? { id: id++, q: h.q, r: h.r, terrain, number, mist } : { id: id++, q: h.q, r: h.r, terrain, number });
   });
   if (!hexes.length && !errors.length) errors.push('The map has no hexes.');
 

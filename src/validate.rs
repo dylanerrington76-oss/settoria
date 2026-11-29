@@ -56,7 +56,7 @@ use crate::map_def::MapDef;
 use playability::{check_playability, check_token_deal, settlements_needed};
 use quality::quality_warnings;
 use rand::Rng;
-use stats::settlement_room;
+use stats::starting_room;
 
 /// Check a map, and say everything that is wrong or worth knowing. `settings` are the rules it would be
 /// played with (they decide how many starting settlements must fit).
@@ -75,7 +75,7 @@ pub fn validate_with_rng<R: Rng>(def: &MapDef, settings: &Settings, rng: &mut R)
     if hexes_usable {
         let geo = Geometry::build(def.hexes.iter().map(|h| (h.q, h.r)).collect());
         errors.extend(check_content(def, &geo));
-        let room = settlement_room(&geo);
+        let room = starting_room(def, &geo);
         let facts = stats::gather(def, &geo, room.unwrap_or(0));
 
         // Playability is only worth asking about a map that is otherwise sound.

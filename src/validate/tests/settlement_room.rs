@@ -4,7 +4,7 @@ use super::*;
 use crate::board::{Board, Geometry};
 use crate::validate::bipartite::max_independent_set_size;
 use crate::validate::quality::ROOM_SLACK;
-use crate::validate::stats::{islands, settlement_room};
+use crate::validate::stats::{islands, settlement_room, starting_room};
 use rand::seq::SliceRandom;
 
 // ---------------- the settlement-room figure ----------------
@@ -178,4 +178,29 @@ fn the_largest_independent_set_agrees_with_brute_force_on_random_bipartite_graph
         let masks: Vec<u64> = adjacency.iter().map(|ns| ns.iter().fold(0u64, |m, &w| m | (1 << w))).collect();
         assert_eq!(max_independent_set_size(&adjacency), Some(brute_force_room(&masks, (1u64 << n) - 1)), "{edges:?}");
     }
+}
+
+#[test]
+fn starting_room_leaves_out_the_corners_of_hexes_under_mist() {
+    let mut def = flower();
+    let geo = Geometry::build(coords_of(&def));
+    assert_eq!(starting_room(&def, &geo), settlement_room(&geo), "no mist, no difference");
+
+    let adj = adjacency(&geo);
+    let all = (1u64 << adj.len()) - 1;
+    for mist in [vec![1], vec![1, 4], vec![2, 3, 5], vec![0], vec![1, 2, 3, 4, 5, 6]] {
+        for h in &mut def.hexes {
+            h.mist = false;
+        }
+        let mut open = all;
+        for &i in &mist {
+            def.hexes[i].mist = true;
+            for &v in &geo.hex_vertices[i] {
+                open &= !(1u64 << v);
+            }
+        }
+        assert_eq!(starting_room(&def, &geo), Some(brute_force_room(&adj, open)), "mist on {mist:?}");
+    }
+    // every rim hex under mist: not a single corner is left
+    assert_eq!(starting_room(&def, &geo), Some(0));
 }
