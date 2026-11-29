@@ -123,7 +123,8 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | `monopoly_locked` | For each resource, whether the Monopoly lock applies to you now (all false when it isn't your turn). |
 | `setup_needs` | In setup, `"settlement"` or `"road"`: what the current player must place. |
 | `discards`, `steal_candidates` | Who must discard, and how many; who the robber's owner may steal from. |
-| `volcano` | While free picks are owed: `{hex, player, left, setup}`, the hex, the player whose pick it is, how many cards they still pick, and whether this is the free card for a last starting settlement rather than an eruption. |
+| `volcano` | While free picks are owed: `{hex, player, left, setup, mist}`, the hex, the player whose pick it is, how many cards they still pick, whether this is the free card for a last starting settlement rather than an eruption, and whether it is the free card for a gold field or volcano that a road has just turned over (`hex` is that hex; the game goes back to what it was doing afterwards, and `volcano.player` is the road's builder, which in setup need not be the player whose turn it is). |
+| `revealed` | Left out until there is one: the hexes that began under [mist](Rules.md#mist) and have been turned over, as `[hex, terrain, number]`. In the `board` such a hex is **always** `[q, r, "mist", null]`, because the board is sent once and never patched, so this list is how a client learns what the hexes turned out to be (`terrain` is one of the usual names, and `number` is `null` for a desert). The robber's start hex is listed from the first message if the map marked it with mist. |
 | `lava`, `damaged` | Where the last lava flow went, `{hex, die, vertex}` (cleared by the next roll); the corners holding a settlement that is on loan after lava hit a city. |
 | `road_building_left` | Free roads still to place. |
 | `trades` | The [open offers](#open-trade-offers). |
@@ -165,6 +166,7 @@ for the whole game, and a view carries the newest 25. They are defined in `src/l
 | Dice and the robber | `rolled{player,dice}`, `dice_rolled{dice}` (Speed mode: the server's roll), `collected{player,cards}`, `bank_short{resource}`, `must_discard{limit}`, `discarded{player,count}`, `robber_must_move`, `robber_moved{player}`, `stole{player,victim}` |
 | Volcano and gold | `volcano_picked{player,resource}`, `volcano_blocked{hex}`, `volcano_bank_empty`, `lava_flow{hex,die,effect,owner}` with `effect` of `nothing`, `destroyed` or `demoted`, `gold_picked{player,resource}`, `gold_blocked{hex}` |
 | Building and cards | `placed_settlement`, `built_settlement`, `built_road`, `built_bridge`, `built_city`, `bought_dev_card`, `played_knight`, `played_road_building`, `played_year_of_plenty{player,first,second}`, `played_monopoly{player,resource,taken}`, `played_alchemist{player}` (followed by the `rolled` event with the chosen dice) |
+| Mist | `mist_lifted{player,hex,terrain,card}` (a road or bridge turned `hex` over; `card` is the resource it paid, or `null` for a desert, an empty bank, or a gold field or volcano whose free pick follows), `mist_picked{player,resource}` (that free pick) |
 | Trading | `bank_trade{player,give,get,ratio}`, `trade_proposed{player}`, `trade_completed{player,with}` |
 | Awards and the end | `longest_road_taken{player,roads}`, `longest_road_lost`, `largest_army_taken{player,knights}`, `won{player,points}` |
 | Timers | `timed_out{player,kind}` (`kind` as in the [timer](#the-timer)) |

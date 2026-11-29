@@ -37,7 +37,7 @@ is built per seat).
 |---|---|
 | `src/main.rs` | The `Room` (seats, host choices, the game, the bots) behind a single `Mutex`; the WebSocket handler; the lobby and game messages; `update_seat` (whole views or patches); `GET /api/lobby`, `POST /api/maps`; static file serving (the `.br` and `.gz` copies the build writes, and cache headers: `immutable` for `/assets`, `no-cache` for `index.html`); the 200 ms timer loop; startup and the `validate` subcommand. |
 | `src/game.rs` | **The rules and clocks, start here.** The `Game` struct (the state of one game), `Phase`, and the module list for `src/game/`, which holds everything else: see below. Re-exports what the rest of the program uses, so it says `game::Action`, not `game::action::Action`. |
-| `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards, winning), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
+| `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `mist.rs` (hexes that start face down, and what a road earns by turning one over), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards, winning), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
 | `src/board.rs` | `Board::from_def` deals a map's random parts (terrain, tokens, harbours, volcano spots) and builds the hex, corner and side geometry (`Geometry::build`) and the harbours and bridge sites. A bad map is a `MapError`, never a panic or a hang. |
 | `src/board_wire.rs` | The short form a board goes over the wire in, and the test that keeps the browser's corner and side numbering true to the server's. |
 | `src/types.rs` | The small types the rules are written in: `Resource`, `Res` (a bundle of cards), `DevCard`, `PlayerId`, `PerPlayer<T>`. They exist so a resource can't be mistaken for a hex or a seat number. |
@@ -164,6 +164,9 @@ the Open Sans font.
 - The client: `types.ts` (`Terrain`, the log event), `Board.tsx` (colour, art, `RES_OF`), `art.tsx`/`style.css`, `ui.tsx`
   (the log line), `mapModel.ts`, `MapEditor.tsx` and `MapPieces.tsx` (the editor piece and its checks), and
   `boardGeometry.ts`.
+- Mist hides a hex: anything that reads a hex's terrain or token on behalf of a player must not leak what is face down
+  (`Game::hex_hidden`): the board sent to clients says `"mist"` (`board_wire.rs`), bots are blinded (`bot.rs`), and the
+  robber may not go there (`legal.rs`). The client works out what it shows from the board and `revealed` (`mist.ts`).
 - The golden board test if geometry changed, then [Rules](Rules.md), [Maps](Maps.md), [Protocol](Protocol.md) and
   [Bots](Bots.md).
 

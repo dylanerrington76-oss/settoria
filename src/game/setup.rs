@@ -122,6 +122,9 @@ impl Game {
             order.shuffle(&mut rng);
         }
 
+        // Every mist hex starts face down, except the one the robber stands on: it is in plain sight.
+        let mist: Vec<bool> = board.hexes.iter().enumerate().map(|(i, h)| h.mist && i != board.desert).collect();
+
         let mut g = Game {
             settings,
             n,
@@ -150,6 +153,8 @@ impl Game {
             volcano_active: None,
             volcano_picks: vec![],
             setup_pick: false,
+            mist,
+            mist_pick: None,
             damaged: vec![],
             lava: None,
             road_building_left: 0,
@@ -200,7 +205,7 @@ impl Game {
     pub(super) fn advance_setup(&mut self) {
         self.setup_idx += 1;
         let total = self.setup_steps();
-        if self.setup_idx < total && !(0..self.buildings.len()).any(|v| self.settlement_free(v)) {
+        if self.setup_idx < total && !(0..self.buildings.len()).any(|v| self.setup_spot_free(v)) {
             // Only possible with many starting settlements: nobody can place any more.
             self.log(LogEvent::SetupEndedEarly);
             self.setup_idx = total;

@@ -3,7 +3,7 @@
 // stripe: a hex or harbour drawn in stripes is one the game deals at random.
 import { memo } from 'react';
 import { Glyph, PortLabel, shade } from './art';
-import { ART, GoldArt, RES_OF, STYLE, VolcanoArt, hexPoints } from './Board';
+import { ART, GoldArt, MistArt, RES_OF, STYLE, VolcanoArt, hexPoints } from './Board';
 import { DesertArt, DesertDefs } from './DesertArt';
 import { EdHex, PortKind, S } from './mapModel';
 import type { Terrain } from './types';
@@ -45,7 +45,7 @@ export function PieceDefs({ uid }: { uid: string }) {
 }
 
 /** One land hex centred on (0, 0), `S` units from corner to centre, as the game board draws it. */
-export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 'terrain' | 'number'>; uid: string }) {
+export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 'terrain' | 'number' | 'mist'>; uid: string }) {
   const t = hex.terrain;
   const st = t ? STYLE[t] : null;
   const res = t ? RES_OF[t] : null;
@@ -92,6 +92,12 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
           <text x={0} y={0.31 * S} dy="0.36em" textAnchor="middle" fontSize="29" fontWeight="800" fill={hot ? '#cc0000' : '#114613'}>
             {hex.number}
           </text>
+        </g>
+      )}
+      {/* a hex under mist: what it is stays readable here (the author needs it), with the game's fog drawn thinly over it */}
+      {hex.mist && (
+        <g opacity={0.6}>
+          <MistArt cx={0} cy={0} scale={S} />
         </g>
       )}
     </g>

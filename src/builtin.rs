@@ -73,7 +73,7 @@ pub fn earth_def() -> MapDef {
 /// Seven hexes: a desert in the middle and six around it. Valid as it stands, with no harbours.
 #[cfg(test)]
 pub fn flower() -> MapDef {
-    let mut hexes = vec![HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random }];
+    let mut hexes = vec![HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random, mist: false }];
     for (q, r) in [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)] {
         hexes.push(HexDef::at(q, r));
     }

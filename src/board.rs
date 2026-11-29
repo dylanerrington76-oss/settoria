@@ -94,6 +94,9 @@ pub struct Hex {
     pub y: f64,
     pub terrain: Terrain,
     pub number: Option<u8>,
+    /// Hidden from the players' view of the board (see `HexDef::mist`). What it is is still dealt and kept here;
+    /// `Game` keeps track of which of these have been turned over.
+    pub mist: bool,
     pub vertices: [usize; 6],
 }
 
@@ -755,7 +758,10 @@ impl Board {
             Some(HexRef { q, r }) => *geo.at.get(&(q, r)).ok_or(MapError::RobberStartMissing { q, r })?,
             None => {
                 let deserts: Vec<usize> = (0..terrains.len()).filter(|&i| terrains[i] == Terrain::Desert).collect();
-                *deserts.choose(rng).ok_or(MapError::NoRobberStart)?
+                // The robber's hex is in plain sight, so a desert under mist is only picked when every desert is.
+                let open: Vec<usize> = deserts.iter().copied().filter(|&i| !def.hexes[i].mist).collect();
+                let from = if open.is_empty() { &deserts } else { &open };
+                *from.choose(rng).ok_or(MapError::NoRobberStart)?
             }
         };
         let hexes = (0..geo.coords.len())
@@ -766,6 +772,7 @@ impl Board {
                 y: geo.centres[i].1,
                 terrain: terrains[i],
                 number: numbers[i],
+                mist: def.hexes[i].mist,
                 vertices: geo.hex_vertices[i],
             })
             .collect();
@@ -1418,8 +1425,8 @@ mod tests {
         // two islands have two coasts
         let mut d = flower();
         d.hexes = vec![
-            HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5) },
-            HexDef { q: 5, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random },
+            HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5), mist: false },
+            HexDef { q: 5, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random, mist: false },
         ];
         d.terrain_pool.clear();
         d.token_pool.clear();

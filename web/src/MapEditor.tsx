@@ -365,6 +365,14 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
     setSel(null);
   }, [sel, commit]);
 
+  /** Turn the selected hex's mist on or off: a hex under mist is face down in the game until a road reaches it. */
+  const toggleMist = useCallback(() => {
+    if (!sel || sel.kind !== 'hex') return;
+    const l = layoutRef.current;
+    if (!l.hexes.some((h) => h.id === sel.id)) return;
+    commit({ ...l, hexes: l.hexes.map((h) => (h.id === sel.id ? { ...h, mist: !h.mist } : h)) });
+  }, [sel, commit]);
+
   const clearAll = () => {
     if (!layout.hexes.length) return;
     commit({ hexes: [], ports: [] });
@@ -600,11 +608,13 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
       } else if (e.key === 'Escape') {
         setPanel(null);
         setSel(null);
+      } else if (!mod && e.key.toLowerCase() === 'm' && sel?.kind === 'hex') {
+        toggleMist();
       }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [undo, redo, removeSelected, sel]);
+  }, [undo, redo, removeSelected, toggleMist, sel]);
 
   useEffect(() => {
     if (!dirty || !layout.hexes.length) return;
@@ -706,6 +716,7 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
   const view0 = { x: -view.x / view.k, y: -view.y / view.k, w: size.w / view.k, h: size.h / view.k };
   const ghostLive = drag !== null && (drag.id === null || drag.moved);
   const ghostBad = drag !== null && (drag.target.t === 'none' || (drag.target.t === 'cell' && !drag.target.ok) || (drag.target.t === 'bar' && drag.id === null));
+  const selectedHex = sel?.kind === 'hex' ? layout.hexes.find((h) => h.id === sel.id) : undefined;
   const trash = ghostLive && drag!.id !== null && drag!.target.t === 'bar';
   const gridW = Math.sqrt(3) * S;
 
@@ -777,6 +788,16 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
         )}
 
         <div className="me-zoom">
+          {selectedHex && (
+            <button
+              className={`me-pill${selectedHex.mist ? ' me-pill--on' : ''}`}
+              onClick={toggleMist}
+              aria-pressed={!!selectedHex.mist}
+              title="Mist: the hex starts face down in the game, and a road that reaches it turns it over (M)"
+            >
+              Mist
+            </button>
+          )}
           <button className="me-pill" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in">
             +
           </button>

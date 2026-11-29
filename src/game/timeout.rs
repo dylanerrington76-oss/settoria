@@ -90,9 +90,13 @@ impl Game {
                         break;
                     }
                 }
-                self.phase = if self.phase == Phase::RoadBuilding { Phase::Main } else { self.phase };
-                self.road_building_left = 0;
-                let _ = self.do_end_turn();
+                // (A road may have turned over a gold field or volcano whose free pick is still to be made. The pick
+                // comes first, back to the turn after it; the turn's clock has run out, so the next tick ends it.)
+                if self.phase != Phase::VolcanoPick {
+                    self.phase = if self.phase == Phase::RoadBuilding { Phase::Main } else { self.phase };
+                    self.road_building_left = 0;
+                    let _ = self.do_end_turn();
+                }
             }
         }
         self.check_win();

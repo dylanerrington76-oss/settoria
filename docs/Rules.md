@@ -10,6 +10,7 @@ change in the lobby.
 - [A turn](#a-turn)
 - [Building](#building)
 - [Special hexes: volcano and gold](#special-hexes-volcano-and-gold)
+- [Mist](#mist)
 - [Bridges](#bridges)
 - [Trading](#trading)
 - [Development cards](#development-cards)
@@ -46,7 +47,7 @@ Points and limits can be changed per game in the [settings](#game-settings).
   backward, then forward again with three or more starting settlements, and so on) and for every turn afterwards. The
   first player to place also takes the first turn.
 - Each placement is a settlement and then a road touching it. Settlements obey the distance rule (no building on a
-  neighbouring corner).
+  neighbouring corner). A starting settlement may not be on a corner of a hex that is [under mist](#mist).
 - Each player's **last** starting settlement pays out: one card for each producing hex around it. A volcano or a gold
   field next to it gives a **free pick** instead (one card of the player's choice per such hex, and no eruption).
 - With many starting settlements the board can fill up before everyone has placed theirs. Setup then ends early and the
@@ -135,6 +136,30 @@ of your settlements while you have a loan, the piece that comes home clears the 
 
 **Gold** works like a volcano without the lava: the same picks, the same 15 seconds, the same robber rule. It carries an
 ordinary number token from the map's pool, and a building on gold is never at risk.
+
+## Mist
+
+A map can put **mist** on any of its hexes (the [map editor](Maps.md#the-map-editor) has a button for it). A hex under mist
+starts the game **face down**: nobody is told what it is or what number token it carries, and it is drawn as fog.
+
+- **No starting settlement** may be on a corner of a hex under mist. (So every building starts beside hexes that have been
+  turned over, and a hex under mist can never produce anything before it is turned over.)
+- **A road or bridge turns hexes over.** When a road or bridge is built, every hex under mist that has a corner at either
+  end of it is turned over, for everyone to see, and its builder is paid for each:
+  - a resource hex pays **1 card of its resource** (nothing if the bank has none of it);
+  - a **desert** pays nothing;
+  - a **gold field** or a **volcano** pays **1 free card of the builder's choice** instead (a volcano does not erupt).
+    The pick uses the same 15 seconds as a volcano's, and when the time runs out it is made at random. Several such
+    hexes turned over by one road are picked for one after the other. Then the game goes back to what it was doing
+    (for example, to the next free road of a Road Building card).
+- This works the same in **setup**: the starting roads turn hexes over like any other road. During setup a pick for a
+  gold field or volcano is made before the next player places.
+- The cards for turning a hex over are **not dice income** in the statistics.
+- The **robber** may not be moved to a hex that is still under mist. The hex the robber starts on is never under mist
+  (it is turned over at the start, even if the map marked it).
+- Bots do not know what is under the mist either: they value a hex that is face down as an average hex.
+- In **Speed mode** the table's clocks wait while somebody picks for a gold field or volcano they turned over, as for any
+  volcano pick.
 
 ## Bridges
 

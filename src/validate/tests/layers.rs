@@ -227,8 +227,8 @@ fn ring_harbours_need_one_coast_with_matching_spacing() {
     // two islands are two coasts
     let mut d = flower();
     d.hexes = vec![
-        HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5) },
-        HexDef { q: 5, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random },
+        HexDef { q: 0, r: 0, terrain: Slot::Fixed(Terrain::Forest), number: Slot::Fixed(5), mist: false },
+        HexDef { q: 5, r: 0, terrain: Slot::Fixed(Terrain::Desert), number: Slot::Random, mist: false },
     ];
     d.terrain_pool.clear();
     d.token_pool.clear();

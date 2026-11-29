@@ -5,6 +5,7 @@ mod bridges;
 mod gold;
 mod log;
 mod maps;
+mod mist;
 mod random_play;
 mod road_cache;
 mod rules;

@@ -1,6 +1,6 @@
 //! What clients are sent: the view of the game for one seat (`Game::view`) and the types that make it up.
 
-use crate::board::Board;
+use crate::board::{Board, Terrain};
 use crate::log_event::LogEvent;
 use crate::types::{ByResource, DevHand, PerPlayer, PlayerId, Res};
 use serde::Serialize;
@@ -31,6 +31,8 @@ pub struct VolcanoView {
     pub left: u8,
     /// The pick is the free card for a last starting settlement beside a volcano, not an eruption.
     pub setup: bool,
+    /// The pick is the free card for a gold field or volcano that a road has just turned over (`hex` is that hex).
+    pub mist: bool,
 }
 
 #[derive(Serialize, Default)]
@@ -113,6 +115,11 @@ pub struct GameView<'a> {
     /// (see `update_seat` in main.rs). Cleared, it is left out of the JSON altogether.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board: Option<&'a Board>,
+    /// What the hexes that began under mist and have been turned over turned out to be, as `[hex, terrain, number]`
+    /// (see `Game::revealed`). The board says `"mist"` for all of them, always: it is sent once, so this is how a
+    /// client finds out. Left out while there is nothing in it, so a game without mist is sent exactly what it was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub revealed: Vec<(usize, Terrain, Option<u8>)>,
     pub phase: Phase,
     pub current: PlayerId,
     pub rolled: bool,
@@ -195,6 +202,7 @@ impl Game {
             settings: self.settings,
             discard_limit_now: self.discard_limit_now(),
             board: Some(&self.board),
+            revealed: self.revealed(),
             phase: self.phase,
             current: self.current,
             rolled: self.rolled,
@@ -222,7 +230,7 @@ impl Game {
             discards: &self.discards,
             steal_candidates: &self.steal_candidates,
             volcano: match (self.phase, self.volcano_active, self.volcano_picks.first()) {
-                (Phase::VolcanoPick, Some(hex), Some(&(player, left))) => Some(VolcanoView { hex, player, left, setup: self.setup_pick }),
+                (Phase::VolcanoPick, Some(hex), Some(&(player, left))) => Some(VolcanoView { hex, player, left, setup: self.setup_pick, mist: self.mist_pick.is_some() }),
                 _ => None,
             },
             lava: self.lava,

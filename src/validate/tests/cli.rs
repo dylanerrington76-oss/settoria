@@ -46,6 +46,16 @@ fn the_command_accepts_a_good_map() {
 }
 
 #[test]
+fn the_command_accepts_the_example_map_with_mist_and_counts_its_room_without_the_mist_corners() {
+    let (status, out, err) = cli(&["examples/maps/fog-isles.json"]);
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(out.contains("19 hexes"), "{out}");
+    // 54 corners, 36 of them touching one of the six hexes under mist, and room for 12 settlements among the other 18
+    assert!(out.contains("room for 12"), "{out}");
+    assert_eq!(err, "");
+}
+
+#[test]
 fn the_command_lists_every_problem_with_where_it_is() {
     let dir = Dir::new("broken");
     let mut d = flower();

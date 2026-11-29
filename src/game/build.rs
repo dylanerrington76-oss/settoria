@@ -33,6 +33,9 @@ impl Game {
                 self.place_road(p, edge);
                 self.setup_vertex = None;
                 self.advance_setup();
+                // After `advance_setup`: a free pick for a gold or volcano hex the road turns over comes before
+                // the next placement, and the game returns to wherever setup went on to.
+                self.lift_mist(p, edge);
                 Ok(())
             }
             Phase::RoadBuilding => {
@@ -47,6 +50,7 @@ impl Game {
                     self.road_building_left = 0;
                     self.phase = self.resume_phase();
                 }
+                self.lift_mist(p, edge);
                 Ok(())
             }
             Phase::Main => {
@@ -73,6 +77,7 @@ impl Game {
                 self.log(LogEvent::BuiltRoad { player: p });
                 self.add_bonus();
                 self.update_longest_road();
+                self.lift_mist(p, edge);
                 Ok(())
             }
             _ => Err("You can't build a road right now".into()),
@@ -109,6 +114,7 @@ impl Game {
         self.log(LogEvent::BuiltBridge { player: p });
         self.add_bonus();
         self.update_longest_road();
+        self.lift_mist(p, edge);
         Ok(())
     }
 
@@ -123,6 +129,9 @@ impl Game {
                 }
                 if !self.settlement_free(v) {
                     return Err("You can't build a settlement there".into());
+                }
+                if self.touches_mist(v) {
+                    return Err("A starting settlement can't touch a hex under mist".into());
                 }
                 self.buildings[v] = Some(Building { owner: p, city: false });
                 self.invalidate_road_lens();

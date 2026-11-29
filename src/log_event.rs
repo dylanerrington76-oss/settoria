@@ -1,5 +1,6 @@
 //! Structured entries for the game log.
 
+use crate::board::Terrain;
 use crate::game::ClockKind;
 use crate::types::{PlayerId, Res, Resource};
 use serde::Serialize;
@@ -62,6 +63,14 @@ pub enum LogEvent {
     GoldPicked { player: PlayerId, resource: Resource },
     /// A gold field's number came up while the robber sat on it: nobody picks.
     GoldBlocked { hex: usize },
+
+    // ---- mist ---------------------------------------------------------------------------
+    /// `player`'s road or bridge turned over the hex `hex` (it was under mist) and it is `terrain`. `card` is the
+    /// resource they were given for it: `None` for a desert, a gold field or a volcano (those pick, see
+    /// `MistPicked`), or when the bank had none of it.
+    MistLifted { player: PlayerId, hex: usize, terrain: Terrain, card: Option<Resource> },
+    /// `player` took the free card for a gold field or volcano their road turned over.
+    MistPicked { player: PlayerId, resource: Resource },
 
     // ---- building and development cards -------------------------------------------
     /// A free setup placement (as opposed to `BuiltSettlement`, which is paid for).
@@ -140,6 +149,18 @@ mod tests {
             json!({ "type": "gold_picked", "player": 1, "resource": 2 })
         );
         assert_eq!(wire(&LogEvent::GoldBlocked { hex: 3 }), json!({ "type": "gold_blocked", "hex": 3 }));
+        assert_eq!(
+            wire(&LogEvent::MistLifted { player: PlayerId::new(1), hex: 5, terrain: Terrain::Forest, card: Some(Resource::Lumber) }),
+            json!({ "type": "mist_lifted", "player": 1, "hex": 5, "terrain": "forest", "card": 1 })
+        );
+        assert_eq!(
+            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 2, terrain: Terrain::Gold, card: None }),
+            json!({ "type": "mist_lifted", "player": 0, "hex": 2, "terrain": "gold", "card": null })
+        );
+        assert_eq!(
+            wire(&LogEvent::MistPicked { player: PlayerId::new(0), resource: Resource::Wool }),
+            json!({ "type": "mist_picked", "player": 0, "resource": 4 })
+        );
         assert_eq!(
             wire(&LogEvent::BankTrade { player: PlayerId::new(1), give: Resource::Brick, get: Resource::Ore, ratio: 3 }),
             json!({ "type": "bank_trade", "player": 1, "give": 0, "get": 2, "ratio": 3 })

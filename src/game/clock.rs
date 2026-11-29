@@ -20,7 +20,7 @@ pub const STEAL_SECS: u64 = 15;
 pub const VOLCANO_SECS: u64 = 15;
 /// Speed mode: seconds between two automatic dice rolls. The countdown is always visible and starts again
 /// after every roll (but not while a 7 is being dealt with, see `Game::sync_clock`).
-pub const SPEED_ROLL_SECS: u64 = 20;
+pub const SPEED_ROLL_SECS: u64 = 10;
 /// Added to the turn clock (never above the mode's starting time) for each of:
 /// road, settlement, city, bank trade, completed player trade, development card bought.
 pub const BONUS_SECS: u64 = 10;

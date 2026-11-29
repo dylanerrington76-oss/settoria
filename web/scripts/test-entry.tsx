@@ -5,3 +5,4 @@ export { Log } from '../src/ui';
 export { settingsDifferences } from '../src/GameSettings';
 export { DEFAULT_SETTINGS } from '../src/types';
 export { fixture } from '../src/mock/fixtures';
+export { seenBoard } from '../src/mist';

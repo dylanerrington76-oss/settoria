@@ -85,6 +85,8 @@ whoever has the most public points among the others.
 - A **volcano or gold pick** takes the resource that is furthest from completing the bot's current target (any, if it is
   already covered), from what the bank still has, with ties broken at random. The bot answers within a second, so its picks
   never run into the 15-second limit.
+- A hex **under mist** (face down) is valued as an average producing hex (3 pips), and its terrain and number are never
+  read: bots only know what a player could see. A road that turns one over is nothing special to a bot beyond being a road.
 - **Bridges** are listed like roads, with the same value, and cost 1 brick, 1 lumber and 1 ore (only in games with bridges on).
 - **Repairing a city.** If lava left the bot a settlement on loan, the only city it considers is the upgrade of that settlement.
 
