@@ -1,6 +1,7 @@
 // End-to-end timer check: the server must auto-roll after 10 seconds and the turn clock
 // must not be charged for them. Takes ~12 seconds.
 // Usage: node scripts/timer.mjs [port]   (server must be running with no game in progress)
+import { legalOf } from './legal.mjs';
 const port = process.argv[2] ?? '3000';
 const url = `ws://localhost:${port}/ws`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,8 +36,8 @@ while (clients[0].view.phase === 'setup') {
   const cur = clients.find((c) => c.view && c.view.current === c.view.you);
   if (!cur) continue;
   const v = cur.view;
-  if (v.setup_needs === 'road') cur.send({ type: 'build_road', edge: pick(v.legal.roads) });
-  else cur.send({ type: 'build_settlement', vertex: pick(v.legal.settlements) });
+  if (v.setup_needs === 'road') cur.send({ type: 'build_road', edge: pick(legalOf(v).roads) });
+  else cur.send({ type: 'build_settlement', vertex: pick(legalOf(v).settlements) });
 }
 await sleep(150);
 let v = clients[0].view;

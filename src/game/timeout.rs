@@ -4,7 +4,7 @@ use crate::board::is_hot;
 use crate::log_event::LogEvent;
 use crate::types::{Res, Resource};
 use rand::seq::SliceRandom;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use super::{Clock, ClockKind, Game, Phase};
 
 impl Game {
@@ -106,6 +106,15 @@ impl Game {
             // A roll starts the countdown afresh, and a 7 (or a volcano) that has taken the clock away must not
             // hand back the zero that was left on it.
             self.roll_left = None;
+            // If the same countdown is still the one running (an ordinary roll), it starts again with the time the
+            // rolls made so far call for: with a variable roll timer that is longer than the one that just ran out.
+            let total = Duration::from_secs(self.speed_roll_secs_now());
+            if let Some(n) = self.clock.as_mut() {
+                if n.kind == ClockKind::AutoRoll {
+                    n.total = total;
+                    n.deadline = now + total;
+                }
+            }
         }
         // Safety net: if the action somehow left the same countdown running, restart
         // it rather than firing again on the next tick.

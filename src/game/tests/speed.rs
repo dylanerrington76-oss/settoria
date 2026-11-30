@@ -91,7 +91,7 @@ fn contested_spot(g: &mut Game, a: PlayerId, b: PlayerId) -> usize {
 }
 
 #[test]
-fn setup_is_still_turn_based_and_then_the_table_opens_with_a_20_second_countdown() {
+fn setup_is_still_turn_based_and_then_the_table_opens_with_a_10_second_countdown() {
     let t0 = Instant::now();
     let colors: Vec<String> = PALETTE.iter().take(3).map(|c| c.to_string()).collect();
     let names: Vec<String> = (0..3).map(|i| format!("P{i}")).collect();
@@ -107,27 +107,161 @@ fn setup_is_still_turn_based_and_then_the_table_opens_with_a_20_second_countdown
     assert_eq!(g.phase, Phase::Main);
     let c = g.clock.unwrap();
     assert_eq!((c.kind, c.total), (ClockKind::AutoRoll, secs(SPEED_ROLL_SECS)));
-    assert!((left(&g, t0) - 20.0).abs() < 0.01);
+    assert!((left(&g, t0) - 10.0).abs() < 0.01);
 }
 
 #[test]
-fn the_server_rolls_every_20_seconds_and_the_countdown_starts_again_after_each_roll() {
+fn the_server_rolls_every_10_seconds_and_the_countdown_starts_again_after_each_roll() {
     let (mut g, t0) = speed_game(3);
-    assert!(!g.tick(t0 + secs(19)));
+    assert!(!g.tick(t0 + secs(9)));
     assert!(g.dice.is_none());
     let mut now = t0;
     for i in 1..=30u32 {
-        now += secs(21);
+        now += secs(11);
         assert!(g.tick(now), "roll {i}");
         assert_eq!(g.roll_counts.iter().sum::<u32>(), i);
         settle(&mut g, now);
         assert_eq!(g.phase, Phase::Main);
         let c = g.clock.unwrap();
         assert_eq!(c.kind, ClockKind::AutoRoll);
-        assert!((left(&g, now) - 20.0).abs() < 0.01, "a fresh 20 seconds after roll {i}");
+        assert!((left(&g, now) - 10.0).abs() < 0.01, "a fresh 10 seconds after roll {i}");
     }
     assert!(!g.log.iter().any(|e| matches!(e, LogEvent::TimedOut { .. })), "an automatic roll is nobody running out of time");
     assert!(g.log.iter().any(|e| matches!(e, LogEvent::DiceRolled { .. })));
+}
+
+// ----------------------------------------------------------------------
+// The variable roll timer
+// ----------------------------------------------------------------------
+
+fn variable_timer(step: u8, cap: u8) -> impl FnOnce(&mut Settings) {
+    move |s: &mut Settings| {
+        s.variable_speed = true;
+        s.speed_step_rolls = step;
+        s.speed_roll_cap_secs = cap;
+    }
+}
+
+#[test]
+fn the_roll_timer_is_10_seconds_unless_it_is_variable() {
+    assert_eq!(SPEED_ROLL_SECS, 10);
+    let s = Settings { speed: true, ..Settings::default() };
+    assert_eq!([0, 1, 10, 500, u32::MAX].map(|r| s.speed_roll_secs_after(r)), [10; 5]);
+    // the step and the cap mean nothing while the timer is not variable
+    let s = Settings { speed: true, speed_step_rolls: 1, speed_roll_cap_secs: 60, ..Settings::default() };
+    assert_eq!(s.speed_roll_secs_after(1000), 10);
+}
+
+#[test]
+fn a_variable_roll_timer_grows_one_second_every_n_rolls_up_to_its_cap() {
+    let s = Settings { speed: true, ..Settings::default() };
+    let mut v = s;
+    variable_timer(10, 13)(&mut v);
+    let secs_after: Vec<u64> = [0, 1, 9, 10, 11, 19, 20, 29, 30, 31, 39, 40, 1000, u32::MAX].iter().map(|&r| v.speed_roll_secs_after(r)).collect();
+    assert_eq!(secs_after, vec![10, 10, 10, 11, 11, 11, 12, 12, 13, 13, 13, 13, 13, 13]);
+    let mut v = s;
+    variable_timer(1, 14)(&mut v);
+    assert_eq!((0..7).map(|r| v.speed_roll_secs_after(r)).collect::<Vec<_>>(), vec![10, 11, 12, 13, 14, 14, 14]);
+    // a cap equal to the start means it never grows
+    variable_timer(3, 10)(&mut v);
+    assert_eq!(v.speed_roll_secs_after(300), 10);
+}
+
+#[test]
+fn the_variable_roll_timer_settings_have_ranges_and_defaults() {
+    let d = Settings::default();
+    assert_eq!((d.variable_speed, d.speed_step_rolls, d.speed_roll_cap_secs), (false, 10, 20));
+    let with = |f: fn(&mut Settings)| {
+        let mut s = Settings { speed: true, ..Settings::default() };
+        variable_timer(10, 20)(&mut s);
+        f(&mut s);
+        s
+    };
+    assert_eq!(with(|_| {}).validate(), Ok(()));
+    assert!(with(|s| s.speed_step_rolls = 0).validate().is_err());
+    assert_eq!(with(|s| s.speed_step_rolls = 99).validate(), Ok(()));
+    assert!(with(|s| s.speed_step_rolls = 100).validate().is_err());
+    assert!(with(|s| s.speed_roll_cap_secs = 9).validate().is_err(), "a cap under the 10 s start");
+    assert_eq!(with(|s| s.speed_roll_cap_secs = 10).validate(), Ok(()));
+    assert_eq!(with(|s| s.speed_roll_cap_secs = 99).validate(), Ok(()));
+    assert!(with(|s| s.speed_roll_cap_secs = 100).validate().is_err());
+}
+
+#[test]
+fn the_variable_roll_timer_is_named_in_the_log_only_in_speed_mode_with_it_on() {
+    let on = |speed: bool, variable: bool| {
+        Settings { speed, variable_speed: variable, speed_step_rolls: 8, speed_roll_cap_secs: 25, ..Settings::default() }.changes()
+    };
+    assert!(on(false, true).is_empty(), "there is no roll timer in a classic game");
+    assert_eq!(on(true, false), vec!["Speed mode".to_string()]);
+    let changes = on(true, true);
+    assert!(changes.iter().any(|c| c.contains("variable roll timer") && c.contains('8') && c.contains("25")), "{changes:?}");
+}
+
+#[test]
+fn with_a_variable_timer_the_countdown_between_rolls_grows_and_stops_at_the_cap() {
+    let (mut g, t0) = speed_game_with(3, variable_timer(2, 13));
+    let c = g.clock.unwrap();
+    assert_eq!((c.kind, c.total), (ClockKind::AutoRoll, secs(10)));
+    assert_eq!(g.view(P0, &PerPlayer::from_fn(3, |_| true), &g.longest_roads()).speed_roll_secs_now, 10);
+    let mut now = t0;
+    // what each countdown lasts, roll after roll: 10 for the first two, then 11 for two, 12 for two, and 13 (the cap) from then on
+    let expected = [10, 10, 11, 11, 12, 12, 13, 13, 13];
+    for (i, &want) in expected.iter().enumerate() {
+        let rolls = g.rolls();
+        assert_eq!(rolls as usize, i);
+        let c = g.clock.unwrap();
+        assert_eq!(c.total, secs(want), "the countdown before roll {}", i + 1);
+        assert!((left(&g, now) - want as f64).abs() < 0.01, "and it is full before roll {}", i + 1);
+        assert_eq!(g.speed_roll_secs_now(), want);
+        assert!(!g.tick(now + secs(want) - Duration::from_millis(1)), "not a moment early");
+        now += secs(want);
+        assert!(g.tick(now), "roll {}", i + 1);
+        settle(&mut g, now);
+        assert_eq!(g.phase, Phase::Main);
+    }
+}
+
+#[test]
+fn the_longer_countdown_is_sent_to_the_players_and_survives_a_seven() {
+    let (mut g, t0) = speed_game_with(3, variable_timer(1, 30));
+    let mut now = t0;
+    for _ in 0..4 {
+        let want = g.speed_roll_secs_now();
+        now += secs(want);
+        assert!(g.tick(now));
+        settle(&mut g, now);
+    }
+    // the dice have been rolled four times (a 7 among them or not): the countdown that follows is 10 + 4 s
+    assert_eq!(g.rolls(), 4);
+    let c = g.clock.unwrap();
+    assert_eq!((c.kind, c.total), (ClockKind::AutoRoll, secs(14)));
+    let view = g.view(P0, &PerPlayer::from_fn(3, |_| true), &g.longest_roads());
+    assert_eq!(view.speed_roll_secs_now, 14);
+    assert_eq!(view.timer.as_ref().map(|t| t.total_ms), Some(14_000));
+    // a 7 rolled now stops the table, and when it has been dealt with the countdown starts again at its new length
+    g.resolve_roll(7);
+    g.sync_clock(now);
+    g.roll_left = None;
+    assert_eq!(g.speed_roll_secs_now(), 14, "resolve_roll does not count the roll, roll_dice_as does");
+    settle(&mut g, now + secs(2));
+    assert_eq!(g.clock.unwrap().kind, ClockKind::AutoRoll);
+    assert!((left(&g, now + secs(2)) - 14.0).abs() < 0.01);
+}
+
+#[test]
+fn a_knight_resumes_a_variable_countdown_with_the_time_that_was_left() {
+    let (mut g, t0) = speed_game_with(3, variable_timer(1, 30));
+    let now = t0 + secs(10);
+    assert!(g.tick(now));
+    settle(&mut g, now);
+    assert_eq!(g.clock.unwrap().total, secs(11));
+    g.players[P2].dev[DevCard::Knight] = 1;
+    g.apply_at(P2, Action::PlayKnight, now + secs(4)).unwrap();
+    settle(&mut g, now + secs(9));
+    let c = g.clock.unwrap();
+    assert_eq!((c.kind, c.total), (ClockKind::AutoRoll, secs(11)));
+    assert!((left(&g, now + secs(9)) - 7.0).abs() < 0.01, "11 s minus the 4 that had passed");
 }
 
 #[test]
@@ -135,8 +269,8 @@ fn building_does_not_move_the_countdown() {
     let (mut g, t0) = speed_game(3);
     let v = contested_spot(&mut g, P1, P2);
     g.players[P1].hand = COST_SETTLEMENT;
-    g.apply_at(P1, Action::BuildSettlement { vertex: v }, t0 + secs(5)).unwrap();
-    assert!((left(&g, t0 + secs(5)) - 15.0).abs() < 0.01, "no bonus, no reset");
+    g.apply_at(P1, Action::BuildSettlement { vertex: v }, t0 + secs(3)).unwrap();
+    assert!((left(&g, t0 + secs(3)) - 7.0).abs() < 0.01, "no bonus, no reset");
 }
 
 #[test]
@@ -191,16 +325,16 @@ fn the_robber_moves_down_the_line_one_seven_at_a_time() {
         assert_eq!(g.rotation, k + 1);
         assert_eq!(g.current, order[(k + 1) % 3]);
         assert_eq!(g.clock.unwrap().kind, ClockKind::AutoRoll);
-        assert!((left(&g, now) - 20.0).abs() < 0.01, "the countdown starts again once the 7 is dealt with");
+        assert!((left(&g, now) - 10.0).abs() < 0.01, "the countdown starts again once the 7 is dealt with");
     }
 }
 
 #[test]
-fn while_someone_discards_everyone_waits_and_the_20_seconds_do_not_start() {
+fn while_someone_discards_everyone_waits_and_the_10_seconds_do_not_start() {
     let (mut g, t0) = speed_game(3);
     g.players[P1].hand = Res::new(3, 3, 1, 1, 1); // 9 cards: more than 7, so 4 must go
     g.resolve_roll(7);
-    g.sync_clock(t0 + secs(20));
+    g.sync_clock(t0 + secs(10));
     g.roll_left = None; // (what `tick` does after an automatic roll)
     assert_eq!(g.phase, Phase::Discard);
     assert_eq!(g.discards, vec![(P1, 4)]);
@@ -210,13 +344,13 @@ fn while_someone_discards_everyone_waits_and_the_20_seconds_do_not_start() {
     assert!(g.apply_at(P2, Action::BuildRoad { edge: 0 }, t0 + secs(21)).is_err());
     assert!(g.apply_at(P2, Action::BankTrade { give: Resource::Brick, get: Resource::Ore }, t0 + secs(21)).is_err());
     assert!(g.apply_at(P2, Action::OfferTrade { give: Res::new(1, 0, 0, 0, 0), want: Res::new(0, 0, 1, 0, 0) }, t0 + secs(21)).is_err());
-    // no roll happens however long they take (the 20 s countdown is not running)
+    // no roll happens however long they take (the 10 s countdown is not running)
     assert!(!g.log.iter().any(|e| matches!(e, LogEvent::DiceRolled { .. })));
     g.apply_at(P1, Action::Discard { cards: Res::new(3, 1, 0, 0, 0) }, t0 + secs(25)).unwrap();
     assert_eq!(g.phase, Phase::MoveRobber);
     settle(&mut g, t0 + secs(26));
     assert_eq!(g.phase, Phase::Main);
-    assert!((left(&g, t0 + secs(26)) - 20.0).abs() < 0.01);
+    assert!((left(&g, t0 + secs(26)) - 10.0).abs() < 0.01);
 }
 
 #[test]
@@ -225,14 +359,14 @@ fn a_knight_freezes_the_countdown_and_its_owner_places_the_robber() {
     g.players[P2].dev[DevCard::Knight] = 1;
     let lead = g.current;
     assert_ne!(lead, P2);
-    g.apply_at(P2, Action::PlayKnight, t0 + secs(8)).unwrap();
+    g.apply_at(P2, Action::PlayKnight, t0 + secs(3)).unwrap();
     assert_eq!((g.phase, g.current), (Phase::MoveRobber, P2));
     assert_eq!(g.rotation, 0, "a Knight is not part of the rotation of 7s");
     // time passes while the robber is being placed
     settle(&mut g, t0 + secs(14));
     assert_eq!(g.phase, Phase::Main);
     assert_eq!(g.current, lead);
-    assert!((left(&g, t0 + secs(14)) - 12.0).abs() < 0.01, "the 12 seconds that were left, not a fresh 20");
+    assert!((left(&g, t0 + secs(14)) - 7.0).abs() < 0.01, "the 7 seconds that were left, not a fresh 10");
     assert_eq!(g.players[P2].knights, 1);
 }
 

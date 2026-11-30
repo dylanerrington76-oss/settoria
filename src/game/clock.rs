@@ -18,7 +18,8 @@ pub const ROBBER_SECS: u64 = 20;
 pub const STEAL_SECS: u64 = 15;
 /// Time a player has to pick a free resource from an erupting volcano (not counted against the turn clock).
 pub const VOLCANO_SECS: u64 = 15;
-/// Speed mode: seconds between two automatic dice rolls. The countdown is always visible and starts again
+/// Speed mode: seconds between two automatic dice rolls (the starting value: with `Settings::variable_speed` it grows
+/// as the game goes on, see `Settings::speed_roll_secs_after`). The countdown is always visible and starts again
 /// after every roll (but not while a 7 is being dealt with, see `Game::sync_clock`).
 pub const SPEED_ROLL_SECS: u64 = 10;
 /// Added to the turn clock (never above the mode's starting time) for each of:
@@ -62,7 +63,7 @@ pub enum ClockKind {
     Volcano,
     /// The standard per-turn clock (building, trading, playing cards).
     Turn,
-    /// Speed mode: the countdown to the next automatic roll (see `SPEED_ROLL_SECS`).
+    /// Speed mode: the countdown to the next automatic roll (see `Settings::speed_roll_secs_after`).
     AutoRoll,
 }
 
@@ -114,8 +115,14 @@ impl Game {
             ClockKind::Steal => STEAL_SECS,
             ClockKind::Volcano => VOLCANO_SECS,
             ClockKind::Turn => self.timer_mode.secs(),
-            ClockKind::AutoRoll => SPEED_ROLL_SECS,
+            ClockKind::AutoRoll => self.speed_roll_secs_now(),
         })
+    }
+
+    /// Speed mode: how long the countdown to the next roll lasts, counting the rolls made so far. It is
+    /// `SPEED_ROLL_SECS` unless `Settings::variable_speed` has made it grow.
+    pub fn speed_roll_secs_now(&self) -> u64 {
+        self.settings.speed_roll_secs_after(self.rolls())
     }
 
     /// Bring the running countdown in line with the game state. Called after every

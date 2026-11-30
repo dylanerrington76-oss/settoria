@@ -1,4 +1,8 @@
 //! Where things may go: free corners and sides, and the hexes the robber may move to.
+//!
+//! The server uses this for the bots and for placing a piece when a player's time runs out. A client is not sent it: it
+//! works the same lists out itself in `web/src/legal.ts`, which is a port of this file and must be changed with it.
+//! (`web/scripts/legal-test.mjs` checks the port against the rules as they are written there.)
 
 use crate::types::{PerPlayer, PlayerId};
 use super::{Game, Legal, Phase};

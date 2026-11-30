@@ -1,12 +1,13 @@
 // End-to-end smoke test: 3 websocket clients play through setup and several turns.
 // Usage: node scripts/smoke.mjs [port]   (server must be running)
+import { legalOf } from './legal.mjs';
 const port = process.argv[2] ?? '3000';
 const url = `ws://localhost:${port}/ws`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };
 
 class Client {
-  constructor(name, color) { this.name = name; this.color = color; this.token = null; this.last = null; this.errors = []; }
+  constructor(name, color) { this.name = name; this.color = color; this.token = null; this.last = null; this.maps = []; this.errors = []; }
   connect() {
     return new Promise((resolve) => {
       this.ws = new WebSocket(url);
@@ -17,6 +18,8 @@ class Client {
       this.ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
         if (m.type === 'welcome') this.token = m.token;
+        else if (m.type === 'maps') this.maps = m.maps;
+        else if (m.type === 'map_added') this.maps.push(m.map);
         else if (m.type === 'error') { this.errors.push(m.message); this.lastError = m; }
         else this.last = m;
       };
@@ -67,13 +70,15 @@ assert(clients[0].last.timer === 'very_fast', 'unknown timer mode ignored');
 // ---- map -------------------------------------------------------------------------------------
 assert(clients[0].last.map === 'standard', 'lobby defaults to the Standard map');
 {
-  const maps = clients[0].last.maps;
-  assert(Array.isArray(maps) && maps.map((m) => m.id).join() === 'standard,earth,usa', 'the lobby lists the maps the server has: ' + JSON.stringify(maps?.map((m) => m.id)));
+  // the maps come once, in their own message when a player joins, and are not part of the lobby
+  assert(!('maps' in clients[0].last), 'the lobby does not carry the maps');
+  const maps = clients[0].maps;
+  assert(Array.isArray(maps) && maps.slice(0, 3).map((m) => m.id).join() === 'standard,earth,usa', 'the server lists the maps it has: ' + JSON.stringify(maps?.map((m) => m.id)));
   const [standard, earth] = maps;
   assert(standard.name === 'Standard' && standard.hexes === 19 && earth.name === 'Earth' && earth.hexes === 81, 'each map says its name and size');
   assert(maps.every((m) => m.builtin === true && m.players_min === 2 && !('recommended_settings' in m)), 'built-in maps: no suggested rules');
-  assert(standard.players_max === 4 && earth.players_max === 8, 'Standard seats 2 to 4 players, Earth 2 to 8');
-  assert(clients.every((c) => c.last.maps.length === 3), 'everyone is told the same map list');
+  assert(standard.players_max === 4 && earth.players_max === 12, 'Standard seats 2 to 4 players, Earth 2 to 12');
+  assert(clients.every((c) => c.maps.length === maps.length), 'everyone is told the same map list');
 }
 clients[1].send({ type: 'set_map', map: 'earth' }); await sleep(100);
 assert(clients[1].errors.some((m) => /host/i.test(m)), 'non-host cannot change the map');
@@ -162,8 +167,8 @@ while (turns < 25 && steps < 4000) {
   const v = cur.view;
   switch (v.phase) {
     case 'setup':
-      if (v.setup_needs === 'road') cur.send({ type: 'build_road', edge: pick(v.legal.roads) });
-      else cur.send({ type: 'build_settlement', vertex: pick(v.legal.settlements) });
+      if (v.setup_needs === 'road') cur.send({ type: 'build_road', edge: pick(legalOf(v).roads) });
+      else cur.send({ type: 'build_settlement', vertex: pick(legalOf(v).settlements) });
       break;
     case 'roll': cur.send({ type: 'roll' }); break;
     case 'discard':
@@ -176,11 +181,12 @@ while (turns < 25 && steps < 4000) {
         }
       }
       break;
-    case 'move_robber': cur.send({ type: 'move_robber', hex: pick(v.legal.hexes) }); break;
+    case 'move_robber': cur.send({ type: 'move_robber', hex: pick(legalOf(v).hexes) }); break;
     case 'steal': cur.send({ type: 'steal', victim: pick(v.steal_candidates) }); break;
     case 'main': {
-      if (v.legal.roads.length && v.hand[0] && v.hand[1]) cur.send({ type: 'build_road', edge: pick(v.legal.roads) });
-      if (v.legal.settlements.length) cur.send({ type: 'build_settlement', vertex: pick(v.legal.settlements) });
+      const legal = legalOf(v);
+      if (legal.roads.length && v.hand[0] && v.hand[1]) cur.send({ type: 'build_road', edge: pick(legal.roads) });
+      if (legal.settlements.length) cur.send({ type: 'build_settlement', vertex: pick(legal.settlements) });
       cur.send({ type: 'bank_trade', give: 0, get: 2 });
       cur.send({ type: 'end_turn' }); turns++;
       break;

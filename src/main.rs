@@ -91,12 +91,36 @@ struct LobbyPlayer {
     bot: bool,
 }
 
+/// How the table stands before a game starts, as one seat sees it. `map` is the id of the chosen map. The maps the host
+/// can choose from are not part of it: they are sent once, when a seat joins (`ServerMsg::Maps`), and one more at a time
+/// as they are added (`ServerMsg::MapAdded`), so a change to the lobby never carries them.
+///
+/// It is both the body of a `lobby` message and, as JSON, what a seat that asks for patches keeps of the lobby
+/// (`Seat::lobby`), so the next change can be sent as the difference (`update_lobby`).
+#[derive(Serialize)]
+struct LobbyView<'a> {
+    you: PlayerId,
+    players: &'a [LobbyPlayer],
+    timer: TimerMode,
+    settings: Settings,
+    map: &'a str,
+}
+
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMsg<'a> {
     Welcome { token: &'a str },
-    /// `map` is the id of the chosen map; `maps` is every map the host can choose from.
-    Lobby { you: PlayerId, players: &'a [LobbyPlayer], timer: TimerMode, settings: Settings, map: &'a str, maps: &'a [maps::MapInfo] },
+    /// The whole lobby. A seat that asked for patches is sent one first, and again whenever it asks (`resync`) or a
+    /// game has been played since; the changes after it come as `LobbyPatch`. A seat that didn't ask is sent one each time.
+    Lobby(LobbyView<'a>),
+    /// What changed in the lobby since the last `lobby` or `lobby_patch` message to this seat: `ops` (see patch.rs),
+    /// applied to the lobby as the seat holds it. Nothing is sent when nothing the seat can see has changed.
+    LobbyPatch { ops: Vec<serde_json::Value> },
+    /// Every map the host can choose from, in the order to show them. Sent to everyone who joins or rejoins, and
+    /// again on `resync` in the lobby, and never as part of a lobby message.
+    Maps { maps: &'a [maps::MapInfo] },
+    /// One map that has just been uploaded (`POST /api/maps`): the client puts it at the end of the list it holds.
+    MapAdded { map: &'a maps::MapInfo },
     /// The whole view, board and log included. A seat that asked for patches is sent one first (`seq` 0) and
     /// again whenever it asks (`resync`) or reconnects; it counts the patches after it from there. A seat that
     /// didn't ask is sent one each time, with no `seq`.
@@ -135,6 +159,10 @@ struct Seat {
     /// sent a whole view, and again whenever it must be sent one afresh (it reconnects, asks to resync, or the
     /// game ends).
     synced: Option<Synced>,
+    /// What this seat has been sent of the lobby, if it asks for patches: the lobby as JSON, as the client now holds
+    /// it. `None` until it has been sent a whole lobby, and again whenever it must be sent one afresh (it reconnects,
+    /// asks to resync, or a game has been played since).
+    lobby: Option<serde_json::Value>,
     /// A computer player (`bot.rs`). It has no connection (`tx` is `None`) and its token is never given to anyone,
     /// but it is not "away": the game plays it itself (see `Room::tick_at`).
     bot: bool,
@@ -183,7 +211,7 @@ fn steady_timer(prev: &serde_json::Value, next: &mut serde_json::Value, sent_at:
 
 /// Mark the countdown in `state` with how many times it has been sent afresh (`timer_sent`), as `timer.sent`.
 ///
-/// Without it a restarted countdown can go unnoticed: in Speed mode the clock starts again at the same 20 s after every
+/// Without it a restarted countdown can go unnoticed: in Speed mode the clock starts again at the same time after every
 /// roll, so its `remaining_ms` is the same as the one the client was last sent, the diff finds nothing to say about the
 /// timer, and the client's countdown (which restarts only when it hears something about the timer) runs down to 00:00
 /// and stays there until the next roll changes some other value. Every fresh send now changes `sent`, so there is always
@@ -269,6 +297,30 @@ fn update_seat(seat: &mut Seat, mut view: game::GameView<'_>) {
     send(&tx, &msg);
 }
 
+/// Tell one seat how the lobby stands. A seat that didn't ask for patches is sent the whole lobby. One that did is
+/// sent it the first time, and after that only what changed since the last message, or nothing at all if nothing did.
+/// (The lobby is a few hundred bytes now that it carries no maps, but a seat that asks for patches is sent only the
+/// part of it that moved: a timer or a rule being set, a player's connection coming and going.)
+fn update_lobby(seat: &mut Seat, view: LobbyView<'_>) {
+    let Some(tx) = seat.tx.clone() else { return };
+    if !seat.delta {
+        return send(&tx, &ServerMsg::Lobby(view));
+    }
+    let Ok(state) = serde_json::to_value(&view) else { return };
+    match &seat.lobby {
+        Some(held) => {
+            let mut ops = Vec::new();
+            patch::diff(held, &state, &mut ops);
+            if ops.is_empty() {
+                return;
+            }
+            send(&tx, &ServerMsg::LobbyPatch { ops });
+        }
+        None => send(&tx, &ServerMsg::Lobby(view)),
+    }
+    seat.lobby = Some(state);
+}
+
 /// The single in-memory table. Nothing here is ever written to disk.
 struct Room {
     seats: PerPlayer<Seat>,
@@ -341,43 +393,65 @@ impl Room {
         }
     }
 
-    /// Tell everyone how the table stands: the lobby, or the game (see `update_seat` for what a seat is sent).
-    fn broadcast(&mut self) {
-        let ids: Vec<PlayerId> = self.seats.entries().map(|(i, _)| i).collect();
-        match &self.game {
-            Some(g) => {
-                let connected = self.connected();
-                // Longest road is the same in every seat's view and costly to compute, so do it once here.
-                let road_lens = g.longest_roads();
-                for i in ids {
-                    update_seat(&mut self.seats[i], g.view(i, &connected, &road_lens));
-                }
-            }
-            None => {
-                // Only a lobby lists the maps (a game just carries its board), so only now ask the registry.
-                let maps = maps::infos(&self.maps);
-                let players: Vec<LobbyPlayer> = self
-                    .seats
-                    .iter()
-                    .map(|s| LobbyPlayer { name: s.name.clone(), color: s.color.to_string(), connected: s.tx.is_some() || s.bot, bot: s.bot })
-                    .collect();
-                for i in ids {
-                    let seat = &mut self.seats[i];
-                    // Whatever game comes next starts with a whole view, board and all.
-                    seat.synced = None;
-                    let Some(tx) = &seat.tx else { continue };
-                    send(
-                        tx,
-                        &ServerMsg::Lobby { you: i, timer: self.timer, settings: self.settings, map: &self.map, maps: &maps, players: &players },
-                    );
-                }
+    /// Tell one connection every map the server can play (see `ServerMsg::Maps`).
+    fn send_maps(&self, tx: &Tx) {
+        send(tx, &ServerMsg::Maps { maps: &maps::infos(&self.maps) });
+    }
+
+    /// Tell everyone at the table about a map that has just been added, whether they are in the lobby or in a game:
+    /// a game doesn't need the list, but the table comes back to a lobby that does.
+    fn announce_map(&self, info: &maps::MapInfo) {
+        for seat in self.seats.iter() {
+            if let Some(tx) = &seat.tx {
+                send(tx, &ServerMsg::MapAdded { map: info });
             }
         }
     }
 
-    /// Send one seat the whole view again, and no one else anything. (In the lobby there is nothing to resend:
-    /// a lobby message is always whole.)
-    fn resend_game(&mut self, me: PlayerId) {
+    /// Send the lobby to these seats (see `update_lobby` for what a seat is sent).
+    fn send_lobby(&mut self, ids: &[PlayerId]) {
+        let players: Vec<LobbyPlayer> = self
+            .seats
+            .iter()
+            .map(|s| LobbyPlayer { name: s.name.clone(), color: s.color.to_string(), connected: s.tx.is_some() || s.bot, bot: s.bot })
+            .collect();
+        for &i in ids {
+            let seat = &mut self.seats[i];
+            // Whatever game comes next starts with a whole view, board and all.
+            seat.synced = None;
+            let view = LobbyView { you: i, players: &players, timer: self.timer, settings: self.settings, map: &self.map };
+            update_lobby(seat, view);
+        }
+    }
+
+    /// Tell everyone how the table stands: the lobby, or the game (see `update_seat` and `update_lobby` for what a
+    /// seat is sent).
+    fn broadcast(&mut self) {
+        let ids: Vec<PlayerId> = self.seats.entries().map(|(i, _)| i).collect();
+        if self.game.is_none() {
+            return self.send_lobby(&ids);
+        }
+        let Some(g) = &self.game else { return };
+        let connected = self.connected();
+        // Longest road is the same in every seat's view and costly to compute, so do it once here.
+        let road_lens = g.longest_roads();
+        for i in ids {
+            // Whatever lobby comes next starts with a whole message.
+            self.seats[i].lobby = None;
+            update_seat(&mut self.seats[i], g.view(i, &connected, &road_lens));
+        }
+    }
+
+    /// Send one seat everything it holds again, and no one else anything: the whole view in a game, the maps and the
+    /// whole lobby in the lobby.
+    fn resend(&mut self, me: PlayerId) {
+        if self.game.is_none() {
+            if let Some(tx) = self.seats[me].tx.clone() {
+                self.send_maps(&tx);
+            }
+            self.seats[me].lobby = None;
+            return self.send_lobby(&[me]);
+        }
         let connected = self.connected();
         let Some(g) = &self.game else { return };
         let road_lens = g.longest_roads();
@@ -397,8 +471,10 @@ impl Room {
                     self.seats[i].tx = Some(tx.clone());
                     self.seats[i].delta = delta;
                     self.seats[i].synced = None;
+                    self.seats[i].lobby = None;
                     *token = Some(self.seats[i].token.clone());
                     send(tx, &ServerMsg::Welcome { token: &self.seats[i].token });
+                    self.send_maps(tx);
                     self.broadcast();
                     return;
                 }
@@ -443,9 +519,11 @@ impl Room {
                     tx: Some(tx.clone()),
                     delta,
                     synced: None,
+                    lobby: None,
                     bot: false,
                 });
                 send(tx, &ServerMsg::Welcome { token: &t });
+                self.send_maps(tx);
                 *token = Some(t);
                 self.broadcast();
             }
@@ -453,7 +531,7 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                self.resend_game(me);
+                self.resend(me);
             }
             ClientMsg::Control(Control::Start) => {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
@@ -542,7 +620,7 @@ impl Room {
                 let t: String = (0..16)
                     .map(|_| char::from_digit(rand::thread_rng().gen_range(0..16), 16).unwrap())
                     .collect();
-                self.seats.push(Seat { name, color, token: t, tx: None, delta: false, synced: None, bot: true });
+                self.seats.push(Seat { name, color, token: t, tx: None, delta: false, synced: None, lobby: None, bot: true });
                 self.broadcast();
             }
             ClientMsg::Control(Control::RemoveBot { seat }) => {
@@ -687,7 +765,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// The host is the seat holder `seat_of` finds for the token in `Authorization: Bearer <token>` (the token the
 /// server gave them in `welcome`), and it has to be seat 0, as it does for every other host-only message.
 /// A good map is added to the lobby's list at once (under a number if its name or id is taken) and answered
-/// with `201` and `{"id", "name", "warnings"}`; the lobby is sent to everyone again so the new map shows up.
+/// with `201` and `{"id", "name", "warnings"}`; everyone at the table is sent a `map_added` message with it.
 /// Anything else is answered with `{"issues": [..]}` and a status: 401 no known token, 403 not the host,
 /// 413 too big, 422 not a good map (every issue is listed), 409 the upload limit is reached.
 /// Uploaded maps are kept in memory only.
@@ -734,11 +812,11 @@ async fn upload_map(State(room): State<Shared>, headers: HeaderMap, body: Result
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, vec!["Something went wrong while checking the map".to_string()]),
     };
 
-    // Everyone in the lobby sees the new map. (A game in progress doesn't list maps, so there is nothing to say.)
+    // Everyone at the table is told of the new map, and only of it: the lobby isn't sent again.
     {
-        let mut room = room.lock().unwrap();
-        if room.game.is_none() {
-            room.broadcast();
+        let room = room.lock().unwrap();
+        if let Some(info) = maps::info(&room.maps, &added.id) {
+            room.announce_map(&info);
         }
     }
     (StatusCode::CREATED, Json(serde_json::json!({ "id": added.id, "name": added.name, "warnings": added.warnings }))).into_response()
@@ -970,22 +1048,135 @@ mod tests {
     /// Where the first map added after the built-in ones sits in the lobby's list.
     const FIRST_ADDED: usize = builtin::BUILTIN_MAPS.len();
 
+    /// What a client that joins hears, in order: its token, the maps, the lobby.
+    fn join_and_hear(room: &mut Room, name: &str, delta: bool) -> (Client, Vec<Value>) {
+        let mut client = Client::new();
+        client.say(room, json!({ "type": "join", "name": name, "delta": delta }));
+        let heard = client.heard();
+        (client, heard)
+    }
+
+    fn kinds(heard: &[Value]) -> Vec<&str> {
+        heard.iter().map(|m| m["type"].as_str().unwrap()).collect()
+    }
+
     #[test]
-    fn the_lobby_names_the_chosen_map_and_lists_every_map() {
-        let (mut room, mut c) = table(&["Ada", "Bo"]);
-        room.broadcast();
-        let lobby = c[1].latest("lobby").expect("a lobby message");
-        assert_eq!(lobby["map"], "standard");
-        assert_eq!(ids(&lobby["maps"]), builtin::ids_then(&[]));
-        let earth = &lobby["maps"][1];
+    fn the_maps_are_sent_once_when_a_player_joins_and_the_lobby_does_not_carry_them() {
+        let mut room = Room::default();
+        let (mut ada, heard) = join_and_hear(&mut room, "Ada", false);
+        assert_eq!(kinds(&heard), ["welcome", "maps", "lobby"]);
+        let maps = &heard[1]["maps"];
+        assert_eq!(ids(maps), builtin::ids_then(&[]));
+        let earth = &maps[1];
         assert_eq!(earth["name"], "Earth");
         assert_eq!((earth["hexes"].as_u64(), earth["players_min"].as_u64(), earth["players_max"].as_u64()), (Some(81), Some(2), Some(12)));
         assert_eq!(earth["builtin"], true);
         assert!(earth.get("recommended_settings").is_none());
-        let usa = &lobby["maps"][2];
+        let usa = &maps[2];
         assert_eq!(usa["name"], "USA");
         assert_eq!((usa["hexes"].as_u64(), usa["players_min"].as_u64(), usa["players_max"].as_u64()), (Some(140), Some(2), Some(12)));
         assert_eq!(usa["builtin"], true);
+        let lobby = &heard[2];
+        assert_eq!(lobby["map"], "standard");
+        assert!(lobby.get("maps").is_none(), "the lobby names the chosen map and nothing more of them");
+
+        // Every change to the lobby after that is sent without them, to a seat that asks for patches and to one that doesn't.
+        let (mut bo, heard) = join_and_hear(&mut room, "Bo", true);
+        assert_eq!(kinds(&heard), ["welcome", "maps", "lobby"], "a seat that asks for patches is sent the maps and a whole lobby to begin with");
+        ada.heard();
+        for message in [json!({ "type": "set_timer", "mode": "fast" }), json!({ "type": "set_map", "map": "earth" }), json!({ "type": "add_bot" })] {
+            ada.say(&mut room, message);
+            for heard in [ada.heard(), bo.heard()] {
+                assert!(!heard.is_empty());
+                assert!(heard.iter().all(|m| m["type"] != "maps" && m.get("maps").is_none()), "{heard:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_player_who_rejoins_is_sent_the_maps_again() {
+        let (mut room, c) = table_with_patches(&["Ada", "Bo"], &["Ada", "Bo"]);
+        let token = c[1].token.clone().unwrap();
+        let mut again = Client::new();
+        again.say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
+        assert_eq!(kinds(&again.heard()), ["welcome", "maps", "lobby"]);
+    }
+
+    /// What a client that asks for patches does with a lobby message (web/src/useGame.ts does the same).
+    fn apply_lobby(held: &mut Value, msg: &Value) {
+        match msg["type"].as_str() {
+            Some("lobby") => *held = msg.clone(),
+            Some("lobby_patch") => patch::apply(held, msg["ops"].as_array().expect("a patch has ops")),
+            _ => {}
+        }
+    }
+
+    /// The parts of a lobby that every seat sees alike (`you` is each seat's own).
+    fn shared_lobby(lobby: &Value) -> Value {
+        json!({ "players": lobby["players"], "timer": lobby["timer"], "settings": lobby["settings"], "map": lobby["map"] })
+    }
+
+    /// Ada asks for patches and Bo doesn't. After something changed: what Ada was sent, which is checked to leave
+    /// her lobby, kept up with patches alone, the same as the whole lobby that Bo is sent.
+    fn lobby_after(ada: &mut Client, bo: &mut Client, held: &mut Value) -> Vec<Value> {
+        let heard = ada.heard();
+        for m in &heard {
+            apply_lobby(held, m);
+        }
+        let whole = bo.latest("lobby").expect("a seat that doesn't ask is sent the whole lobby every time");
+        assert_eq!(shared_lobby(held), shared_lobby(&whole), "Ada's lobby is not the real one");
+        heard
+    }
+
+    #[test]
+    fn a_seat_that_asks_for_patches_is_sent_what_changed_in_the_lobby_and_no_more() {
+        let mut room = Room::default();
+        let (mut ada, heard) = join_and_hear(&mut room, "Ada", true);
+        let mut held = heard.iter().find(|m| m["type"] == "lobby").expect("a whole lobby to begin with").clone();
+        let mut bo = Client::new();
+        bo.say(&mut room, json!({ "type": "join", "name": "Bo" }));
+
+        // Bo sits down: the list of seats got longer, so it is sent whole
+        let heard = lobby_after(&mut ada, &mut bo, &mut held);
+        assert_eq!(kinds(&heard), ["lobby_patch"], "{heard:?}");
+        assert_eq!(heard[0]["ops"].as_array().unwrap().len(), 1, "{heard:?}");
+        assert_eq!(heard[0]["ops"][0][0], json!(["players"]));
+
+        // one thing changes: one op, and the seat that doesn't ask is sent the whole lobby as ever
+        ada.say(&mut room, json!({ "type": "set_timer", "mode": "fast" }));
+        let heard = lobby_after(&mut ada, &mut bo, &mut held);
+        assert_eq!(kinds(&heard), ["lobby_patch"]);
+        assert_eq!(heard[0]["ops"], json!([[["timer"], "fast"]]));
+
+        // a change that changes nothing says nothing to Ada
+        ada.say(&mut room, json!({ "type": "set_timer", "mode": "fast" }));
+        assert!(lobby_after(&mut ada, &mut bo, &mut held).is_empty());
+
+        // a rule: only the field that moved
+        let mut rules = Settings::default();
+        rules.points_to_win = 10;
+        ada.say(&mut room, json!({ "type": "set_settings", "settings": serde_json::to_value(rules).unwrap() }));
+        let heard = lobby_after(&mut ada, &mut bo, &mut held);
+        assert_eq!(heard[0]["ops"], json!([[["settings", "points_to_win"], 10]]));
+
+        ada.say(&mut room, json!({ "type": "set_map", "map": "earth" }));
+        let heard = lobby_after(&mut ada, &mut bo, &mut held);
+        assert_eq!(heard[0]["ops"], json!([[["map"], "earth"]]));
+
+        ada.say(&mut room, json!({ "type": "add_bot" }));
+        let heard = lobby_after(&mut ada, &mut bo, &mut held);
+        assert_eq!(kinds(&heard), ["lobby_patch"]);
+        assert_eq!(held["players"].as_array().unwrap().len(), 3);
+
+        // a game in between: the lobby that comes after it is sent whole, not as a change to the one before it
+        ada.say(&mut room, json!({ "type": "start" }));
+        assert!(room.game.is_some(), "{:?}", ada.errors());
+        ada.heard();
+        bo.heard();
+        room.game.as_mut().unwrap().phase = Phase::GameOver;
+        ada.say(&mut room, json!({ "type": "reset" }));
+        let heard = ada.heard();
+        assert_eq!(kinds(&heard), ["lobby"], "{heard:?}");
     }
 
     #[test]
@@ -996,10 +1187,13 @@ mod tests {
         for client in &mut c {
             let lobby = client.latest("lobby").expect("everyone is told");
             assert_eq!(lobby["map"], "user:trio");
-            assert_eq!(ids(&lobby["maps"]), builtin::ids_then(&["user:trio"]), "a map added later is listed too");
-            let trio = &lobby["maps"][FIRST_ADDED];
-            assert_eq!((trio["name"].as_str(), trio["builtin"].as_bool(), trio["players_min"].as_u64()), (Some("Trio"), Some(false), Some(3)));
         }
+        // a map added later is listed for whoever joins after it
+        let (_late, heard) = join_and_hear(&mut room, "Cy", false);
+        let maps = &heard.iter().find(|m| m["type"] == "maps").expect("the maps")["maps"];
+        assert_eq!(ids(maps), builtin::ids_then(&["user:trio"]));
+        let trio = &maps[FIRST_ADDED];
+        assert_eq!((trio["name"].as_str(), trio["builtin"].as_bool(), trio["players_min"].as_u64()), (Some("Trio"), Some(false), Some(3)));
         // and a built-in one again
         c[0].say(&mut room, json!({ "type": "set_map", "map": "earth" }));
         assert_eq!(c[1].latest("lobby").unwrap()["map"], "earth");
@@ -1117,9 +1311,12 @@ mod tests {
         c[0].say(&mut room, json!({ "type": "set_map", "map": "user:quick" }));
         let lobby = c[1].latest("lobby").unwrap();
         assert_eq!(lobby["settings"]["points_to_win"], 15, "choosing the map did not change the rules");
-        let offered = &lobby["maps"][FIRST_ADDED]["recommended_settings"];
+        // the suggestion is in the map's entry in the list, which is what a player joining now is sent
+        let (_late, heard) = join_and_hear(&mut room, "Cy", false);
+        let maps = &heard.iter().find(|m| m["type"] == "maps").expect("the maps")["maps"];
+        let offered = &maps[FIRST_ADDED]["recommended_settings"];
         assert_eq!((offered["points_to_win"].as_u64(), offered["friendly_robber"].as_bool()), (Some(8), Some(true)));
-        assert!(lobby["maps"][0].get("recommended_settings").is_none());
+        assert!(maps[0].get("recommended_settings").is_none());
 
         c[0].heard();
         c[0].say(&mut room, json!({ "type": "start" }));
@@ -1256,12 +1453,21 @@ mod tests {
         assert!(body["warnings"].is_array());
         assert_eq!(map_ids(&room), builtin::ids_then(&["archipelago"]));
 
-        // everyone at the table is sent the lobby again, with the new map in its list
+        // everyone at the table is sent the new map, and only it: not the lobby, and not the list again
         for client in &mut c {
-            let lobby = client.latest("lobby").expect("the lobby is sent again");
-            assert_eq!(ids(&lobby["maps"]), builtin::ids_then(&["archipelago"]));
-            assert_eq!(lobby["maps"][FIRST_ADDED]["builtin"], false);
+            let heard = client.heard();
+            assert_eq!(kinds(&heard), ["map_added"], "{heard:?}");
+            let added = &heard[0]["map"];
+            assert_eq!((added["id"].as_str(), added["name"].as_str(), added["builtin"].as_bool()), (Some("archipelago"), Some("Archipelago"), Some(false)));
+            assert_eq!(added["hexes"], 14);
         }
+
+        // and whoever joins after it is sent it with the others, at the end of the list
+        let mut room = room.lock().unwrap();
+        let (_late, heard) = join_and_hear(&mut room, "Cy", false);
+        let maps = &heard.iter().find(|m| m["type"] == "maps").expect("the maps")["maps"];
+        assert_eq!(ids(maps), builtin::ids_then(&["archipelago"]));
+        assert_eq!(maps[FIRST_ADDED]["builtin"], false);
     }
 
     #[tokio::test]
@@ -1407,7 +1613,11 @@ mod tests {
         let (status, _) = post_map(&room, bearer(&token), GOOD_MAP).await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(map_ids(&room), builtin::ids_then(&["archipelago"]));
-        assert!(c[0].heard().is_empty(), "a game doesn't list maps, so nothing is sent");
+        // the table is told of the map (it is the lobby after the game that lists it), and of nothing else
+        for client in &mut c {
+            let heard = client.heard();
+            assert_eq!(kinds(&heard), ["map_added"], "the game itself is not sent again: {heard:?}");
+        }
     }
 
     // ---- patches -------------------------------------------------------------------------------------
@@ -1554,9 +1764,10 @@ mod tests {
         c[0].say(&mut room, json!({ "type": "set_map", "map": "earth" }));
         c[0].heard();
         let (whole, biggest) = play_and_compare(&mut room, &mut c, 4, 40);
-        // The biggest patch of the opening is the next player's whole list of legal settlement spots (some 250
-        // corners on Earth), which is the same size however the board is written. A whole view got smaller when
-        // the board went over the wire in its short form, so what is asked is that a patch is under a fifth of it.
+        // A whole view got smaller when the board went over the wire in its short form, and smaller again when it
+        // stopped carrying where each player may build (the browser works that out), so what is asked is that
+        // a patch is under a fifth of it. (A setup placement used to send the next player's whole list of free
+        // corners, some 250 on Earth: that was the biggest patch of the opening.)
         assert!(biggest * 5 < whole, "a patch is at most {biggest} bytes, a whole view {whole}");
     }
 
@@ -1616,14 +1827,17 @@ mod tests {
     }
 
     #[test]
-    fn resync_before_joining_is_refused_and_in_the_lobby_changes_nothing() {
+    fn resync_before_joining_is_refused_and_in_the_lobby_sends_the_lobby_again() {
         let mut room = Room::default();
         let mut stranger = Client::new();
         stranger.say(&mut room, json!({ "type": "resync" }));
         assert_eq!(stranger.errors(), vec!["Join the table first".to_string()]);
+        // (in the lobby, a seat that asks is sent the maps and the whole lobby again, and no one else anything)
         let (mut room, mut c) = table_with_patches(&["Ada", "Bo"], &["Ada", "Bo"]);
         c[0].say(&mut room, json!({ "type": "resync" }));
-        assert!(c[0].heard().is_empty() && c[1].heard().is_empty());
+        let heard = c[0].heard();
+        assert_eq!(kinds(&heard), ["maps", "lobby"], "{heard:?}");
+        assert!(c[1].heard().is_empty());
     }
 
     #[test]
@@ -1684,24 +1898,24 @@ mod tests {
 
     #[test]
     fn a_countdown_that_starts_again_at_the_same_time_is_still_sent() {
-        // Speed mode: the roll countdown starts again at 20 s after every roll, so what the client is told is the same
+        // Speed mode: the roll countdown starts again at the same time after every roll, so what the client is told is the same
         // number each time. It must still be told something, or its clock runs down to 00:00 and stays there.
-        let clock = |remaining_ms: u64| json!({ "timer": { "kind": "auto_roll", "player": 0, "remaining_ms": remaining_ms, "total_ms": 20_000 } });
+        let clock = |remaining_ms: u64| json!({ "timer": { "kind": "auto_roll", "player": 0, "remaining_ms": remaining_ms, "total_ms": 10_000 } });
         let t0 = Instant::now();
-        let mut synced = Synced { state: clock(19_999), seq: 1, log_end: 0, timer_at: t0, timer_sent: 0 };
+        let mut synced = Synced { state: clock(9_999), seq: 1, log_end: 0, timer_at: t0, timer_sent: 0 };
 
         // a build 5 s in: the client has counted to there by itself, so nothing is said about the timer
-        let mut next = clock(15_000);
+        let mut next = clock(5_000);
         let (at, sent) = sync_timer(&synced, &mut next, t0 + Duration::from_millis(5_000));
         let mut ops = vec![];
         patch::diff(&synced.state, &next, &mut ops);
         assert!(ops.is_empty(), "{ops:?}");
         assert_eq!((at, sent), (t0, 0));
 
-        // every roll after that: the same 19 999 ms, and the client has to restart its countdown
+        // every roll after that: the same 9 999 ms, and the client has to restart its countdown
         for round in 1..=3u64 {
-            let now = t0 + Duration::from_millis(20_000 * round);
-            let mut next = clock(19_999);
+            let now = t0 + Duration::from_millis(10_000 * round);
+            let mut next = clock(9_999);
             let (at, sent) = sync_timer(&synced, &mut next, now);
             let mut ops = vec![];
             patch::diff(&synced.state, &next, &mut ops);

@@ -516,8 +516,8 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
       )}
 
       {/* shoreline: shallow water, foam, pale beach, sand */}
-      <path d={wave} fill="none" stroke="#3a93c8" strokeWidth={47} strokeLinecap="round" strokeLinejoin="round" />
-      <path d={wave} fill="none" stroke="#86d4f8" strokeWidth={38} strokeLinecap="round" strokeLinejoin="round" />
+      <path className="wave-deep" d={wave} fill="none" stroke="#3a93c8" strokeWidth={47} strokeLinecap="round" strokeLinejoin="round" />
+      <path className="wave-shallow" d={wave} fill="none" stroke="#86d4f8" strokeWidth={38} strokeLinecap="round" strokeLinejoin="round" />
       <path d={shore} fill="#f4ebc6" stroke="#f4ebc6" strokeWidth={27} strokeLinejoin="round" />
       <path d={shore} fill="#e3b86a" stroke="#e3b86a" strokeWidth={15} strokeLinejoin="round" />
 
