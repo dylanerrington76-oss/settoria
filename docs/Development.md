@@ -16,7 +16,7 @@ How to build, run, test and release Settoria. For how the code is organised, see
 | For | You need |
 |---|---|
 | The server | Rust 1.75 or later (`cargo`). |
-| Rebuilding the client, and the client's tests | Node. The scripts that run `.ts` files directly (`patch-test`, `board-geometry-test`) need Node **22.18 or later**; the Docker image uses Node 22. |
+| Rebuilding the client, and the client's tests | Node. The scripts that run `.ts` files directly (`patch-test`, `board-geometry-test`, `legal-test`, and the end-to-end `smoke` and `timer`, which work out where to build with the client's `legal.ts`) need Node **22.18 or later**; the Docker image uses Node 22. |
 | Docker instead of both | Docker with Compose. The image builds the client and the server itself. |
 
 The crate and the binary are called `catan-lan` (the project's earlier name): `cargo run` runs `target/release/catan-lan`,
@@ -61,6 +61,7 @@ folder (`web/vite.config.ts`).
 | `cargo test --release` | Over 300 Rust tests: the rules (including random-play fuzzing), maps and their validation, map loading and uploads, the lobby protocol, patches, the bots, and the board geometry | Rust |
 | `cd web && npm test` | Renders the lobby, the game screen and the log in Node (no browser) and checks what they say and what is enabled | Node |
 | `cd web && node scripts/patch-test.mjs` | The client's half of the [patch protocol](Protocol.md#patches) | Node 22.18+ |
+| `cd web && node scripts/legal-test.mjs` | Where the client lets you build or move the robber (`legal.ts`, a port of the server's `legal.rs`): hand-made positions and random ones on every map, checked against a second, plainer version of the rules | Node 22.18+ |
 | `cd web && node scripts/board-geometry-test.mjs` | The browser's corner and side numbering against the server's | Node 22.18+ |
 | `UPDATE_GOLDEN=1 cargo test --release golden` | Not a check: rewrites `web/scripts/board-golden.json` after you changed the board geometry **on purpose**; change `web/src/boardGeometry.ts` to match, and the test above shows whether you did | Rust |
 | `node scripts/smoke.mjs [port]` | End to end: three WebSocket clients play through setup and several turns | a running server |

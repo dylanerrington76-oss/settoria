@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useIsPhone } from './Mobile';
-import { DEFAULT_SETTINGS, FRIENDLY_ROBBER_MAX_VP, type Settings } from './types';
+import { DEFAULT_SETTINGS, FRIENDLY_ROBBER_MAX_VP, SPEED_ROLL_SECS, type Settings } from './types';
 
 type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
@@ -24,7 +24,7 @@ interface NumSpec {
 
 interface ToggleSpec {
   kind: 'toggle';
-  key: 'friendly_robber' | 'bridges' | 'variable_discard' | 'alchemist';
+  key: 'friendly_robber' | 'bridges' | 'variable_discard' | 'alchemist' | 'variable_speed';
   label: string;
   hint?: string;
   when?: (s: Settings) => boolean;
@@ -47,8 +47,8 @@ const GROUPS: { title: string; items: Spec[] }[] = [
     items: [
       { kind: 'num', key: 'settlement_points', label: 'Settlement points', unit: 'points', min: 0, max: 10 },
       { kind: 'num', key: 'city_points', label: 'City points', unit: 'points', min: 0, max: 10},
-      { kind: 'num', key: 'longest_road_points', label: 'Longest Road points', unit: 'points', min: 0, max: 10 },
-      { kind: 'num', key: 'largest_army_points', label: 'Largest Army points', unit: 'points', min: 0, max: 10 },
+      { kind: 'num', key: 'longest_road_points', label: 'Longest Road points', unit: 'points', min: 0, max: 15 },
+      { kind: 'num', key: 'largest_army_points', label: 'Largest Army points', unit: 'points', min: 0, max: 15 },
       {
         kind: 'num',
         key: 'vp_card_points',
@@ -109,8 +109,39 @@ const GROUPS: { title: string; items: Spec[] }[] = [
         label: 'Starting settlements',
         unit: 'settlements',
         min: 1,
-        max: 5,
-        hint: 'Number of settlements players begin with',
+        max: 8,
+      },
+    ],
+  },
+  {
+    title: 'Speed mode',
+    items: [
+      {
+        kind: 'toggle',
+        key: 'variable_speed',
+        label: 'Variable roll timer',
+        hint: `The time between rolls starts at ${SPEED_ROLL_SECS} seconds and grows by 1 second every few rolls of the dice, up to a cap.`,
+        when: (s) => s.speed,
+      },
+      {
+        kind: 'num',
+        key: 'speed_step_rolls',
+        label: 'Rolls per increase',
+        unit: 'rolls',
+        min: 1,
+        max: 99,
+        when: (s) => s.speed && s.variable_speed,
+      },
+      {
+        kind: 'num',
+        key: 'speed_roll_cap_secs',
+        label: 'Roll timer cap',
+        unit: 'seconds',
+        min: SPEED_ROLL_SECS,
+        max: 99,
+        show: (n) => `${n}s`,
+        hint: `The longest the time between rolls can get (at least ${SPEED_ROLL_SECS}).`,
+        when: (s) => s.speed && s.variable_speed,
       },
     ],
   },
@@ -131,7 +162,6 @@ const GROUPS: { title: string; items: Spec[] }[] = [
         unit: 'rolls',
         min: 1,
         max: 99,
-        hint: 'Every roll of the dice counts, whoever rolls it.',
         when: (s) => s.variable_discard,
       },
       {
@@ -141,7 +171,6 @@ const GROUPS: { title: string; items: Spec[] }[] = [
         unit: 'cards',
         min: 1,
         max: 50,
-        hint: 'The limit stops rising here.',
         when: (s) => s.variable_discard,
       },
       {
@@ -380,7 +409,7 @@ export function GameSettingsPanel({
         )}
       </div>
       <div id="gs-body" hidden={collapsed}>
-        {GROUPS.map((g) => (
+        {GROUPS.filter((g) => g.items.some((sp) => visible(sp, settings))).map((g) => (
           <section key={g.title} className="gs-group" aria-label={g.title}>
             <h3>{g.title}</h3>
             {g.items.filter((sp) => visible(sp, settings)).map((sp) =>

@@ -6,12 +6,12 @@ import type { MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as R
  *
  * The board is a host `<div>` holding two stacked `<svg>`s with the same `viewBox`, which fits the whole map into the
  * space it is given: the static map (tiles, numbers, harbours, shoreline; thousands of elements on a big map) in its own
- * `<div>` that the browser keeps as a GPU layer (`will-change: transform`), and a small overlay for what changes during
- * a game (roads, buildings, robber, click targets). Zooming never touches anything outside the host: the overlay's
- * content sits in one `<g>` (the "layer") moved by `translate(x y) scale(k)`, and the static `<div>` is moved by the
- * same view as a pixel transform (`pixelView`), so the big map is only ever re-composited while a finger or the wheel is
- * at work, never re-drawn. The host clips what falls outside it, so a zoomed-in map stays inside its own area and the
- * buttons, dice, hand and sidebar around it are exactly as they were.
+ * `<div>`, and a small overlay for what changes during a game (roads, buildings, robber, click targets). Zooming never
+ * touches anything outside the host: the overlay's content sits in one `<g>` (the "layer") moved by `translate(x y) scale(k)`,
+ * and the static `<div>` is moved by the same view as a pixel transform (`pixelView`), promoted with `will-change: transform`
+ * only while zooming or animating so the big map is never re-drawn mid-zoom and stays sharp while panning and when settled.
+ * The host clips what falls outside it, so a zoomed-in map stays inside its own area and the buttons, dice, hand and
+ * sidebar around it are exactly as they were.
  *
  * Coordinates: "board units" are the units the board is drawn in (what its `viewBox` is measured in). A point `p` on the
  * board is drawn at `(x, y) + k * p`, in the same units. The part of the `<svg>` you can see is a rectangle in these
@@ -175,49 +175,74 @@ interface Options {
 export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) {
   const layer = useRef<SVGGElement>(null);
   const staticLayer = useRef<HTMLDivElement>(null);
-  const settle = useRef<{ timer: number | undefined; k: number }>({ timer: undefined, k: 1 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const settleTimer = useRef<number | undefined>(undefined);
+  const settledK = useRef(1);
   const view = useRef<View>(HOME);
   const live = useRef({ box, size, onEdge });
   live.current = { box, size, onEdge };
   const lastEdge = useRef<ZoomEdge | null>(null); // null: nothing reported yet, so the first apply tells the buttons where things stand
   const [zoom, setZoom] = useState(1);
 
-  const apply = useCallback((next: View, smooth = false) => {
-    const { box: b, size: sz } = live.current;
-    const vp = viewportOf(b, sz);
-    const v = clampView(next, b, vp);
-    view.current = v;
-    const transition = smooth && !reducedMotion() ? 'transform 0.18s ease-out' : 'none';
-    // back at home exactly (not "nearly": zooming out leaves float dust) the layers need no transform at all
-    const home = Math.abs(v.k - 1) < 1e-9 && Math.abs(v.x) < 1e-6 && Math.abs(v.y) < 1e-6;
-    const g = layer.current;
-    if (g) {
-      g.style.transition = transition;
-      g.style.transform = home ? '' : `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
-    }
-    const m = staticLayer.current;
-    if (m) {
-      const p = pixelView(v, b, sz);
-      m.style.transition = transition;
-      m.style.transform = home ? '' : `translate(${p.x}px, ${p.y}px) scale(${p.k})`;
-      // The browser keeps a `will-change: transform` layer as the picture it drew at the old zoom and only stretches it, so a
-      // moment after the zoom last changed it is told to draw the map again at its new size (panning never needs this).
-      if (v.k !== settle.current.k) {
-        settle.current.k = v.k;
-        window.clearTimeout(settle.current.timer);
-        settle.current.timer = window.setTimeout(() => {
-          m.style.willChange = 'auto';
-          requestAnimationFrame(() => requestAnimationFrame(() => (m.style.willChange = ''))); // '' gives it back to the stylesheet (`will-change: transform`)
-        }, SETTLE_MS);
-      }
-    }
-    setZoom(Math.round(v.k * 20) / 20);
-    const edge = edgeOf(v.k);
-    if (edge !== lastEdge.current) {
-      lastEdge.current = edge;
-      live.current.onEdge?.(edge);
-    }
+  const cancelSettle = useCallback(() => {
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = undefined;
   }, []);
+
+  const scheduleSettle = useCallback(() => {
+    cancelSettle();
+    if (pointers.current.size > 0) return;
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = undefined;
+      if (pointers.current.size > 0) return;
+      const m = staticLayer.current;
+      if (m) m.style.willChange = '';
+    }, SETTLE_MS);
+  }, [cancelSettle]);
+
+  const apply = useCallback(
+    (next: View, smooth = false) => {
+      const { box: b, size: sz } = live.current;
+      const vp = viewportOf(b, sz);
+      const v = clampView(next, b, vp);
+      view.current = v;
+      const transition = smooth && !reducedMotion() ? 'transform 0.18s ease-out' : 'none';
+      // back at home exactly (not "nearly": zooming out leaves float dust) the layers need no transform at all
+      const home = Math.abs(v.k - 1) < 1e-9 && Math.abs(v.x) < 1e-6 && Math.abs(v.y) < 1e-6;
+      const g = layer.current;
+      if (g) {
+        g.style.transition = transition;
+        g.style.transform = home ? '' : `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+      }
+      const m = staticLayer.current;
+      if (m) {
+        const p = pixelView(v, b, sz);
+        const zooming = v.k !== settledK.current;
+        settledK.current = v.k;
+        const animating = transition !== 'none';
+        // Promote `.board-static` with `will-change: transform` only while zooming or animating; leaving it on
+        // when idle or panning lets mobile browsers keep or rasterize tiles at 1x when dragging the map around.
+        if (animating || (!home && (zooming || pointers.current.size >= 2))) {
+          m.style.willChange = 'transform';
+        }
+        m.style.transition = transition;
+        m.style.transform = home ? '' : `translate(${p.x}px, ${p.y}px) scale(${p.k})`;
+        if (home && !animating) {
+          cancelSettle();
+          m.style.willChange = '';
+        } else if (m.style.willChange === 'transform') {
+          scheduleSettle();
+        }
+      }
+      setZoom(Math.round(v.k * 20) / 20);
+      const edge = edgeOf(v.k);
+      if (edge !== lastEdge.current) {
+        lastEdge.current = edge;
+        live.current.onEdge?.(edge);
+      }
+    },
+    [cancelSettle, scheduleSettle],
+  );
 
   /** The board point under the screen point, or the middle of the board when the host isn't there. */
   const boardPoint = useCallback(
@@ -242,7 +267,7 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   useLayoutEffect(() => apply(HOME), [apply, resetKey]);
   useLayoutEffect(() => apply(view.current), [apply, size?.w, size?.h]);
 
-  useEffect(() => () => window.clearTimeout(settle.current.timer), []);
+  useEffect(() => cancelSettle, [cancelSettle]);
 
   // the + and − buttons zoom about the middle of what is showing
   useEffect(() => {
@@ -276,7 +301,6 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   }, [host, zoomAtClient]);
 
   // Dragging with one pointer pans; two fingers pinch (and pan while they do).
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<Gesture>(idle());
   /** Set once a press turned into a drag or a pinch, so the click that follows it doesn't also place a piece. */
   const swallowClick = useRef(false);
@@ -302,6 +326,7 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
       pointers.current.clear(); // a mouse has one pointer; drop one left over from a release outside the window
     }
     if (pointers.current.size >= 2) return; // a third finger is ignored
+    cancelSettle();
     swallowClick.current = false;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = gesture.current;
@@ -356,6 +381,7 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
     } else if (pointers.current.size === 0) {
       Object.assign(g, idle());
       delete e.currentTarget.dataset.panning;
+      if (staticLayer.current?.style.willChange === 'transform') scheduleSettle();
     }
   };
 

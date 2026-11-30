@@ -37,7 +37,7 @@ is built per seat).
 |---|---|
 | `src/main.rs` | The `Room` (seats, host choices, the game, the bots) behind a single `Mutex`; the WebSocket handler; the lobby and game messages; `update_seat` (whole views or patches); `GET /api/lobby`, `POST /api/maps`; static file serving (the `.br` and `.gz` copies the build writes, and cache headers: `immutable` for `/assets`, `no-cache` for `index.html`); the 200 ms timer loop; startup and the `validate` subcommand. |
 | `src/game.rs` | **The rules and clocks, start here.** The `Game` struct (the state of one game), `Phase`, and the module list for `src/game/`, which holds everything else: see below. Re-exports what the rest of the program uses, so it says `game::Action`, not `game::action::Action`. |
-| `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `mist.rs` (hexes that start face down, and what a road earns by turning one over), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards, winning), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
+| `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go: for the bots and the timeouts, the client has its own copy, `legal.ts`), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `mist.rs` (hexes that start face down, and what a road earns by turning one over), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards, winning), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
 | `src/board.rs` | `Board::from_def` deals a map's random parts (terrain, tokens, harbours, volcano spots) and builds the hex, corner and side geometry (`Geometry::build`) and the harbours and bridge sites. A bad map is a `MapError`, never a panic or a hang. |
 | `src/board_wire.rs` | The short form a board goes over the wire in, and the test that keeps the browser's corner and side numbering true to the server's. |
 | `src/types.rs` | The small types the rules are written in: `Resource`, `Res` (a bundle of cards), `DevCard`, `PlayerId`, `PerPlayer<T>`. They exist so a resource can't be mistaken for a hex or a seat number. |
@@ -64,8 +64,10 @@ check (`Game::apply`), and the lobby code only decides who may ask for what.
 4. After a successful action the game checks for a win, withdraws trade offers that no longer make sense, moves the
    clock to the next countdown and adds any time bonus.
 5. `Room::broadcast` builds the view for every seat (`Game::view`; the longest road is computed once and shared) and
-   `update_seat` sends each seat either the whole view or a patch (see [Protocol](Protocol.md#patches)).
-6. The browser applies it (`patch.ts`) and renders.
+   `update_seat` sends each seat either the whole view or a patch (see [Protocol](Protocol.md#patches)). In the lobby it is
+   `update_lobby`, and the maps are not part of what it sends: `send_maps` sends them once when a seat joins, and
+   `announce_map` sends one more when it is uploaded.
+6. The browser applies it (`patch.ts`), works out where its player may build (`legal.ts`: the view does not carry it) and renders.
 
 **Time** works the same way, driven by the server: a task wakes every 200 ms and calls `Room::tick`, which asks the game
 whether a countdown has run out (`Game::tick`: the server plays the move for the player who timed out) and lets a bot
@@ -121,7 +123,8 @@ the Open Sans font.
 | File | What it holds |
 |---|---|
 | `main.tsx`, `App.tsx`, `route.ts` | The screens (join, lobby, game) and the extra pages (`/changelog`, `/map-editor`). Moving between them doesn't reload the page, so the socket stays connected. The two extra pages are loaded on demand (`React.lazy`), so the map editor is not part of the download every player makes. |
-| `useGame.ts` | The connection: joins, keeps the seat's token, applies whole views and patches, asks for a resync when a patch doesn't fit. |
+| `useGame.ts` | The connection: joins, keeps the seat's token, applies whole views and patches (the lobby's too), keeps the list of maps that arrives apart from the lobby, asks for a resync when a patch doesn't fit. |
+| `legal.ts`, `useLegal.ts` | Where the player may build or put the robber, worked out from the view: a port of `src/game/legal.rs` that must change with it (`web/scripts/legal-test.mjs` checks it). `legal.ts` has no React; `useLegal` is the hook that keeps the lists the same arrays while they don't change. |
 | `types.ts` | The message and view types, mirroring the server (`PALETTE`, `DEFAULT_SETTINGS`, `Terrain`, the log events). Keep in step with `src/game/` (`view.rs`, `settings.rs`, `player.rs`). |
 | `boardGeometry.ts`, `patch.ts` | No React: the corner and side numbering, worked out from a board's hexes, and the patch applier (`LOG_WINDOW` must equal the server's). |
 | `Board.tsx`, `art.tsx`, `DesertArt.tsx` | The SVG board (hexes, tokens, harbours, pieces, robber, lava) and the shared vector art. |
@@ -175,8 +178,8 @@ and its label in `Settings::changes`; mirror it in `DEFAULT_SETTINGS` (`types.ts
 the rules; add it to the tables in [Rules](Rules.md#game-settings) and the `set_settings` list in
 [Protocol](Protocol.md#room-messages).
 
-**A new action.** Add a variant to `Action`, handle it in `apply_at`/`do_current`, add what it needs to `Legal` and the
-view if the client must know, teach `bot.rs` about it if bots should use it, then add the type to `types.ts` and the
+**A new action.** Add a variant to `Action`, handle it in `apply_at`/`do_current`, add what it needs to `Legal` (and to `legal.ts`, which
+the client uses for the same job) and the view if the client must know, teach `bot.rs` about it if bots should use it, then add the type to `types.ts` and the
 client, and list it in [Protocol](Protocol.md#game-actions).
 
 **A new log event.** Add it to `LogEvent` (`src/log_event.rs`), to the log events in `web/src/types.ts` and to the log

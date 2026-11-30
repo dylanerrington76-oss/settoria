@@ -719,3 +719,34 @@ html.m-lock body {
     padding-right: 5px;
   }
 }
+
+/* ---------- dark mode (data-theme="dark" on <html>, see theme.ts and style.css) ---------- */
+/* The same navy layout, one step darker. The cream panels over the board (trades, steal, discard) take their colours from
+   style.css, and player colours are left alone. */
+html[data-theme='dark'].m-lock,
+html[data-theme='dark'].m-lock body,
+:root[data-theme='dark'] .m-table {
+  background: #0e2740;
+}
+:root[data-theme='dark'] .m-table .bank {
+  background: #143451;
+}
+:root[data-theme='dark'] .m-table .m-pieces.on {
+  background: #1a3a5c;
+}
+:root[data-theme='dark'] .m-table .m-pbody {
+  background: linear-gradient(#18314e, #0d1d31);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+:root[data-theme='dark'] .m-table .m-tab {
+  background: #3a7bd6;
+}
+:root[data-theme='dark'] .m-table .m-logbtn.on {
+  background: #1a2c3a;
+}
+:root[data-theme='dark'] .m-table .m-hand {
+  background: #11283f;
+}
+:root[data-theme='dark'] .m-table .m-log {
+  background: #0a1a2b;
+}

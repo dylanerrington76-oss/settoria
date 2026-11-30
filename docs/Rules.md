@@ -273,6 +273,9 @@ opens a game with a line for everything that is not the standard value.
 | Variable discard limit (`variable_discard`) | off | on/off | The discard limit rises as the game goes on (see [A turn](#a-turn)). |
 | Rolls per increase (`discard_step_rolls`) | 10 | 1 to 99 | With the variable limit: rolls of the dice between two rises of 1. |
 | Discard limit cap (`discard_limit_cap`) | 10 | 1 to 50 | With the variable limit: the highest it can reach. Not below the discard limit. |
+| Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
+| Rolls per roll timer increase (`speed_step_rolls`) | 10 | 1 to 99 | With the variable roll timer: rolls of the dice between two rises of 1 second. |
+| Roll timer cap (`speed_roll_cap_secs`) | 20 | 10 to 99 | With the variable roll timer: the longest the time between rolls can reach, in seconds. |
 | Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
 | Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
 | Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
@@ -304,6 +307,7 @@ beside the status pill counts down whichever timer is running, and turns red und
 | Setup: place a settlement (all modes) | 120 s | placed on a random legal corner |
 | Setup: place the road (all modes) | 30 s | placed on a random legal side next to it |
 | Roll the dice | 10 s | the dice are rolled for you |
+| Speed mode: time between rolls | 10 s (longer with the variable roll timer) | the server rolls the dice (this is not a timeout, it is how the mode works) |
 | Discard after a 7 (everyone at once) | 20 s | each player who hasn't discarded loses random cards |
 | Move the robber | 20 s | placed on a random 6 or 8 hex (never the one it is on), or any allowed hex if Friendly Robber rules those out |
 | Choose who to rob | 15 s | a random candidate |
@@ -330,8 +334,12 @@ shown as *Game mode*). The rules above all apply, except for these:
 - **No turns.** Setup is still turn based (same order, same clocks). When it ends, the table is open: every player can
   build, trade with the bank, trade with each other and play development cards at any moment. The turn timer, the
   roll window and the time bonuses do not exist, and `roll` and `end_turn` are refused.
-- **The server rolls.** The dice are rolled automatically every **20 seconds**. A countdown shows the time to the next
-  roll all the time and starts again at 20 after every roll.
+- **The server rolls.** The dice are rolled automatically every **10 seconds**. A countdown shows the time to the next
+  roll all the time and starts again after every roll.
+- **Variable roll timer** (optional). With `variable_speed` on, the time between rolls starts at 10 seconds and grows by
+  1 second after every `speed_step_rolls` rolls of the dice (every roll counts), until it reaches `speed_roll_cap_secs`.
+  With the defaults (10 rolls, 20 seconds) it is 10 s for the first 10 rolls, 11 s for the next 10, and so on up to 20 s
+  from roll 100. A cap of 10 means it never grows. Each countdown lasts the time that applies when it starts.
 - **Simultaneous requests.** The server handles one request at a time. If two players who can both afford a
   settlement build on the same spot "at once", the first request it processes succeeds and the second is refused like
   any other illegal move (and costs nothing).
@@ -340,7 +348,7 @@ shown as *Game mode*). The rules above all apply, except for these:
   move the rotation. Everyone else can see who is next.
 - **A 7 stops the table.** While anyone is discarding, and while the robber is placed and a victim chosen, nobody
   else can build or trade, open offers are withdrawn and the roll countdown is frozen. It is not running during any
-  of this: it starts again at a full 20 seconds when the last step is done. (A Knight freezes it too, and the
+  of this: it starts again at a full countdown (10 seconds, or the current time with a variable roll timer) when the last step is done. (A Knight freezes it too, and the
   countdown carries on with the time that was left.) The 7's own clocks are as in [Timers](#timers).
 - **Volcano and gold picks** after a roll stop the table in the same way (15 seconds each, starting with the player
   next in the robber rotation), and the countdown restarts afterwards.

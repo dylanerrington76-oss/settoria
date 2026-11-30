@@ -58,6 +58,10 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
         bank_ratio: rng.gen_range(1..=5),
         // `play_random` drives a turn-based game, so these random-rules games stay turn-based.
         speed: false,
+        // (not used while `speed` is off, but they must be valid all the same)
+        variable_speed: rng.gen_bool(0.5),
+        speed_step_rolls: rng.gen_range(1..=12),
+        speed_roll_cap_secs: rng.gen_range(10..=40),
     };
     s.validate().unwrap();
     s

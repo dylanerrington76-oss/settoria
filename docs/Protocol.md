@@ -40,9 +40,9 @@ There are two kinds of message: **room messages** (joining and the lobby) and **
 | Message | Who, when | What it does |
 |---|---|---|
 | `{"type":"join","name","color"?,"token"?,"delta"?}` | anyone, first message | Takes a seat (the first person to join is the host), or, with the `token` from an earlier `welcome`, takes the same seat back. `name` is cut to 16 characters (an empty one becomes "Player N"). A `color` that is missing is the first free one; one that is taken is refused with `code: "color_taken"`. `delta: true` asks for [patches](#patches). A new player is refused once a game is under way or 12 seats are taken. |
-| `{"type":"resync"}` | a seat that is sent patches | Asks for the whole view again (see [Patches](#patches)). |
+| `{"type":"resync"}` | a seat that is sent patches | Asks for the whole view again, or in the lobby the maps and the whole lobby (see [Patches](#patches)). |
 | `{"type":"set_timer","mode"}` | host, lobby | `mode` is `very_fast`, `fast`, `normal` or `slow`. |
-| `{"type":"set_map","map"}` | host, lobby | `map` is the `id` of a map in the lobby's `maps`. An id the server doesn't have is refused and nothing changes. |
+| `{"type":"set_map","map"}` | host, lobby | `map` is the `id` of a map in the list the server sent in `maps`. An id the server doesn't have is refused and nothing changes. |
 | `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `bank_ratio`, `speed`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
 | `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Johnny 5 and Bishop, never one a person or another bot at the table already has. Refused when 12 seats are taken, bots included. |
 | `{"type":"remove_bot","seat"}` | host, lobby | `seat` is the bot's index in the lobby's `players`; refused if that seat is not a bot. |
@@ -80,7 +80,10 @@ Offers are named by the `id` in the view's `trades`.
 | Message | Meaning |
 |---|---|
 | `welcome{token}` | Sent after a `join`: the seat's token, which the browser keeps so that a reloaded tab or a dropped connection rejoins the same seat. Anyone with the token has the seat. |
-| `lobby{you,players,timer,settings,map,maps}` | The lobby (see below). Sent to everyone on every change, and again after a game. |
+| `maps{maps}` | Every map the host can choose from (see [The lobby](#the-lobby)). Sent once to everyone who joins or rejoins, and again after a `resync` in the lobby. |
+| `map_added{map}` | One map that has just been uploaded (`POST /api/maps`), to everyone at the table, in the lobby or in a game. |
+| `lobby{you,players,timer,settings,map}` | The lobby (see below). Sent to everyone on every change, and again after a game. A seat that is sent patches is sent this once, then `lobby_patch`es. |
+| `lobby_patch{ops}` | What changed in the lobby since the last `lobby` or `lobby_patch` to this seat. See [Patches](#patches). |
 | `game{seq?,view}` | The whole [game view](#the-game-view) for one seat. |
 | `patch{seq,ops,log_from?,log?}` | The difference from the last message to this seat. See [Patches](#patches). |
 | `error{message,code?}` | A refusal, in words fit to show to the player. The only `code` is `color_taken`, for a `join` whose color was just taken. |
@@ -89,18 +92,28 @@ An unparseable message is answered with `error` "Unrecognised message".
 
 ## The lobby
 
-`lobby{you, players, timer, settings, map, maps}`:
+`lobby{you, players, timer, settings, map}`:
 
 - `you` is the receiving seat.
 - `players` lists every seat: `{name, color, connected, bot}`. A bot is always `connected`. The host is always a person:
   if the host leaves and a bot would be first, the first person becomes host.
 - `timer` is the [timer mode](Rules.md#timers) and `settings` the game rules, as the host last set them.
-- `map` is the id of the chosen map, and `maps` lists every map the host can choose from, in the order to show them:
+- `map` is the id of the chosen map.
+
+The maps to choose from are not part of the lobby, which changes with every join, timer and rule and would carry the
+whole catalogue each time. They come apart, and a client keeps them for as long as it is connected (the table comes back
+to a lobby that lists them, after a game, without being sent them again):
+
+- `maps{maps}` is sent once to everyone who joins or rejoins (right after `welcome`, before the first `lobby`), and again
+  when a seat in the lobby sends `resync`. `maps` lists every map the host can choose from, in the order to show them:
   `{id, name, author, hexes, players_min, players_max, builtin, recommended_settings?}`.
   `players_min` and `players_max` are who the map is meant for (`start` is refused with an `error` outside that range,
   and the lobby stays as it is). `recommended_settings` is the rule set the map suggests, present only if it suggests
   one. It is only ever *offered*: the lobby shows what it would change, and the host applies it by sending it as
   `set_settings`. The server never applies it itself.
+- `map_added{map}` is sent to everyone at the table when a map is uploaded (see [Adding a map](#adding-a-map-http)): `map`
+  is one entry as above, and goes at the end of the list the client holds. A client that joined at the very moment of the
+  upload may be sent the map in both, so it lists a map once by its `id`.
 
 If everyone leaves, the server forgets the game, the timer mode, the settings and the map choice.
 
@@ -119,6 +132,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | `hand`, `dev`, `dev_new`, `vp_you` | Your cards: resources, development cards you can play, development cards bought this turn (not yet playable), and your points including hidden ones. |
 | `bank`, `deck_left`, `dev_played` | What the bank holds; cards left in the deck; whether you played a development card this turn. |
 | `ratios`, `harbours` | Your bank ratio for each resource; the harbours you own (`any`, and `resource` for each), which the trade dialog needs, because you can't be offered bank-rate deals those give. |
+| `speed_roll_secs_now` | Speed mode: the seconds the countdown to the next roll lasts. 10 unless `settings.variable_speed` has made it grow. |
 | `discard_limit_now` | The discard limit a 7 is held to right now (the 7 being dealt with in the discard phase, otherwise the next one). `settings.discard_limit` is where it starts; it is higher with `settings.variable_discard`. |
 | `monopoly_locked` | For each resource, whether the Monopoly lock applies to you now (all false when it isn't your turn). |
 | `setup_needs` | In setup, `"settlement"` or `"road"`: what the current player must place. |
@@ -128,13 +142,22 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | `lava`, `damaged` | Where the last lava flow went, `{hex, die, vertex}` (cleared by the next roll); the corners holding a settlement that is on loan after lava hit a city. |
 | `road_building_left` | Free roads still to place. |
 | `trades` | The [open offers](#open-trade-offers). |
-| `legal` | What you may do now: `{settlements, cities, roads, bridges, hexes}` as lists of corner, side or hex numbers. `bridges` is empty unless the game has bridges on. |
 | `longest_road_holder`, `largest_army_holder`, `winner` | Seats, or `null`. |
 | `log`, `log_start` | The newest 25 [log events](#the-game-log) and the number of the first of them. |
 | `timer` | The running [countdown](#the-timer), or `null`. |
 
 The game's phase also says which action is next: for example in `volcano_pick`, only the player in `volcano.player` can
 `volcano_pick`.
+
+**Where you may build is not in the view.** An earlier version sent `legal`, `{settlements, cities, roads, bridges, hexes}`,
+and it was the largest part of most patches: a patch replaces a whole array whose length changed, so every setup placement
+sent every free corner on the map again, and in Speed mode every build did it for each of up to 12 seats. The client
+works the lists out itself from what it holds (`board`, `buildings`, `roads`, `players`, `damaged`, `revealed`,
+`settings`, `robber`, `phase`, `current`, `setup_needs`): `web/src/legal.ts`, a port of `Game::legal` in `src/game/legal.rs`.
+The two must be changed together, and `web/scripts/legal-test.mjs` holds the port to the rules. It only decides what the
+page highlights and enables. The server checks every action by the rules and never by those lists, so a wrong list costs a
+refused click and nothing else. (The one thing the client has to infer is the corner of the settlement waiting for its road
+in `setup`: it is the current player's building that has no road at it yet.)
 
 ## Open trade offers
 
@@ -148,7 +171,7 @@ have declined. Up to 4 offers can be open at once, each with its own `id`, uniqu
 `timer` is `null` or `{kind, player, remaining_ms, total_ms}`:
 
 - `kind` is `setup_settlement`, `setup_road`, `roll`, `discard`, `robber`, `steal`, `volcano`, `turn` or, in Speed mode,
-  `auto_roll`: the countdown to the next automatic roll (20 s, see [Rules](Rules.md#speed-mode)).
+  `auto_roll`: the countdown to the next automatic roll (10 s, longer with a variable roll timer, in which case `total_ms` is the length of the countdown that is running; see [Rules](Rules.md#speed-mode)).
 - `player` is whose action the clock waits for (during a volcano pick, the player whose pick it is).
 - `remaining_ms` is measured when the view was built, so clients count down from the moment the message arrives, and need
   no synchronised clock. Every action (and every timeout) sends a fresh view, which also reflects bonuses.
@@ -186,8 +209,8 @@ socket is open.
     curl -X POST http://localhost:3000/api/maps -H "Authorization: Bearer $TOKEN" --data-binary @examples/maps/archipelago.json
 
 A good map is answered with `201` and `{"id","name","warnings"}` (`id` and `name` are what the map was added as, which
-differ from the file's if they were taken; `warnings` are the things `validate` calls warnings), and the lobby is sent to
-everyone again with the map in its list. Every failure is answered with `{"issues":[...]}` (a list of sentences) and a
+differ from the file's if they were taken; `warnings` are the things `validate` calls warnings), and everyone at the table
+is sent a `map_added` message with the map. (The lobby is not sent again.) Every failure is answered with `{"issues":[...]}` (a list of sentences) and a
 status:
 
 | Status | Meaning |
@@ -234,8 +257,15 @@ The log is numbered, not patched: `log` holds the events the client doesn't have
 `web/src/patch.ts`, which must agree), and `log_start` is the number of the first it keeps. A client that finds
 `log_from` isn't where its own log ends asks for a `resync`.
 
-A client that doesn't send `delta` is sent a whole `game{view}` after every action, exactly as before, with no `seq`.
-`src/patch.rs` makes patches and `web/src/patch.ts` applies them.
+The lobby is patched the same way, for a seat that sends `delta`: `lobby{...}` first (and again after a `resync`, on
+reconnecting, and for the lobby that follows a game), then `lobby_patch{ops}` after each change, and nothing when the change
+is not one the seat can see. The ops are applied, in order, to the lobby as the client holds it (the fields of `lobby`
+without `type`), with paths such as `[["timer"], "fast"]`, `[["settings","points_to_win"], 10]` or
+`[["players"], [...]]` (the list of seats comes whole when a player joins or leaves). There is no `seq`: a lobby patch that
+doesn't fit, or comes when the client holds no lobby, is answered with `resync`.
+
+A client that doesn't send `delta` is sent a whole `game{view}` after every action, and a whole `lobby` after every change,
+exactly as before, with no `seq`. `src/patch.rs` makes patches and `web/src/patch.ts` applies them.
 
 ## The board on the wire
 

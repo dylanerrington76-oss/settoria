@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { expandBoard } from './boardGeometry';
-import { applyPatch } from './patch';
-import type { GameView, LobbyPlayer, MapInfo, ServerMsg, Settings, TimerMode } from './types';
+import { applyOps, applyPatch } from './patch';
+import type { GameView, LobbyState, MapInfo, ServerMsg } from './types';
 
 export type Screen =
   | { kind: 'idle' }
-  | { kind: 'lobby'; you: number; players: LobbyPlayer[]; timer: TimerMode; settings: Settings; map: string; maps: MapInfo[] }
+  | ({ kind: 'lobby'; maps: MapInfo[] } & LobbyState)
   | { kind: 'game'; view: GameView };
 
 /**
@@ -14,6 +14,8 @@ export type Screen =
  *
  * The server sends the whole game view (board included, in its short form) once, and after that only what changed
  * (`patch`), so the view the page sees is kept up to date here. If a patch doesn't fit, or one is missed, the whole view is asked for again.
+ * The lobby is kept the same way (`lobby`, then `lobby_patch`es), and the maps to choose from are sent once (`maps`),
+ * then one at a time as they are uploaded (`map_added`), apart from it.
  */
 export function useGame() {
   const [screen, setScreen] = useState<Screen>({ kind: 'idle' });
@@ -33,12 +35,20 @@ export function useGame() {
       ws.current = sock;
       // The view as of the last message and that message's number, for the patches that follow it.
       let held: { view: GameView; seq: number } | null = null;
-      // Set once a whole view has been asked for, until it arrives: patches in the meantime fit nothing.
+      // The lobby as of the last message, and the maps to choose from: they come apart, and both outlast a game,
+      // because the table comes back to a lobby that lists the maps without being sent them again.
+      let lobby: LobbyState | null = null;
+      let maps: MapInfo[] = [];
+      const showLobby = () => {
+        if (lobby) setScreen({ kind: 'lobby', ...lobby, maps });
+      };
+      // Set once a whole view or lobby has been asked for, until it arrives: patches in the meantime fit nothing.
       let resyncing = false;
       const resync = (why: unknown) => {
-        console.warn('Asking for the whole game view again:', why);
+        console.warn('Asking for the whole game view (or lobby) again:', why);
         resyncing = true;
         held = null;
+        lobby = null;
         if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'resync' }));
       };
       sock.onopen = () => {
@@ -56,7 +66,30 @@ export function useGame() {
           case 'lobby':
             held = null;
             resyncing = false;
-            setScreen({ kind: 'lobby', you: m.you, players: m.players, timer: m.timer, settings: m.settings, map: m.map, maps: m.maps });
+            lobby = { you: m.you, players: m.players, timer: m.timer, settings: m.settings, map: m.map };
+            showLobby();
+            break;
+          case 'lobby_patch':
+            if (resyncing) break;
+            if (!lobby) {
+              resync('a lobby patch with no lobby to patch');
+              break;
+            }
+            try {
+              lobby = applyOps(lobby, m.ops);
+              showLobby();
+            } catch (err) {
+              resync(err);
+            }
+            break;
+          case 'maps':
+            maps = m.maps;
+            showLobby();
+            break;
+          case 'map_added':
+            // (A map uploaded just as this page joined can be in both `maps` and here: it is listed once.)
+            if (!maps.some((x) => x.id === m.map.id)) maps = [...maps, m.map];
+            showLobby();
             break;
           case 'game': {
             // The board comes in its short form (see boardGeometry.ts); it is worked out in full here, once, and
@@ -71,6 +104,7 @@ export function useGame() {
               break;
             }
             held = { view, seq: m.seq ?? -1 };
+            lobby = null;
             resyncing = false;
             setScreen({ kind: 'game', view });
             break;

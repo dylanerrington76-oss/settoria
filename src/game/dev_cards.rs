@@ -11,11 +11,6 @@ pub const COST_DEV: Res = Res::new(0, 0, 1, 1, 1);
 pub const MONOPOLY_LOCK_CARDS: u8 = 2;
 
 impl Game {
-    /// Whether `r` is locked out of Monopoly for the current player: they gave away `MONOPOLY_LOCK_CARDS` or
-    /// more of it to other players in trades this turn.
-    pub fn monopoly_locked(&self, r: Resource) -> bool {
-        self.monopoly_locked_for(self.current, r)
-    }
 
     /// Whether `p` is locked out of Monopoly on `r`: in a classic game that is the current player (the only one
     /// who can trade); in Speed mode every player has a lock of their own that the next roll clears.

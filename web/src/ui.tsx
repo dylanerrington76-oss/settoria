@@ -1,4 +1,4 @@
-import { createContext, Fragment, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, CSSProperties, Fragment, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   BankIcon,
@@ -44,6 +44,7 @@ import {
   total,
   Trade,
 } from './types';
+import { THEME_PREFS, useThemePref } from './theme';
 import { changedCount, settingsRows } from './GameSettings';
 import { formatPostgame, postgamePercent } from './postgame';
 import { TERRAIN_NAMES, seenTerrain } from './mist';
@@ -511,7 +512,10 @@ export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settin
           <>
             <li>
               Speed mode: there are no turns. The dice roll by themselves every {SPEED_ROLL_SECS} seconds and everyone can build and
-              trade at any time. If two players build on the same spot at once, the first request the server gets wins.
+              trade at any time.
+              {settings.variable_speed &&
+                ` The time between rolls grows by 1 second after every ${settings.speed_step_rolls} roll${settings.speed_step_rolls === 1 ? '' : 's'} of the dice, up to ${settings.speed_roll_cap_secs} seconds.`}{' '}
+              If two players build on the same spot at once, the first request the server gets wins.
             </li>
             <li>
               Each 7 is placed by the next player in line (a Knight by whoever plays it). While anyone discards or the robber is being
@@ -545,7 +549,11 @@ export function InfoDialog({ v, onClose, onCosts }: { v: GameView; onClose: () =
         <>
           <div className="cost-row">
             <span>Game mode</span>
-            <b>Speed: the dice roll every {SPEED_ROLL_SECS}s</b>
+            <b>
+              Speed: the dice roll every {v.speed_roll_secs_now}s
+              {v.settings.variable_speed &&
+                ` (+1s every ${v.settings.speed_step_rolls} roll${v.settings.speed_step_rolls === 1 ? '' : 's'}, up to ${v.settings.speed_roll_cap_secs}s)`}
+            </b>
           </div>
           <div className="cost-row">
             <span>Robber order</span>
@@ -612,6 +620,24 @@ export function InfoDialog({ v, onClose, onCosts }: { v: GameView; onClose: () =
   );
 }
 
+/** Auto / Light / Dark: Auto follows the device's setting. Kept in this browser (see theme.ts). */
+function ThemePicker() {
+  const [pref, setPref] = useThemePref();
+  return (
+    <fieldset className="timer-modes">
+      <legend>Appearance</legend>
+      <div className="segments" role="radiogroup" aria-label="Appearance">
+        {THEME_PREFS.map((t) => (
+          <label key={t.id} className={'segment' + (pref === t.id ? ' on' : '')}>
+            <input type="radio" name="theme" value={t.id} checked={pref === t.id} onChange={() => setPref(t.id)} />
+            <span className="seg-name">{t.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function SettingsDialog({
   pips,
   onPips,
@@ -629,6 +655,7 @@ export function SettingsDialog({
         <input type="checkbox" checked={pips} onChange={(e) => onPips(e.target.checked)} />
         <span>Show probability dots on number tokens</span>
       </label>
+      <ThemePicker />
       <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
         <button onClick={onFullscreen}>Toggle full screen</button>
         <button className="primary" onClick={onClose}>
@@ -853,11 +880,17 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
 /** Whether the log is drawn on a dark panel (the phone layout), which needs lighter name colours. */
 const DarkLog = createContext(false);
 
+/**
+ * Colours a player's name for the panel it sits on. The panels are light (cream) or, in dark mode, dark, and which one it
+ * is only the stylesheet knows (prefers-color-scheme), so both versions go out as custom properties and `.who` picks one.
+ */
+const whoStyle = (hex: string): CSSProperties => ({ '--who': textColor(hex), '--who-dark': lightTextColor(hex) }) as CSSProperties;
+
 /** A player's name in their colour. */
 function Name({ v, id }: { v: GameView; id: number }) {
   const dark = useContext(DarkLog);
   return (
-    <span className="who" style={{ color: (dark ? lightTextColor : textColor)(v.players[id].color) }}>
+    <span className="who" style={dark ? { color: lightTextColor(v.players[id].color) } : whoStyle(v.players[id].color)}>
       {v.players[id].name}
     </span>
   );
@@ -1201,7 +1234,7 @@ function TradeBox({
     <div className="trade-banner" role="status">
       <div className="trade-line">
         <Avatar color={from.color} size={26} />
-        <b style={{ color: textColor(from.color) }}>{mine ? 'Your offer' : `${from.name} offers`}</b>
+        <b style={whoStyle(from.color)}>{mine ? 'Your offer' : `${from.name} offers`}</b>
         <Bundle r={t.give} />
         <span className="muted">for</span>
         <Bundle r={t.want} />
@@ -1214,7 +1247,7 @@ function TradeBox({
               const r = t.replies[p.id];
               return (
                 <span key={p.id} className={'reply ' + r}>
-                  <span className="who" style={{ color: textColor(p.color) }}>
+                  <span className="who" style={whoStyle(p.color)}>
                     {p.name}
                   </span>
                   :{' '}

@@ -142,9 +142,8 @@ function base(): GameView {
     bank: [19, 19, 19, 19, 19], deck_left: 25, dev_played: false, ratios: [4, 4, 4, 4, 4],
     harbours: { any: false, resource: [false, false, false, false, false] }, monopoly_locked: [false, false, false, false, false],
     setup_needs: 'settlement', discards: [], steal_candidates: [], volcano: null, lava: null, damaged: [], road_building_left: 0, trades: [],
-    legal: { settlements: [], cities: [], roads: [], bridges: [], hexes: [] },
     longest_road_holder: null, largest_army_holder: null, winner: null, log: [], log_start: 0,
-    order: [0, 1, 2, 3], timer_mode: 'normal', settings: DEFAULT_SETTINGS, discard_limit_now: DEFAULT_SETTINGS.discard_limit,
+    order: [0, 1, 2, 3], timer_mode: 'normal', settings: DEFAULT_SETTINGS, discard_limit_now: DEFAULT_SETTINGS.discard_limit, speed_roll_secs_now: 10,
     timer: { kind: 'setup_settlement', player: 0, remaining_ms: 94_000, total_ms: 120_000 },
   };
 }
@@ -152,7 +151,6 @@ function base(): GameView {
 export function fixture(name: string): { view: GameView; clock?: number } {
   const v = base();
   if (name === 'setup') {
-    v.legal.settlements = board.vertices.map((_, i) => i);
     v.log = [{ type: 'game_started' }];
     return { view: v, clock: 94 };
   }
@@ -202,8 +200,6 @@ export function fixture(name: string): { view: GameView; clock?: number } {
     v.dev = [1, 0, 0, 0, 1, 0];
     v.dev_new = [0, 1, 0, 0, 0, 0];
     v.vp_you = 3;
-    v.legal.roads = [E([-0.866, -3.5], [-0.866, -2.5])];
-    v.legal.settlements = [V(0, -4), V(0, 1)];
     v.steal_candidates = [1, 3];
     v.players = [pv(0, 12, 2, 3, [11, 3, 4], 1, 12), pv(1, 5, 3, 2, [13, 3, 4], 0, 9), pv(2, 6, 2, 1, [14, 3, 4], 0, 10), pv(3, 3, 2, 2, [13, 3, 4], 2, 6)];
     v.longest_road_holder = null;

@@ -165,10 +165,16 @@ export interface Settings {
   bank_ratio: number;
   /** Settoria Speed: no turns, the server rolls every `SPEED_ROLL_SECS` seconds, everyone builds and trades at any time. */
   speed: boolean;
+  /** Speed mode only: the time between rolls grows by 1 second after every `speed_step_rolls` rolls, up to `speed_roll_cap_secs`. */
+  variable_speed: boolean;
+  /** Rolls of the dice between two rises of the roll timer (with `variable_speed`). */
+  speed_step_rolls: number;
+  /** The longest the roll timer can grow to, in seconds (with `variable_speed`; never below `SPEED_ROLL_SECS`). */
+  speed_roll_cap_secs: number;
 }
 
-/** Seconds between the automatic rolls in Speed mode (SPEED_ROLL_SECS in src/game.rs). */
-export const SPEED_ROLL_SECS = 20;
+/** Seconds between the automatic rolls in Speed mode, where the variable roll timer starts (SPEED_ROLL_SECS in src/game/clock.rs). */
+export const SPEED_ROLL_SECS = 10;
 
 /** The standard values; the host's starting point and the "Standard" choice for each setting. */
 export const DEFAULT_SETTINGS: Settings = {
@@ -195,6 +201,9 @@ export const DEFAULT_SETTINGS: Settings = {
   starting_settlements: 2,
   bank_ratio: 4,
   speed: false,
+  variable_speed: false,
+  speed_step_rolls: 10,
+  speed_roll_cap_secs: 20,
 };
 
 /** Friendly Robber protects players with this many visible points or fewer in a standard game (2 starting settlements worth 1 point each). */
@@ -239,7 +248,7 @@ export interface TimerView {
   total_ms: number;
   /**
    * Only in patched views: counts how often the server has sent the countdown afresh. It changes whenever the
-   * countdown restarts, even at the same `remaining_ms` (Speed mode restarts at 20 s after every roll), so the
+   * countdown restarts, even at the same `remaining_ms` (Speed mode restarts at the same time after every roll), so the
    * `timer` object is replaced and the clock counts down again from the time it holds.
    */
   sent?: number;
@@ -406,6 +415,10 @@ export interface VolcanoView {
 }
 /** What a lava flow did to the corner it reached (`LavaEffect` in src/log_event.rs). */
 export type LavaEffect = 'nothing' | 'destroyed' | 'demoted';
+/**
+ * Where a player may build or put the robber right now (`Legal` in src/game/view.rs). The server doesn't send it: the
+ * page works it out from the view (`computeLegal` in legal.ts), so it is not a field of `GameView`.
+ */
 export interface Legal {
   settlements: number[];
   cities: number[];
@@ -514,7 +527,6 @@ export interface GameView {
   road_building_left: number;
   /** Offers currently open; in a classic game only the player whose turn it is can have any. */
   trades: Trade[];
-  legal: Legal;
   longest_road_holder: number | null;
   largest_army_holder: number | null;
   winner: number | null;
@@ -528,9 +540,21 @@ export interface GameView {
   settings: Settings;
   /** The discard limit a 7 is held to right now (`settings.discard_limit` is where it starts). */
   discard_limit_now: number;
+  /** Speed mode: the seconds the countdown to the next roll lasts (`SPEED_ROLL_SECS`, more with `settings.variable_speed`). */
+  speed_roll_secs_now: number;
 }
 /** The view as it comes over the socket: the same, but with the board in its short form. */
 export type WireGameView = Omit<GameView, 'board'> & { board: WireBoard };
+
+/** How the table stands before a game starts (`LobbyView` in src/main.rs). The maps to choose from are not part of it: see `ServerMsg`. */
+export interface LobbyState {
+  you: number;
+  players: LobbyPlayer[];
+  timer: TimerMode;
+  settings: Settings;
+  /** The id of the chosen map. */
+  map: string;
+}
 
 export interface LobbyPlayer {
   name: string;
@@ -558,7 +582,14 @@ export interface GamePatch {
 
 export type ServerMsg =
   | { type: 'welcome'; token: string }
-  | { type: 'lobby'; you: number; players: LobbyPlayer[]; timer: TimerMode; settings: Settings; map: string; maps: MapInfo[] }
+  /** The whole lobby. A server that is sending patches sends one first, then `lobby_patch`es to it. */
+  | ({ type: 'lobby' } & LobbyState)
+  /** What changed in the lobby since the last `lobby` or `lobby_patch` (`ops` as in a game `patch`, applied to a `LobbyState`). */
+  | { type: 'lobby_patch'; ops: PatchOp[] }
+  /** Every map the host can choose from. Sent once after `welcome`, and again after a `resync` in the lobby; never as part of `lobby`. */
+  | { type: 'maps'; maps: MapInfo[] }
+  /** One map that has just been uploaded: goes at the end of the list held. */
+  | { type: 'map_added'; map: MapInfo }
   /** The whole view, with the board. `seq` (0) is there when the server is sending patches, which count on from it. */
   | { type: 'game'; seq?: number; view: WireGameView }
   | GamePatch

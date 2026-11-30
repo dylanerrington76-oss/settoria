@@ -35,7 +35,11 @@ pub struct VolcanoView {
     pub mist: bool,
 }
 
-#[derive(Serialize, Default)]
+/// Where one seat may put things right now (`Game::legal`). The server uses it to play bots and to place a piece for
+/// a player whose time ran out. It is **not** part of a view: a client is not sent it, because it can work it out
+/// from what it holds (the board, `buildings`, `roads`, `players`, `damaged`, `revealed`, `settings`; see
+/// web/src/legal.ts, which must follow legal.rs). The server still checks every action by the rules, not by this list.
+#[derive(Default)]
 pub struct Legal {
     pub settlements: Vec<usize>,
     pub cities: Vec<usize>,
@@ -110,6 +114,9 @@ pub struct GameView<'a> {
     /// The discard limit a 7 is held to right now (the 7 being dealt with in the discard phase, otherwise the
     /// next one). `settings.discard_limit` is where it starts; with `settings.variable_discard` it rises.
     pub discard_limit_now: u8,
+    /// Speed mode: the seconds the countdown to the next roll lasts. `SPEED_ROLL_SECS` unless `settings.variable_speed`
+    /// has made it grow as the game went on.
+    pub speed_roll_secs_now: u64,
     /// The board never changes during a game, so a client that asked for patches is sent it once, in its first
     /// view, and `view()` always fills it in; the server clears it where it has already been sent
     /// (see `update_seat` in main.rs). Cleared, it is left out of the JSON altogether.
@@ -154,7 +161,6 @@ pub struct GameView<'a> {
     pub damaged: &'a [usize],
     pub road_building_left: u8,
     pub trades: &'a [Trade],
-    pub legal: Legal,
     pub longest_road_holder: Option<PlayerId>,
     pub largest_army_holder: Option<PlayerId>,
     pub winner: Option<PlayerId>,
@@ -201,6 +207,7 @@ impl Game {
             you,
             settings: self.settings,
             discard_limit_now: self.discard_limit_now(),
+            speed_roll_secs_now: self.speed_roll_secs_now(),
             board: Some(&self.board),
             revealed: self.revealed(),
             phase: self.phase,
@@ -237,7 +244,6 @@ impl Game {
             damaged: &self.damaged,
             road_building_left: if self.settings.speed { self.players[you].free_roads.min(self.players[you].roads_left) } else { self.road_building_left },
             trades: &self.trades,
-            legal: self.legal(you),
             longest_road_holder: self.longest_road_holder,
             largest_army_holder: self.largest_army_holder,
             winner: self.winner,

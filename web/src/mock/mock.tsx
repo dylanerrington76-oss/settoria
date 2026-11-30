@@ -13,6 +13,9 @@ import { GameScreen, Lobby } from '../App';
 import { DEFAULT_SETTINGS, PALETTE, type MapInfo, type Settings } from '../types';
 import { useState } from 'react';
 import { fixture } from './fixtures';
+import { initTheme } from '../theme';
+
+initTheme();
 
 const q = new URLSearchParams(location.search);
 const name = q.get('s') ?? 'roll';

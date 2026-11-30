@@ -39,17 +39,25 @@ function setIn(node: unknown, path: PatchStep[], depth: number, op: PatchOp): un
 }
 
 /**
- * The view after the patch. Throws `PatchError` if the patch doesn't fit it: a path that leads nowhere, or log
- * events that don't follow on from the ones held.
+ * `doc` with the ops applied, in order (the lobby is patched with this as it stands, and so is a game view, below).
+ * Throws `PatchError` if an op doesn't fit what it is applied to.
  */
-export function applyPatch(view: GameView, patch: GamePatch): GameView {
-  let next: unknown = view;
-  for (const op of patch.ops) {
+export function applyOps<T>(doc: T, ops: PatchOp[]): T {
+  let next: unknown = doc;
+  for (const op of ops) {
     const path = op[0];
     if (!Array.isArray(path) || path.length === 0) throw new PatchError('an op without a path');
     next = setIn(next, path, 0, op);
   }
-  let out = next as GameView;
+  return next as T;
+}
+
+/**
+ * The view after the patch. Throws `PatchError` if the patch doesn't fit it: a path that leads nowhere, or log
+ * events that don't follow on from the ones held.
+ */
+export function applyPatch(view: GameView, patch: GamePatch): GameView {
+  let out = applyOps(view, patch.ops);
   if (patch.log && patch.log.length > 0) {
     const held = view.log_start + view.log.length;
     if (patch.log_from !== held) throw new PatchError(`log events from ${patch.log_from}, but the log held ends at ${held}`);

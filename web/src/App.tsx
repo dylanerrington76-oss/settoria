@@ -27,6 +27,7 @@ import {
 } from './ui';
 import { useRoute } from './route';
 import { useGame } from './useGame';
+import { useLegal } from './useLegal';
 import {
   colorName,
   COST_BRIDGE,
@@ -475,7 +476,11 @@ export function Lobby({
             </div>
             {settings.speed && (
               <p className="muted note">
-                No turns: the server rolls the dice every {SPEED_ROLL_SECS} seconds, and everyone can build and trade at any time.
+                No turns: the server rolls the dice every {SPEED_ROLL_SECS} seconds
+                {settings.variable_speed &&
+                  settings.speed_roll_cap_secs > SPEED_ROLL_SECS &&
+                  ` at first, then 1 second longer after every ${settings.speed_step_rolls} roll${settings.speed_step_rolls === 1 ? '' : 's'}, up to ${settings.speed_roll_cap_secs} seconds`}
+                , and everyone can build and trade at any time.
               </p>
             )}
             {!host && <p className="muted note">Only the host can change this.</p>}
@@ -582,7 +587,7 @@ function TurnClock({ timer, override }: { timer: TimerView | null; override?: nu
   const ms = override !== undefined ? override * 1000 : Math.max(0, anchor.ms - (performance.now() - anchor.at));
   const label = timer ? CLOCK_LABELS[timer.kind] : '';
   const secs = shownSecs(ms);
-  // The countdown to the next roll is only 20 seconds long, so it only turns red for the last 5.
+  // The countdown to the next roll is short (10 seconds, or a little more with a variable roll timer), so it only turns red for the last 5.
   const urgent = secs < (timer?.kind === 'auto_roll' ? 5 : 10);
   return (
     <div
@@ -653,13 +658,15 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
   const act = (a: object) => {
     send(a);
   };
+  // Where things may go: the server doesn't send it, it is worked out here (see legal.ts).
+  const legal = useLegal(v);
 
   // What the board should highlight right now.
   const placing = v.phase === 'setup' || v.phase === 'road_building';
   const vertexTargets =
-    (mine && v.phase === 'setup') || (main && mode === 'settlement') ? v.legal.settlements : main && mode === 'city' ? v.legal.cities : [];
-  const edgeTargets = (mine && placing) || (main && mode === 'road') ? v.legal.roads : main && mode === 'bridge' ? v.legal.bridges : [];
-  const hexTargets = mine && v.phase === 'move_robber' ? v.legal.hexes : [];
+    (mine && v.phase === 'setup') || (main && mode === 'settlement') ? legal.settlements : main && mode === 'city' ? legal.cities : [];
+  const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : [];
+  const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : [];
 
   const canDev = (speed ? main : mine && (v.phase === 'roll' || v.phase === 'main')) && !v.dev_played;
   const discardNeed = v.phase === 'discard' ? v.discards.find((d) => d[0] === v.you) : undefined;
@@ -780,7 +787,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
         title={freeRoads ? `Road: free (${v.road_building_left} free road${v.road_building_left === 1 ? '' : 's'} left)` : costText('Road', COST_ROAD)}
         badge={me.roads_left}
         on={mode === 'road'}
-        disabled={!(afford(COST_ROAD) || freeRoads) || v.legal.roads.length === 0}
+        disabled={!(afford(COST_ROAD) || freeRoads) || legal.roads.length === 0}
         onClick={() => pickMode('road')}
       />
       {v.settings.bridges && (
@@ -790,7 +797,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
           title={costText('Bridge', COST_BRIDGE) + ' (a road over water; uses a road piece)'}
           badge={me.roads_left}
           on={mode === 'bridge'}
-          disabled={!afford(COST_BRIDGE) || v.legal.bridges.length === 0}
+          disabled={!afford(COST_BRIDGE) || legal.bridges.length === 0}
           onClick={() => pickMode('bridge')}
         />
       )}
@@ -800,7 +807,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
         title={costText('Settlement', COST_SETTLEMENT)}
         badge={me.settlements_left}
         on={mode === 'settlement'}
-        disabled={!afford(COST_SETTLEMENT) || v.legal.settlements.length === 0}
+        disabled={!afford(COST_SETTLEMENT) || legal.settlements.length === 0}
         onClick={() => pickMode('settlement')}
       />
       <ActBtn
@@ -809,7 +816,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
         title={costText('City', COST_CITY)}
         badge={me.cities_left}
         on={mode === 'city'}
-        disabled={!afford(COST_CITY) || v.legal.cities.length === 0}
+        disabled={!afford(COST_CITY) || legal.cities.length === 0}
         onClick={() => pickMode('city')}
       />
       {!speed && (

@@ -200,6 +200,12 @@ pub fn find(maps: &SharedMaps, id: &str) -> Option<Arc<MapDef>> {
     registry.get(id).map(|e| e.def.clone())
 }
 
+/// What the lobby shows of one map, or `None` if there is no map with this id (`infos` is every map's).
+pub fn info(maps: &SharedMaps, id: &str) -> Option<MapInfo> {
+    let registry = maps.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    registry.get(id).map(MapEntry::info)
+}
+
 /// What the lobby shows of every map, in lobby order.
 pub fn infos(maps: &SharedMaps) -> Vec<MapInfo> {
     let registry = maps.read().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -280,6 +286,15 @@ mod tests {
         assert!(find(&maps, "").is_none());
         assert!(find(&maps, "Earth").is_none(), "ids are case-sensitive");
         assert_eq!(ids(&maps), ids_then(&[]));
+    }
+
+    #[test]
+    fn one_map_can_be_described_by_id() {
+        let maps = shared_with_builtins();
+        let earth = info(&maps, "earth").expect("Earth is built in");
+        assert_eq!((earth.id.as_str(), earth.name.as_str(), earth.hexes, earth.builtin), ("earth", "Earth", 81, true));
+        assert_eq!(infos(&maps).into_iter().find(|m| m.id == "earth"), Some(earth), "the same as its entry in the whole list");
+        assert!(info(&maps, "atlantis").is_none());
     }
 
     #[test]

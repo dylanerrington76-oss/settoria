@@ -27,6 +27,7 @@ fn defaults_are_the_standard_rules_with_15_points() {
     assert!(d.changes().is_empty(), "defaults log nothing");
     assert_eq!(d.deck_counts(), ByDev([14, 2, 2, 2, 5, 0]));
     assert_eq!((d.variable_discard, d.discard_step_rolls, d.discard_limit_cap, d.alchemist), (false, 10, 10, false));
+    assert_eq!((d.speed, d.variable_speed, d.speed_step_rolls, d.speed_roll_cap_secs), (false, false, 10, 20));
     // A partial JSON object fills in the rest from the defaults.
     let s: Settings = serde_json::from_str("{\"points_to_win\":12}").unwrap();
     assert_eq!((s.points_to_win, s.max_roads), (12, 15));

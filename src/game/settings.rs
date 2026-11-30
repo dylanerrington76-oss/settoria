@@ -1,5 +1,6 @@
 //! The rules of one game that the host can change (`Settings`), and what they must satisfy.
 
+use super::clock::SPEED_ROLL_SECS;
 use crate::types::{ByDev, DevCard};
 use serde::{Deserialize, Serialize};
 
@@ -63,8 +64,16 @@ pub struct Settings {
     /// Resources given to the bank per card received (harbours can only improve on this).
     pub bank_ratio: u8,
     /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
-    /// seconds, and every player can build and trade at any time. See `Game::do_speed`.
+    /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
     pub speed: bool,
+    /// Speed mode only: the time between two rolls grows as the game goes on, by one second after every
+    /// `speed_step_rolls` rolls of the dice, until it reaches `speed_roll_cap_secs`.
+    pub variable_speed: bool,
+    /// How many rolls of the dice make the time between rolls grow by one second (only with `variable_speed`).
+    pub speed_step_rolls: u8,
+    /// The longest the time between two rolls can grow to, in seconds (only with `variable_speed`; never below
+    /// `SPEED_ROLL_SECS`, where it starts).
+    pub speed_roll_cap_secs: u8,
 }
 
 impl Default for Settings {
@@ -93,6 +102,9 @@ impl Default for Settings {
             starting_settlements: 2,
             bank_ratio: 4,
             speed: false,
+            variable_speed: false,
+            speed_step_rolls: 10,
+            speed_roll_cap_secs: 20,
         }
     }
 }
@@ -136,6 +148,9 @@ impl Settings {
         in_range("Largest Army minimum", self.largest_army_min, 1, 20)?;
         in_range("Starting settlements", self.starting_settlements, 1, 5)?;
         in_range("Bank trade ratio", self.bank_ratio, 1, 8)?;
+        in_range("Rolls per roll timer increase", self.speed_step_rolls, 1, 99)?;
+        // (The cap is where the timer stops growing from `SPEED_ROLL_SECS`, so it can't be lower than that.)
+        in_range("Roll timer cap", self.speed_roll_cap_secs, SPEED_ROLL_SECS as u8, 99)?;
         if self.starting_settlements > self.max_settlements {
             return Err("Starting settlements can't exceed max settlements".into());
         }
@@ -155,6 +170,18 @@ impl Settings {
         let rises = rolls_before / u32::from(self.discard_step_rolls.max(1));
         let cap = u32::from(self.discard_limit_cap.max(self.discard_limit));
         (u32::from(self.discard_limit) + rises).min(cap) as u8
+    }
+
+    /// Speed mode: the seconds the countdown to a roll lasts when `rolls_before` rolls of the dice have been made.
+    /// Without `variable_speed` that is always `SPEED_ROLL_SECS`; with it, the countdown starts there, grows by one
+    /// second after every `speed_step_rolls` rolls, and stops at `speed_roll_cap_secs`.
+    pub fn speed_roll_secs_after(&self, rolls_before: u32) -> u64 {
+        if !self.variable_speed {
+            return SPEED_ROLL_SECS;
+        }
+        let rises = u64::from(rolls_before / u32::from(self.speed_step_rolls.max(1)));
+        let cap = u64::from(self.speed_roll_cap_secs).max(SPEED_ROLL_SECS);
+        (SPEED_ROLL_SECS + rises).min(cap)
     }
 
     /// The rules a table of `players` actually plays with. With more than 4 players the shared bank and the
@@ -235,6 +262,12 @@ impl Settings {
         }
         if self.speed {
             v.push("Speed mode".to_string());
+            if self.variable_speed {
+                v.push(format!(
+                    "variable roll timer (up 1 s every {} rolls, to at most {} s)",
+                    self.speed_step_rolls, self.speed_roll_cap_secs
+                ));
+            }
         }
         v
     }
