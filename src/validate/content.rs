@@ -3,7 +3,7 @@
 //! These checks need the map's geometry (which side of which hex is coast), built by `Geometry::build`.
 //! The sections run in a fixed order, and so do the errors they report.
 
-use crate::board::{coast_rings, desert_spots, hex_distance, is_hot, pool_total, port_edge, tokens_clash, valid_token, Geometry, Terrain};
+use crate::board::{coast_rings, desert_spots, hex_distance, pool_total, port_edge, tokens_clash, valid_token, Geometry, Terrain};
 use crate::map_def::{HexRef, MapDef, MapError, PortsDef, Slot};
 use std::collections::HashSet;
 
@@ -103,7 +103,6 @@ fn check_token_spread(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) 
         })
         .collect();
     check_written_tokens_clash(geo, &fixed, errors);
-    check_volcanoes_touching_hot(def, geo, &fixed, errors);
 }
 
 fn check_written_tokens_clash(geo: &Geometry, fixed: &[Option<u8>], errors: &mut Vec<MapError>) {
@@ -114,28 +113,6 @@ fn check_written_tokens_clash(geo: &Geometry, fixed: &[Option<u8>], errors: &mut
                 if hex_distance(coords[i], coords[j]) == 1 && tokens_clash(a, b) {
                     errors.push(MapError::FixedTokensClash { a: coords[i], b: coords[j] });
                 }
-            }
-        }
-    }
-}
-
-/// A volcano written into the map is always a 6 or 8, whatever number it is given, so it clashes with
-/// any 6 or 8 it touches. (Two fixed 6/8s that touch are already reported by `check_written_tokens_clash`.)
-fn check_volcanoes_touching_hot(def: &MapDef, geo: &Geometry, fixed: &[Option<u8>], errors: &mut Vec<MapError>) {
-    let (hexes, coords) = (&def.hexes, &geo.coords);
-    let is_volcano = |i: usize| hexes[i].terrain == Slot::Fixed(Terrain::Volcano);
-    let written_hot = |i: usize| is_hot(fixed[i]);
-    let will_be_hot = |i: usize| is_volcano(i) || written_hot(i);
-    for i in 0..hexes.len() {
-        for j in i + 1..hexes.len() {
-            if hex_distance(coords[i], coords[j]) != 1 || !will_be_hot(i) || !will_be_hot(j) || (written_hot(i) && written_hot(j)) {
-                continue;
-            }
-            // The one of the two whose own number is not already a 6 or 8 is the one that has to change.
-            let culprit = if written_hot(i) { j } else { i };
-            let e = MapError::VolcanoTouchesHot { q: hexes[culprit].q, r: hexes[culprit].r };
-            if !errors.contains(&e) {
-                errors.push(e);
             }
         }
     }

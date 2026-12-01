@@ -703,7 +703,7 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
   const roads = useMemo(() => roadShapes(board, view.roads), [board, view.roads]);
 
   return (
-    <div ref={ref} className={'board' + (zoom > 1 ? ' zoomed' : '')} role="img" aria-label="Catan board" {...handlers}>
+    <div ref={ref} className={'board' + (zoom > 1 ? ' zoomed' : '')} role="img" aria-label="Settoria board" {...handlers}>
       <div ref={staticLayer} className="board-static">
         <svg className="board-svg" viewBox={viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
           <BoardStatic board={seen} geo={geo} showPips={showPips} />

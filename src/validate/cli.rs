@@ -1,10 +1,10 @@
-//! The command line: `catan-lan validate map.json ...`
+//! The command line: `settoria-lan validate map.json ...`
 
 use super::{validate, Report};
 use crate::map_def::{MapDef, MAX_MAP_BYTES};
 use std::io::Write;
 
-const USAGE: &str = "usage: catan-lan validate <map.json> [more.json ...]
+const USAGE: &str = "usage: settoria-lan validate <map.json> [more.json ...]
 
 Checks map files and says everything that is wrong with them (errors) or worth knowing (warnings).
 Exit status: 0 if every map is playable, 1 if any has errors, 2 if a file can't be read or parsed.";

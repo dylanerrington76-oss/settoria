@@ -9,7 +9,7 @@ struct Dir(std::path::PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let p = std::env::temp_dir().join(format!("catan-validate-{}-{name}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("settoria-validate-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         Dir(p)
@@ -138,7 +138,7 @@ fn the_command_copes_with_files_it_cannot_use() {
 
     let (status, _, err) = cli(&[]);
     assert_eq!(status, 2);
-    assert!(err.contains("usage: catan-lan validate"), "{err}");
+    assert!(err.contains("usage: settoria-lan validate"), "{err}");
     assert_eq!(cli(&["--help"]).0, 2);
 }
 

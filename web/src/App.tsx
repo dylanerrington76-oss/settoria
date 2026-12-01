@@ -159,8 +159,8 @@ function useTakenColors(): Set<string> {
 }
 
 function JoinScreen({ onJoin }: { onJoin: (n: string, color: string) => void }) {
-  const [n, setN] = useState(() => sessionStorage.getItem('catan-prefill') ?? '');
-  const [pick, setPick] = useState(() => sessionStorage.getItem('catan-color') ?? PALETTE[0].hex);
+  const [n, setN] = useState(() => sessionStorage.getItem('settoria-prefill') ?? '');
+  const [pick, setPick] = useState(() => sessionStorage.getItem('settoria-color') ?? PALETTE[0].hex);
   const taken = useTakenColors();
   // If the picked color is (or becomes) taken, fall back to the first free one.
   const chosen = taken.has(pick.toLowerCase()) ? PALETTE.find((c) => !taken.has(c.hex.toLowerCase()))?.hex : pick;
@@ -320,7 +320,7 @@ export function Lobby({
     setUploading(true);
     setReport([]);
     try {
-      const token = sessionStorage.getItem('catan-token');
+      const token = sessionStorage.getItem('settoria-token');
       const results: UploadResult[] = [];
       for (const file of picked.slice(0, MAX_FILES_AT_ONCE)) results.push(await uploadMapFile(file, token));
       if (picked.length > MAX_FILES_AT_ONCE) {

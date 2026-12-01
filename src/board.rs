@@ -26,12 +26,12 @@ pub enum Terrain {
     Pasture,
     Desert,
     /// Produces no resource of its own. When its number is rolled, each player with a building on it
-    /// picks free resources and then the lava flows (see `Game::erupt`). It is a numbered hex, and its number is
-    /// always a 6 or 8 (see `deal_layout`).
+    /// picks free resources and then the lava flows (see `Game::erupt`). It is a numbered hex that receives
+    /// the best available token (6/8 first, then 5/9, etc.) — see `deal_layout`.
     Volcano,
     /// Produces no resource of its own. When its number is rolled, each player with a building on it
     /// picks free resources, just like at a volcano, but no lava flows: a building on gold is never at risk.
-    /// It is a numbered hex that takes an ordinary token from the pool (see `deal_layout`).
+    /// It is a numbered hex that receives the best available token, just like a volcano — see `deal_layout`.
     Gold,
 }
 
@@ -312,36 +312,17 @@ pub(crate) fn desert_spots(def: &MapDef, coords: &[(i32, i32)]) -> Vec<usize> {
         .collect()
 }
 
-/// A volcano's number token is always one of these.
-const VOLCANO_TOKENS: [u8; 2] = [6, 8];
+/// Number tokens grouped by probability tier in best-first order: 6 and 8 (5 pips), 5 and 9 (4 pips),
+/// 4 and 10 (3 pips), 3 and 11 (2 pips), and 2 and 12 (1 pip). Gold and volcano hexes draw from these
+/// tiers in order, starting and alternating within each tier (6, 8, 6, 8, ..., then 5, 9, 5, 9, ...).
+const TOKEN_TIERS: [[u8; 2]; 5] = [[6, 8], [5, 9], [4, 10], [3, 11], [2, 12]];
 
-/// Shuffles tried when placing volcanoes from the terrain pool before giving up (each shuffle is a greedy pass,
-/// so an unlucky one can fail where another would not).
-const VOLCANO_TRIES: usize = 50;
+/// Shuffles tried when placing priority hexes (volcanoes and gold) from the terrain pool.
+const PRIORITY_TRIES: usize = 50;
 
-/// Take the token for a volcano out of `left` (what is still in the token pool): a 6 or 8 if there is one.
-/// If the pool has none left, a random token is dropped instead and a 6 or 8 is made up, so a volcano
-/// always gets one - the pool only ever shrinks by one token per volcano, so it still matches the hexes.
-fn take_volcano_token<R: Rng>(left: &mut std::collections::BTreeMap<u8, u32>, rng: &mut R) -> u8 {
-    let list = |left: &std::collections::BTreeMap<u8, u32>, hot_only: bool| -> Vec<u8> {
-        left.iter()
-            .filter(|(&v, _)| !hot_only || is_hot(Some(v)))
-            .flat_map(|(&v, &c)| std::iter::repeat(v).take(c as usize))
-            .collect()
-    };
-    let (taken, token) = match list(left, true).choose(rng) {
-        Some(&v) => (Some(v), v),
-        None => (list(left, false).choose(rng).copied(), *VOLCANO_TOKENS.choose(rng).expect("two tokens")),
-    };
-    if let Some(v) = taken {
-        if let Some(c) = left.get_mut(&v) {
-            *c -= 1;
-            if *c == 0 {
-                left.remove(&v);
-            }
-        }
-    }
-    token
+/// Whether a hex touching `h` holds a number in `numbers` that clashes with `token`.
+fn touches_clashing(coords: &[(i32, i32)], numbers: &[Option<u8>], h: usize, token: u8) -> bool {
+    (0..coords.len()).any(|g| g != h && hex_distance(coords[h], coords[g]) == 1 && numbers[g].map_or(false, |nb| tokens_clash(token, nb)))
 }
 
 /// Whether a hex touching `h` holds a 6 or 8 in `numbers`.
@@ -349,26 +330,64 @@ fn touches_hot(coords: &[(i32, i32)], numbers: &[Option<u8>], h: usize) -> bool 
     (0..coords.len()).any(|g| g != h && hex_distance(coords[h], coords[g]) == 1 && is_hot(numbers[g]))
 }
 
-/// Choose `wanted` hexes of random terrain for the volcanoes in the terrain pool. A volcano needs a 6 or 8, so
-/// it may go on a hex that already has one written in, or on a hex with no number written in (it will be
-/// given one). With `spread` on, a hex that would be given a 6 or 8 must not touch another 6 or 8.
-/// On failure, says how many it could place at best.
-fn pick_volcano_spots<R: Rng>(
+/// Take the best available token out of `left` for a priority hex (`hex`: gold or volcano).
+/// Walks `TOKEN_TIERS` from best to worst, starting and alternating within each tier via `next_in_tier`,
+/// and skips any token that clashes with a neighbour already placed in `fixed` when `spread` is on.
+/// Returns `None` only if every remaining token in `left` clashes with a neighbour.
+fn take_best_token(
+    left: &mut std::collections::BTreeMap<u8, u32>,
+    next_in_tier: &mut [usize; 5],
+    coords: &[(i32, i32)],
+    fixed: &[Option<u8>],
+    hex: usize,
+    spread: bool,
+) -> Option<u8> {
+    for (tier_idx, &pair) in TOKEN_TIERS.iter().enumerate() {
+        let start = next_in_tier[tier_idx];
+        for step in 0..2 {
+            let pos = (start + step) % 2;
+            let token = pair[pos];
+            if left.get(&token).copied().unwrap_or(0) == 0 {
+                continue;
+            }
+            if spread && touches_clashing(coords, fixed, hex, token) {
+                continue;
+            }
+            if let Some(c) = left.get_mut(&token) {
+                *c -= 1;
+                if *c == 0 {
+                    left.remove(&token);
+                }
+            }
+            next_in_tier[tier_idx] = 1 - pos;
+            return Some(token);
+        }
+    }
+    None
+}
+
+/// Choose `wanted` hexes of unassigned terrain for priority hexes (volcanoes and gold) from `terrain_pool`.
+/// Prefers spots that can take a 6 or 8 without clashing (unnumbered spots not touching a 6/8 when `spread`
+/// is on, or spots that already have a fixed 6/8), and fills any remaining slots from the other unassigned
+/// hexes so adjacent priority hexes are still allowed (they will fall back to 5/9, etc.).
+fn pick_priority_spots<R: Rng>(
     rng: &mut R,
     coords: &[(i32, i32)],
     fixed: &[Option<u8>],
     terrains: &[Option<Terrain>],
     wanted: usize,
     spread: bool,
-) -> Result<Vec<usize>, usize> {
+) -> Vec<usize> {
     if wanted == 0 {
-        return Ok(vec![]);
+        return vec![];
     }
-    let candidates: Vec<usize> = (0..coords.len())
-        .filter(|&i| terrains[i].is_none() && fixed[i].map_or(true, |v| is_hot(Some(v))))
-        .collect();
-    let mut best = 0;
-    for _ in 0..VOLCANO_TRIES {
+    let candidates: Vec<usize> = (0..coords.len()).filter(|&i| terrains[i].is_none()).collect();
+    let mut best_chosen: Vec<usize> = vec![];
+    let mut best_hot_count = 0usize;
+
+    // Try a few random greedy passes to maximize how many priority hexes can hold non-touching 6/8s.
+    let tries = if spread { PRIORITY_TRIES } else { 1 };
+    for _ in 0..tries {
         let mut order = candidates.clone();
         order.shuffle(rng);
         let mut numbers = fixed.to_vec();
@@ -377,32 +396,48 @@ fn pick_volcano_spots<R: Rng>(
             if chosen.len() == wanted {
                 break;
             }
-            if fixed[i].is_none() {
-                if spread && touches_hot(coords, &numbers, i) {
-                    continue;
+            let can_hold_hot = match fixed[i] {
+                Some(v) => is_hot(Some(v)),
+                None => !spread || !touches_hot(coords, &numbers, i),
+            };
+            if can_hold_hot {
+                if fixed[i].is_none() {
+                    numbers[i] = Some(TOKEN_TIERS[0][0]); // reserves a 6/8 slot
                 }
-                numbers[i] = Some(VOLCANO_TOKENS[0]); // stands for "a 6 or 8 goes here"
+                chosen.push(i);
             }
-            chosen.push(i);
         }
-        if chosen.len() == wanted {
-            return Ok(chosen);
+        let hot_count = chosen.len();
+        if hot_count == wanted {
+            return chosen;
         }
-        best = best.max(chosen.len());
+        if hot_count >= best_hot_count {
+            best_hot_count = hot_count;
+            best_chosen = chosen;
+        }
     }
-    Err(best)
+
+    // Fill any remaining priority spots from the other unassigned hexes (they will fall back to 5/9, etc.).
+    let mut rest: Vec<usize> = candidates.into_iter().filter(|i| !best_chosen.contains(i)).collect();
+    rest.shuffle(rng);
+    for i in rest {
+        if best_chosen.len() == wanted {
+            break;
+        }
+        best_chosen.push(i);
+    }
+    best_chosen
 }
 
 /// Deal terrain and number tokens to every hex of a map that has passed `validate::check_content`.
 ///
-/// Every volcano gets a 6 or 8 (see `Terrain::Volcano`), so volcanoes are settled before the rest of the
-/// tokens are dealt: a volcano written into the map keeps its number if that is a 6 or 8 and otherwise
-/// takes one (from the pool if it holds one, made up if not); a volcano from the terrain pool goes on a
-/// hex that has, or can be given, a 6 or 8. Those tokens are then fixed in place, so the rest of the deal
-/// keeps clear of them like any other written-in number.
+/// Both volcanoes and gold fields are "priority hexes": any unnumbered volcano or gold hex receives the
+/// best available number token before the rest of the board is dealt, starting and alternating with
+/// 6 and 8, then 5 and 9, 4 and 10, 3 and 11, and 2 and 12. With `spread_tokens` on, if taking a
+/// token would clash with a neighbour, the next best non-clashing token is chosen instead. Priority
+/// hexes that already have a number written in the map keep their written number.
 ///
-/// What can still go wrong is the luck of the deal (`TokenPlacementFailed`), or volcanoes that have nowhere
-/// to go (`NotEnoughVolcanoSpots`, `VolcanoTouchesHot`). The pool-size checks are
+/// What can still go wrong is the luck of the deal (`TokenPlacementFailed`). The pool-size checks are
 /// repeated here as a guard anyway, because a pool is expanded into a list and a huge count in a hostile
 /// file would be a huge list.
 fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Result<Layout, MapError> {
@@ -437,7 +472,6 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
     }
 
     // --- number tokens -------------------------------------------------------
-    // `fixed` starts as the numbers written into the map; volcanoes add to it below.
     let mut fixed: Vec<Option<u8>> = vec![None; n];
     for (i, h) in def.hexes.iter().enumerate() {
         if let Slot::Fixed(v) = h.number {
@@ -455,38 +489,23 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
         return Err(MapError::TokenPoolMismatch { needed, pool });
     }
     let spread = def.constraints.spread_tokens;
-    let mut left = def.token_pool.clone();
 
-    // Volcanoes written into the map.
-    for i in 0..n {
-        if def.hexes[i].terrain != Slot::Fixed(Terrain::Volcano) {
-            continue;
-        }
-        match fixed[i] {
-            Some(v) if is_hot(Some(v)) => continue, // already a 6 or 8
-            Some(_) => fixed[i] = VOLCANO_TOKENS.choose(rng).copied(),
-            None => fixed[i] = Some(take_volcano_token(&mut left, rng)),
-        }
-        if spread && touches_hot(coords, &fixed, i) {
-            return Err(MapError::VolcanoTouchesHot { q: def.hexes[i].q, r: def.hexes[i].r });
-        }
-    }
-    // Volcanoes from the terrain pool.
-    let volcanoes_wanted = def.terrain_pool.get(&Terrain::Volcano).copied().unwrap_or(0) as usize;
-    let volcano_spots = pick_volcano_spots(rng, coords, &fixed, &terrains, volcanoes_wanted, spread)
-        .map_err(|available| MapError::NotEnoughVolcanoSpots { wanted: volcanoes_wanted, available })?;
-    for &i in &volcano_spots {
-        terrains[i] = Some(Terrain::Volcano);
-        if fixed[i].is_none() {
-            fixed[i] = Some(take_volcano_token(&mut left, rng));
-        }
+    // --- priority terrains (volcanoes and gold) from the terrain pool --------
+    let mut priority_bag: Vec<Terrain> = [Terrain::Volcano, Terrain::Gold]
+        .into_iter()
+        .flat_map(|t| std::iter::repeat(t).take(def.terrain_pool.get(&t).copied().unwrap_or(0) as usize))
+        .collect();
+    priority_bag.shuffle(rng);
+    let priority_spots = pick_priority_spots(rng, coords, &fixed, &terrains, priority_bag.len(), spread);
+    for (spot, terrain) in priority_spots.into_iter().zip(priority_bag) {
+        terrains[spot] = Some(terrain);
     }
 
     // --- the rest of the terrain ---------------------------------------------
     let mut bag: Vec<Terrain> = def
         .terrain_pool
         .iter()
-        .filter(|(&t, _)| t != Terrain::Desert && t != Terrain::Volcano)
+        .filter(|(&t, _)| t != Terrain::Desert && !t.gives_free_pick())
         .flat_map(|(&t, &count)| std::iter::repeat(t).take(count as usize))
         .collect();
     bag.shuffle(rng);
@@ -501,14 +520,32 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
         .map(|t| t.ok_or(MapError::Internal("a hex was left without terrain")))
         .collect::<Result<_, _>>()?;
 
-    // --- deal the rest of the tokens -------------------------------------------
-    let cells: Vec<usize> = (0..n).filter(|&i| terrains[i] != Terrain::Desert && fixed[i].is_none()).collect();
-    let tokens: Vec<u8> = left.iter().flat_map(|(&v, &count)| std::iter::repeat(v).take(count as usize)).collect();
-    if tokens.len() != cells.len() {
-        return Err(MapError::Internal("the token pool and the hexes waiting for one disagree"));
+    // --- priority tokens (volcanoes and gold) then the rest ------------------
+    let mut priority_cells: Vec<usize> = (0..n).filter(|&i| terrains[i].gives_free_pick() && fixed[i].is_none()).collect();
+    let attempts = if priority_cells.is_empty() { 1 } else { DEAL_RESTARTS };
+    let mut last_err = MapError::TokenPlacementFailed { attempts: DEAL_RESTARTS };
+
+    for _ in 0..attempts {
+        let mut attempt_fixed = fixed.clone();
+        let mut left = def.token_pool.clone();
+        let mut next_in_tier = [0usize; 5];
+        priority_cells.shuffle(rng);
+        for &i in &priority_cells {
+            if let Some(tok) = take_best_token(&mut left, &mut next_in_tier, coords, &attempt_fixed, i, spread) {
+                attempt_fixed[i] = Some(tok);
+            }
+        }
+        let cells: Vec<usize> = (0..n).filter(|&i| terrains[i] != Terrain::Desert && attempt_fixed[i].is_none()).collect();
+        let tokens: Vec<u8> = left.iter().flat_map(|(&v, &count)| std::iter::repeat(v).take(count as usize)).collect();
+        if tokens.len() != cells.len() {
+            return Err(MapError::Internal("the token pool and the hexes waiting for one disagree"));
+        }
+        match deal_tokens(rng, coords, &attempt_fixed, &cells, &tokens, spread) {
+            Ok(numbers) => return Ok(Layout { terrains, numbers }),
+            Err(e) => last_err = e,
+        }
     }
-    let numbers = deal_tokens(rng, coords, &fixed, &cells, &tokens, spread)?;
-    Ok(Layout { terrains, numbers })
+    Err(last_err)
 }
 
 /// Deal a map's terrain and tokens once and throw the result away. This is the part of building a board
@@ -1482,13 +1519,13 @@ mod tests {
         }
     }
 
-    // ---- volcanoes are always a 6 or 8 ----
+    // ---- volcanoes and gold get the best available numbers ----
 
-    /// The flower with the ring hex at (1, 0) written in as a volcano (hex 1), five random hexes left,
+    /// The flower with the ring hex at (1, 0) written in as `terrain` (hex 1), five random hexes left,
     /// and `tokens` as the pool for the six numbered hexes.
-    fn volcano_flower(tokens: [(u8, u32); 6]) -> MapDef {
+    fn priority_flower(terrain: Terrain, tokens: [(u8, u32); 6]) -> MapDef {
         let mut d = flower();
-        d.hexes[1].terrain = Slot::Fixed(Terrain::Volcano);
+        d.hexes[1].terrain = Slot::Fixed(terrain);
         d.terrain_pool = BTreeMap::from([(Terrain::Forest, 2), (Terrain::Hills, 2), (Terrain::Fields, 1)]);
         d.token_pool = BTreeMap::from(tokens);
         d
@@ -1501,77 +1538,152 @@ mod tests {
     }
 
     #[test]
-    fn a_volcano_takes_a_6_or_8_from_the_pool_when_it_has_one() {
-        let d = volcano_flower([(3, 1), (4, 1), (8, 1), (9, 1), (10, 1), (11, 1)]);
-        for _ in 0..200 {
-            let b = build(&d).unwrap();
-            assert_eq!(b.hexes[1].terrain, Terrain::Volcano);
-            assert_eq!(b.hexes[1].number, Some(8));
-            assert_eq!(sorted_numbers(&b), vec![3, 4, 8, 9, 10, 11], "the pool is used up exactly");
-            assert_tokens_spread(&b);
-        }
-    }
-
-    #[test]
-    fn a_volcano_gets_a_6_or_8_even_when_the_pool_has_none() {
-        let d = volcano_flower([(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]);
-        let mut seen = std::collections::BTreeSet::new();
-        for _ in 0..200 {
-            let b = build(&d).unwrap();
-            let n = b.hexes[1].number.unwrap();
-            assert!(n == 6 || n == 8);
-            seen.insert(n);
-            // one pool token was dropped to make room, the other five are still there
-            let others: Vec<u8> = b.hexes.iter().enumerate().filter(|&(i, _)| i != 1).filter_map(|(_, h)| h.number).collect();
-            assert_eq!(others.len(), 5);
-            assert!(others.iter().all(|t| [3, 4, 5, 9, 10, 11].contains(t)));
-            assert_tokens_spread(&b);
-        }
-        assert_eq!(seen.len(), 2, "both a 6 and an 8 come up");
-    }
-
-    #[test]
-    fn a_number_written_on_a_volcano_is_kept_if_it_is_a_6_or_8_and_replaced_if_not() {
-        let mut d = volcano_flower([(3, 1), (4, 1), (9, 1), (10, 1), (11, 1), (2, 0)]);
-        d.token_pool.remove(&2);
-        d.hexes[1].number = Slot::Fixed(8);
-        for _ in 0..100 {
-            let b = build(&d).unwrap();
-            assert_eq!(b.hexes[1].number, Some(8));
-            assert_eq!(sorted_numbers(&b), vec![3, 4, 8, 9, 10, 11]);
-        }
-        d.hexes[1].number = Slot::Fixed(5);
-        for _ in 0..100 {
-            let b = build(&d).unwrap();
-            let n = b.hexes[1].number.unwrap();
-            assert!(n == 6 || n == 8, "a 5 on a volcano became a {n}");
-            // the pool did not give anything up: the other five hexes hold exactly it
-            let mut others: Vec<u8> = b.hexes.iter().enumerate().filter(|&(i, _)| i != 1).filter_map(|(_, h)| h.number).collect();
-            others.sort();
-            assert_eq!(others, vec![3, 4, 9, 10, 11]);
-        }
-    }
-
-    #[test]
-    fn volcanoes_from_the_terrain_pool_land_on_a_6_or_8() {
-        for tokens in [[(3, 1), (6, 1), (8, 1), (9, 1), (10, 1), (11, 1)], [(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]] {
-            let mut d = flower();
-            d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 2), (Terrain::Forest, 2), (Terrain::Hills, 2)]);
-            d.token_pool = BTreeMap::from(tokens);
-            for _ in 0..200 {
+    fn volcano_and_gold_take_the_best_available_token_from_the_pool() {
+        for terrain in [Terrain::Volcano, Terrain::Gold] {
+            let d = priority_flower(terrain, [(3, 1), (4, 1), (8, 1), (9, 1), (10, 1), (11, 1)]);
+            for _ in 0..100 {
                 let b = build(&d).unwrap();
-                let volcanoes: Vec<Option<u8>> = b.hexes.iter().filter(|h| h.terrain == Terrain::Volcano).map(|h| h.number).collect();
-                assert_eq!(volcanoes.len(), 2);
-                assert!(volcanoes.iter().all(|&n| n == Some(6) || n == Some(8)), "{volcanoes:?}");
-                assert_eq!(b.hexes.iter().filter(|h| h.terrain == Terrain::Forest).count(), 2);
-                assert_eq!(b.hexes.iter().filter(|h| h.terrain == Terrain::Hills).count(), 2);
+                assert_eq!(b.hexes[1].terrain, terrain);
+                assert_eq!(b.hexes[1].number, Some(8));
+                assert_eq!(sorted_numbers(&b), vec![3, 4, 8, 9, 10, 11], "the pool is used up exactly");
+                assert_tokens_spread(&b);
+            }
+
+            // Without 6 or 8 in the pool, the best available is 5.
+            let d = priority_flower(terrain, [(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]);
+            for _ in 0..100 {
+                let b = build(&d).unwrap();
+                assert_eq!(b.hexes[1].number, Some(5), "{terrain:?} should get 5 when 6/8 are absent");
+                assert_eq!(sorted_numbers(&b), vec![3, 4, 5, 9, 10, 11]);
                 assert_tokens_spread(&b);
             }
         }
     }
 
     #[test]
-    fn a_volcano_from_the_terrain_pool_may_take_a_6_written_onto_a_hex() {
+    fn priority_hexes_start_with_6_and_alternate_6_8_then_5_9_and_so_on() {
+        // 10 non-touching priority hexes with one of every token 2..=12 (except 7) and spreading off:
+        // must deal strictly in order: 6, 8, 5, 9, 4, 10, 3, 11, 2, 12.
+        let mut d = flower();
+        d.hexes = (0..11).map(|i| HexDef::at(i * 2, 0)).collect();
+        d.hexes[0].terrain = Slot::Fixed(Terrain::Desert);
+        for i in 1..11 {
+            d.hexes[i].terrain = Slot::Fixed(if i % 2 == 1 { Terrain::Gold } else { Terrain::Volcano });
+        }
+        d.terrain_pool.clear();
+        d.token_pool = BTreeMap::from([
+            (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (8, 1), (9, 1), (10, 1), (11, 1), (12, 1),
+        ]);
+        for _ in 0..30 {
+            let b = build(&d).unwrap();
+            let mut nums: Vec<u8> = b.hexes[1..].iter().filter_map(|h| h.number).collect();
+            nums.sort();
+            assert_eq!(nums, vec![2, 3, 4, 5, 6, 8, 9, 10, 11, 12]);
+        }
+
+        // Multiple 6s and 8s: alternating 6, 8, 6, 8, then 5, 9 on 6 non-touching priority hexes.
+        let mut d = flower();
+        d.hexes = (0..9).map(|i| HexDef::at(i * 2, 0)).collect();
+        d.hexes[0].terrain = Slot::Fixed(Terrain::Desert);
+        for i in 1..7 {
+            d.hexes[i].terrain = Slot::Fixed(if i % 2 == 1 { Terrain::Gold } else { Terrain::Volcano });
+        }
+        d.hexes[7].terrain = Slot::Fixed(Terrain::Forest);
+        d.hexes[8].terrain = Slot::Fixed(Terrain::Hills);
+        d.terrain_pool.clear();
+        d.token_pool = BTreeMap::from([(6, 2), (8, 2), (5, 2), (9, 2)]);
+        for _ in 0..50 {
+            let b = build(&d).unwrap();
+            let mut p_nums: Vec<u8> = b.hexes[1..7].iter().filter_map(|h| h.number).collect();
+            p_nums.sort();
+            assert_eq!(p_nums, vec![5, 6, 6, 8, 8, 9], "alternated 6,8,6,8,5,9: {p_nums:?}");
+            let mut rest_nums: Vec<u8> = b.hexes[7..9].iter().filter_map(|h| h.number).collect();
+            rest_nums.sort();
+            assert_eq!(rest_nums, vec![5, 9]);
+        }
+
+        // Alternates within a tier even when multiple copies of the first number exist:
+        // with two 5s and two 9s for two priority hexes (plus two forests), priority hexes get 5 and 9, not 5 and 5.
+        d.hexes = (0..5).map(|i| HexDef::at(i * 2, 0)).collect();
+        d.hexes[0].terrain = Slot::Fixed(Terrain::Desert);
+        d.hexes[1].terrain = Slot::Fixed(Terrain::Gold);
+        d.hexes[2].terrain = Slot::Fixed(Terrain::Volcano);
+        d.hexes[3].terrain = Slot::Fixed(Terrain::Forest);
+        d.hexes[4].terrain = Slot::Fixed(Terrain::Hills);
+        d.token_pool = BTreeMap::from([(5, 2), (9, 2)]);
+        for _ in 0..50 {
+            let b = build(&d).unwrap();
+            let mut p_nums: Vec<u8> = b.hexes[1..3].iter().filter_map(|h| h.number).collect();
+            p_nums.sort();
+            assert_eq!(p_nums, vec![5, 9], "must alternate 5 and 9 rather than taking two 5s: {p_nums:?}");
+        }
+    }
+
+    #[test]
+    fn a_single_priority_hex_starts_with_6_when_both_6_and_8_are_available() {
+        for terrain in [Terrain::Volcano, Terrain::Gold] {
+            let d = priority_flower(terrain, [(3, 1), (4, 1), (6, 1), (8, 1), (10, 1), (11, 1)]);
+            for _ in 0..50 {
+                let b = build(&d).unwrap();
+                assert_eq!(b.hexes[1].number, Some(6), "starts with 6 before 8");
+                assert_tokens_spread(&b);
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_written_on_a_volcano_or_gold_is_kept() {
+        for terrain in [Terrain::Volcano, Terrain::Gold] {
+            let mut d = priority_flower(terrain, [(3, 1), (4, 1), (9, 1), (10, 1), (11, 1), (2, 0)]);
+            d.token_pool.remove(&2);
+            d.hexes[1].number = Slot::Fixed(8);
+            for _ in 0..50 {
+                let b = build(&d).unwrap();
+                assert_eq!(b.hexes[1].number, Some(8));
+                assert_eq!(sorted_numbers(&b), vec![3, 4, 8, 9, 10, 11]);
+            }
+            // A 5 written on a volcano or gold is kept as-is.
+            d.hexes[1].number = Slot::Fixed(5);
+            for _ in 0..50 {
+                let b = build(&d).unwrap();
+                assert_eq!(b.hexes[1].number, Some(5), "a written number is kept on {terrain:?}");
+                let mut others: Vec<u8> = b.hexes.iter().enumerate().filter(|&(i, _)| i != 1).filter_map(|(_, h)| h.number).collect();
+                others.sort();
+                assert_eq!(others, vec![3, 4, 9, 10, 11]);
+            }
+        }
+    }
+
+    #[test]
+    fn priority_hexes_from_the_terrain_pool_get_the_best_tokens() {
+        for terrain in [Terrain::Volcano, Terrain::Gold] {
+            // With 6 and 8 in the pool: both get 6 and 8.
+            let mut d = flower();
+            d.terrain_pool = BTreeMap::from([(terrain, 2), (Terrain::Forest, 2), (Terrain::Hills, 2)]);
+            d.token_pool = BTreeMap::from([(3, 1), (6, 1), (8, 1), (9, 1), (10, 1), (11, 1)]);
+            for _ in 0..100 {
+                let b = build(&d).unwrap();
+                let mut nums: Vec<u8> = b.hexes.iter().filter(|h| h.terrain == terrain).filter_map(|h| h.number).collect();
+                nums.sort();
+                assert_eq!(nums, vec![6, 8], "{terrain:?} got {nums:?}");
+                assert_tokens_spread(&b);
+            }
+            // Without 6 or 8: the best available are 5 and 9.
+            let mut d = flower();
+            d.terrain_pool = BTreeMap::from([(terrain, 2), (Terrain::Forest, 2), (Terrain::Hills, 2)]);
+            d.token_pool = BTreeMap::from([(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]);
+            for _ in 0..100 {
+                let b = build(&d).unwrap();
+                let mut nums: Vec<u8> = b.hexes.iter().filter(|h| h.terrain == terrain).filter_map(|h| h.number).collect();
+                nums.sort();
+                assert_eq!(nums, vec![5, 9], "{terrain:?} get the best available: {nums:?}");
+                assert_tokens_spread(&b);
+            }
+        }
+    }
+
+    #[test]
+    fn a_volcano_or_gold_from_the_terrain_pool_may_take_a_6_written_onto_a_hex() {
         let mut d = flower();
         d.hexes[1].number = Slot::Fixed(6);
         d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 1), (Terrain::Forest, 3), (Terrain::Hills, 2)]);
@@ -1581,47 +1693,49 @@ mod tests {
             assert_eq!(b.hexes[1].number, Some(6));
             let v: Vec<usize> = (0..b.hexes.len()).filter(|&i| b.hexes[i].terrain == Terrain::Volcano).collect();
             assert_eq!(v.len(), 1);
-            assert!(is_hot(b.hexes[v[0]].number));
+            // Either it landed on hex 1 (keeping 6) or on another hex (getting 5, the best in the pool).
+            assert!(matches!(b.hexes[v[0]].number, Some(6) | Some(5)));
+            assert_tokens_spread(&b);
         }
     }
 
     #[test]
-    fn volcanoes_that_must_touch_a_6_or_8_are_refused_unless_spreading_is_off() {
-        // two written-in volcanoes side by side (hexes 1 and 2 touch)
-        let mut d = volcano_flower([(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]);
-        d.hexes[2].terrain = Slot::Fixed(Terrain::Volcano);
-        d.terrain_pool = BTreeMap::from([(Terrain::Forest, 2), (Terrain::Hills, 2)]);
-        assert_eq!(err(&d), MapError::VolcanoTouchesHot { q: 1, r: 0 });
-        // a volcano beside a written-in 6
-        let mut d = volcano_flower([(3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1)]);
-        d.hexes[2].number = Slot::Fixed(6);
-        d.token_pool = BTreeMap::from([(3, 1), (4, 1), (5, 1), (9, 1), (10, 1)]);
-        assert_eq!(err(&d), MapError::VolcanoTouchesHot { q: 1, r: 0 });
-        // a written-in 5 on a volcano beside a written-in 8
-        d.hexes[1].number = Slot::Fixed(5);
-        d.hexes[2].number = Slot::Fixed(8);
-        d.token_pool = BTreeMap::from([(3, 1), (4, 1), (9, 1), (10, 1)]);
-        assert_eq!(err(&d), MapError::VolcanoTouchesHot { q: 1, r: 0 });
-        // with spreading off, nothing stops them
-        d.constraints.spread_tokens = false;
-        let b = build(&d).unwrap();
-        assert!(is_hot(b.hexes[1].number) && b.hexes[2].number == Some(8));
-    }
+    fn adjacent_priority_hexes_fall_back_to_next_best_non_clashing_number() {
+        // Two adjacent written-in priority hexes (hexes 1 and 2 touch): one gets 6, the other falls back to 5.
+        for (t1, t2) in [(Terrain::Volcano, Terrain::Volcano), (Terrain::Gold, Terrain::Gold), (Terrain::Volcano, Terrain::Gold)] {
+            let mut d = priority_flower(t1, [(4, 1), (5, 1), (6, 1), (8, 1), (9, 1), (10, 1)]);
+            d.hexes[2].terrain = Slot::Fixed(t2);
+            d.terrain_pool = BTreeMap::from([(Terrain::Forest, 2), (Terrain::Hills, 2)]);
+            for _ in 0..100 {
+                let b = build(&d).unwrap();
+                let mut pair = [b.hexes[1].number.unwrap(), b.hexes[2].number.unwrap()];
+                pair.sort();
+                assert_eq!(pair, [5, 6], "adjacent ({t1:?}, {t2:?}) got {pair:?}");
+                assert_tokens_spread(&b);
+            }
+        }
 
-    #[test]
-    fn too_many_volcanoes_for_the_6_and_8_spots_are_refused() {
-        // at most 3 of the 6 ring hexes can be a 6 or 8 without two of them touching
-        let mut d = flower();
-        d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 4), (Terrain::Forest, 2)]);
-        assert!(matches!(err(&d), MapError::NotEnoughVolcanoSpots { wanted: 4, available } if available <= 3));
-        d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 3), (Terrain::Forest, 3)]);
+        // A priority hex beside a written-in 6 falls back to 5.
+        let mut d = priority_flower(Terrain::Gold, [(3, 1), (4, 1), (5, 1), (8, 1), (9, 1), (10, 1)]);
+        d.hexes[2].number = Slot::Fixed(6);
+        d.token_pool = BTreeMap::from([(3, 1), (4, 1), (5, 1), (8, 1), (9, 1)]);
         for _ in 0..50 {
             let b = build(&d).unwrap();
+            assert_eq!(b.hexes[1].number, Some(5));
+            assert_eq!(b.hexes[2].number, Some(6));
             assert_tokens_spread(&b);
-            assert_eq!(b.hexes.iter().filter(|h| h.terrain == Terrain::Volcano).count(), 3);
         }
-        d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 4), (Terrain::Forest, 2)]);
-        d.constraints.spread_tokens = false;
-        assert!(build(&d).is_ok());
+
+        // Four gold/volcano hexes on the 6-hex ring (more than can hold 6/8 without touching) still succeed!
+        let mut d = flower();
+        d.terrain_pool = BTreeMap::from([(Terrain::Volcano, 2), (Terrain::Gold, 2), (Terrain::Forest, 2)]);
+        d.token_pool = BTreeMap::from([(6, 1), (8, 1), (5, 1), (9, 1), (4, 1), (10, 1)]);
+        for _ in 0..100 {
+            let b = build(&d).unwrap();
+            assert_tokens_spread(&b);
+            let mut nums: Vec<u8> = b.hexes.iter().filter(|h| h.terrain.gives_free_pick()).filter_map(|h| h.number).collect();
+            nums.sort();
+            assert_eq!(nums, vec![5, 6, 8, 9], "4 priority hexes got the top 4 numbers: {nums:?}");
+        }
     }
 }

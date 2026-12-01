@@ -80,18 +80,20 @@ remove it. Ctrl+Z and Ctrl+Shift+Z undo and redo, the wheel zooms and dragging t
 | Piece | In the file |
 |---|---|
 | Striped hex (red and black) | a hex whose terrain is dealt at random: any resource, or a desert |
+| Forest, Pasture, Fields, Mountains, Hills | a hex with `"terrain"` fixed to `"forest"` (lumber), `"pasture"` (wool), `"fields"` (grain), `"mountains"` (ore) or `"hills"` (brick). Its number token is still dealt from the pool, like any hex whose number isn't written in |
 | Desert | a hex with `"terrain": "desert"` |
 | Volcano | a numbered hex with `"terrain": "volcano"`: free resources, then lava (see [Volcanoes and gold](#volcanoes-and-gold)) |
 | Gold | a numbered hex with `"terrain": "gold"`: free resources, no lava |
 | Mist (the **Mist** button, or the M key, with a hex selected) | `"mist": true` on the hex. The hex keeps its terrain and number in the editor, drawn under a thin fog; in a game nobody sees them until a road reaches it (see [Mist](#mist)) |
 | Port | a harbour on the coast of a hex, its kind dealt at random (a port can only sit on a coast edge; a hex placed against it removes it) |
 
-Striped means "dealt at random" everywhere in the editor. The `terrain_pool`, `token_pool` and harbour `pool` are worked
-out from what is on the map, so they always add up: resources are shared out evenly (Standard's 4/4/4/3/3 split when the
+Striped means "dealt at random" everywhere in the editor. Hexes you place with a terrain (a resource, desert, volcano or
+gold) are never part of the random deal, so they don't change what the striped hexes become. The `terrain_pool`, `token_pool`
+and harbour `pool` are worked out from what is on the map, so they always add up: resources are shared out evenly (Standard's 4/4/4/3/3 split when the
 numbers don't divide), number tokens follow the Standard set, and about a fifth of the harbours are 3:1. **Settings** sets
 the author, the player range (by default worked out from how many starting settlements fit) and how many of the striped
 hexes become deserts (by default one if you placed no desert yourself). The editor runs the same checks as `validate`
-(name, room for the starting settlements, a volcano touching a 6 or 8, and so on) and only offers **Download** when the
+(name, room for the starting settlements, touching fixed numbers, and so on) and only offers **Download** when the
 map would be accepted; problems and notes are listed from the status button.
 
 **Import** (or dropping a file on the page) opens an existing map file to edit, such as the ones in `maps/builtin`.
@@ -146,14 +148,15 @@ Both are written like any other terrain, either on a hex (`"terrain": "volcano"`
 (`"volcano": 2`), and both take a number token from the pool like a resource hex. The rules for how they play are in
 [Rules](Rules.md#special-hexes-volcano-and-gold); this is what a map author needs to know.
 
-- **A volcano is always a 6 or an 8.** A volcano written into the map keeps its number if it is a 6 or 8, and otherwise
-  takes a 6 or 8 from the `token_pool` if one is left there. If the pool has none left, a random token is dropped from
-  the pool and a 6 or 8 is made up, so the counts still add up. A volcano dealt from the `terrain_pool` goes on a hex
-  that has, or can be given, a 6 or 8.
-- **A volcano may not touch another 6 or 8** while `spread_tokens` is on (the default). That is an error
-  (`VolcanoTouchesHot`) for a volcano you wrote in, and `NotEnoughVolcanoSpots` when the pool holds more volcanoes
-  than there are hexes that can take one. Turn `spread_tokens` off to allow it.
-- **Gold takes an ordinary number** from the pool, with the usual rules about spreading tokens.
+- **Both volcanoes and gold get the best available numbers.** Any volcano or gold hex without a written number takes
+  from the `token_pool` in best-first order, starting and alternating with `6` and `8`, then `5` and `9`, `4` and `10`,
+  `3` and `11`, and `2` and `12`. A volcano or gold hex with a number explicitly written into the map keeps its written
+  number.
+- **Spreading tokens (`spread_tokens`).** While `spread_tokens` is on (the default), a volcano or gold hex whose turn
+  to draw would place a number that clashes with a neighbour (another `6`/`8`, or the same number) skips that token and
+  takes the next best non-clashing number available in the pool, so adjacent volcanoes or gold hexes are allowed. When
+  dealt from the `terrain_pool`, volcanoes and gold prefer hexes that can hold a `6` or `8` without clashing before
+  falling back to other spots.
 - Neither makes a resource by itself. `validate` counts every hex that is not a desert as "producing", volcanoes and
   gold included, so it won't object to a map with no resource hexes at all; it does warn when one of the five
   resources has no hex (*missing resource*). Give a map with volcanoes ordinary resource hexes as well, because lava

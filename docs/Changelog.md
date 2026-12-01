@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.01]
+- map editor: added forest, pasture, fields, mountains and hills hexes, so a resource can be placed exactly where you want it
+- the log shows a big haul as a count (like 7x ore) instead of a long row of cards
+
 ### [v2026.11.30]
 added dark mode
 

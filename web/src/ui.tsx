@@ -927,6 +927,9 @@ function actorOf(e: LogEvent): number | null {
   return e.type === 'timed_out' && e.kind === 'discard' ? null : e.player;
 }
 
+/** In the log, more than this many cards of one resource in a single payout are shown as a count, not as individual cards. */
+const LOG_MAX_CARDS_SHOWN = 5;
+
 /** The words and icons for one entry, without the leading player (see `actorOf`). */
 function describe(e: LogEvent, v: GameView): ReactNode {
   const color = (id: number) => v.players[id].color;
@@ -979,7 +982,18 @@ function describe(e: LogEvent, v: GameView): ReactNode {
       return (
         <>
           {' got '}
-          {e.cards.flatMap((n, res) => Array.from({ length: n }, (_, k) => <MiniCard key={`${res}-${k}`} res={res} />))}
+          {e.cards.flatMap((n, res) =>
+            n > LOG_MAX_CARDS_SHOWN ? (
+              // A big haul is one card with a count (7× ore) rather than a long row of cards.
+              <Fragment key={res}>
+                {' '}
+                <b>{n}×</b>
+                <MiniCard res={res} />{' '}
+              </Fragment>
+            ) : (
+              Array.from({ length: n }, (_, k) => <MiniCard key={`${res}-${k}`} res={res} />)
+            ),
+          )}
         </>
       );
     case 'bank_short':

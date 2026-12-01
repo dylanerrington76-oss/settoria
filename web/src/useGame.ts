@@ -21,8 +21,8 @@ export function useGame() {
   const [screen, setScreen] = useState<Screen>({ kind: 'idle' });
   const [error, setError] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const [name, setName] = useState<string | null>(() => sessionStorage.getItem('catan-name'));
-  const [color, setColor] = useState<string | null>(() => sessionStorage.getItem('catan-color'));
+  const [name, setName] = useState<string | null>(() => sessionStorage.getItem('settoria-name'));
+  const [color, setColor] = useState<string | null>(() => sessionStorage.getItem('settoria-color'));
   const ws = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -54,14 +54,14 @@ export function useGame() {
       sock.onopen = () => {
         setOnline(true);
         sock.send(
-          JSON.stringify({ type: 'join', name, color, token: sessionStorage.getItem('catan-token'), delta: true }),
+          JSON.stringify({ type: 'join', name, color, token: sessionStorage.getItem('settoria-token'), delta: true }),
         );
       };
       sock.onmessage = (e) => {
         const m = JSON.parse(e.data) as ServerMsg;
         switch (m.type) {
           case 'welcome':
-            sessionStorage.setItem('catan-token', m.token);
+            sessionStorage.setItem('settoria-token', m.token);
             break;
           case 'lobby':
             held = null;
@@ -128,8 +128,8 @@ export function useGame() {
             setError(m.message);
             if (m.code === 'color_taken') {
               // Someone took our color between picking it and joining: back to the join screen.
-              sessionStorage.removeItem('catan-name');
-              sessionStorage.removeItem('catan-token');
+              sessionStorage.removeItem('settoria-name');
+              sessionStorage.removeItem('settoria-token');
               setName(null);
             }
             break;
@@ -159,16 +159,16 @@ export function useGame() {
   }, []);
 
   const join = useCallback((n: string, c: string) => {
-    sessionStorage.setItem('catan-name', n);
-    sessionStorage.setItem('catan-prefill', n);
-    sessionStorage.setItem('catan-color', c);
+    sessionStorage.setItem('settoria-name', n);
+    sessionStorage.setItem('settoria-prefill', n);
+    sessionStorage.setItem('settoria-color', c);
     setColor(c);
     setName(n);
   }, []);
 
   const leave = useCallback(() => {
-    sessionStorage.removeItem('catan-name');
-    sessionStorage.removeItem('catan-token');
+    sessionStorage.removeItem('settoria-name');
+    sessionStorage.removeItem('settoria-token');
     setName(null);
     setScreen({ kind: 'idle' });
   }, []);
