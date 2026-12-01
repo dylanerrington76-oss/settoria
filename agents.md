@@ -1,5 +1,5 @@
 ## Build/test
-- Needs Rust >= 1.85 (Cargo.lock v4). `cargo test --bin catan-lan`
+- Needs Rust >= 1.85 (Cargo.lock v4). `cargo test --bin settoria-lan`
 - Tests need web/scripts/board-golden.json
 - Known: game.rs test helper random_settings missing `speed` field
 

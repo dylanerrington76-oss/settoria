@@ -19,8 +19,8 @@ How to build, run, test and release Settoria. For how the code is organised, see
 | Rebuilding the client, and the client's tests | Node. The scripts that run `.ts` files directly (`patch-test`, `board-geometry-test`, `legal-test`, and the end-to-end `smoke` and `timer`, which work out where to build with the client's `legal.ts`) need Node **22.18 or later**; the Docker image uses Node 22. |
 | Docker instead of both | Docker with Compose. The image builds the client and the server itself. |
 
-The crate and the binary are called `catan-lan` (the project's earlier name): `cargo run` runs `target/release/catan-lan`,
-and the web package is `catan-lan-web`.
+The crate and the binary are called `settoria-lan`: `cargo run` runs `target/release/settoria-lan`,
+and the web package is `settoria-lan-web`.
 
 A prebuilt client is kept in `web/dist`, so the server runs without Node. Rebuild it after changing `web/src` (see
 [Releasing](#releasing)).

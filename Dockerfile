@@ -13,7 +13,7 @@ COPY web/ ./
 COPY docs/ /app/docs/
 RUN npm run build
 
-# ---------- 2. the server -> /app/target/release/catan-lan ----------
+# ---------- 2. the server -> /app/target/release/settoria-lan ----------
 FROM rust:1-slim-bookworm AS builder
 WORKDIR /app
 # Build the dependencies first, on their own, so editing the code doesn't rebuild them.
@@ -35,7 +35,7 @@ CMD ["cargo", "test", "--release"]
 FROM debian:bookworm-slim AS runtime
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin settoria
 WORKDIR /app
-COPY --from=builder /app/target/release/catan-lan /usr/local/bin/catan-lan
+COPY --from=builder /app/target/release/settoria-lan /usr/local/bin/settoria-lan
 COPY --from=web /app/web/dist ./web/dist
 # Maps written as JSON files are read from here when the server starts (see "Maps" in the README).
 COPY maps/ ./maps/
@@ -52,4 +52,4 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT} && printf 'GET /api/lobby HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
 
 # `docker run settoria validate some-map.json` checks a map file without starting the server.
-ENTRYPOINT ["catan-lan"]
+ENTRYPOINT ["settoria-lan"]

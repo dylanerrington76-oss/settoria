@@ -1,5 +1,5 @@
-// The map editor page (/map-editor). Drag striped hexes, deserts and ports from the bar at the bottom onto the
-// sea, move them around, and download the result as a map file the lobby accepts. An existing map file can be
+// The map editor page (/map-editor). Drag striped hexes, resource hexes (forest, pasture, fields, mountains, hills),
+// deserts, volcanoes, gold and ports from the bar at the bottom onto the sea, move them around, and download the result as a map file the lobby accepts. An existing map file can be
 // opened first. What the pieces mean and how the file is written is in mapModel.ts.
 import { ChangeEvent, DragEvent, PointerEvent as ReactPointerEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hexPoints } from './Board';
@@ -34,7 +34,7 @@ import {
 } from './mapModel';
 import { HexShape, PieceDefs, Piers, Ship } from './MapPieces';
 import { linkClick } from './route';
-import { MAX_PLAYERS, MIN_PLAYERS } from './types';
+import { MAX_PLAYERS, MIN_PLAYERS, Terrain } from './types';
 
 const PLAYER_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i);
 
@@ -48,12 +48,13 @@ interface View {
   y: number;
   k: number;
 }
-type Piece = 'wild' | 'desert' | 'volcano' | 'gold' | 'port';
+/** A bar piece: the striped hex, a port, or a hex of one fixed terrain (a resource, desert, volcano or gold). */
+type Piece = 'wild' | 'port' | Terrain;
 
 /** The terrain a hex piece is written with: a striped hex is dealt at random (null). */
-const pieceTerrain = (piece: Piece): EdHex['terrain'] => (piece === 'desert' ? 'desert' : piece === 'volcano' ? 'volcano' : piece === 'gold' ? 'gold' : null);
+const pieceTerrain = (piece: Piece): EdHex['terrain'] => (piece === 'wild' || piece === 'port' ? null : piece);
 /** The bar piece a hex of this terrain came from. */
-const terrainPiece = (terrain: EdHex['terrain']): Piece => (terrain === 'desert' ? 'desert' : terrain === 'volcano' ? 'volcano' : terrain === 'gold' ? 'gold' : 'wild');
+const terrainPiece = (terrain: EdHex['terrain']): Piece => terrain ?? 'wild';
 type Target = { t: 'cell'; q: number; r: number; ok: boolean } | { t: 'edge'; q: number; r: number; side: number } | { t: 'bar' } | { t: 'none' };
 
 /** The white dots marking every free coast edge during a port drag. Only redraws when the highlighted edge changes. */
@@ -140,6 +141,11 @@ const Shore = memo(function Shore({ hexes }: { hexes: EdHex[] }) {
 const TILES: { piece: Piece; label: string; hint: string }[] = [
   { piece: 'wild', label: 'Hex', hint: 'any resource or desert' },
   { piece: 'port', label: 'Port', hint: 'on the coast' },
+  { piece: 'forest', label: 'Forest', hint: 'always lumber' },
+  { piece: 'pasture', label: 'Pasture', hint: 'always wool' },
+  { piece: 'fields', label: 'Fields', hint: 'always grain' },
+  { piece: 'mountains', label: 'Mountains', hint: 'always ore' },
+  { piece: 'hills', label: 'Hills', hint: 'always brick' },
   { piece: 'desert', label: 'Desert', hint: 'always a desert' },
   { piece: 'volcano', label: 'Volcano', hint: 'free resources, then lava' },
   { piece: 'gold', label: 'Gold', hint: 'free resources, no lava' },

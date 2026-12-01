@@ -4,6 +4,9 @@
 // What the editor lets you place (and what the file says about it):
 //
 //   striped hex   a land hex whose terrain is dealt at random:   { "q": 0, "r": 0 }
+//   forest, pasture, fields, mountains, hills
+//                 a land hex that always makes one resource (lumber, wool, grain, ore, brick); its number is still dealt:
+//                 { "q": 0, "r": 0, "terrain": "forest" }
 //   desert        a land hex that is always a desert:            { "q": 0, "r": 0, "terrain": "desert" }
 //   volcano       a numbered hex that is always a volcano (its number is always a 6 or 8): { "q": 0, "r": 0, "terrain": "volcano" }
 //   gold          a numbered hex that is always gold (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "gold" }

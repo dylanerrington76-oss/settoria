@@ -1,6 +1,6 @@
 # Settoria
 
-Catan for 2 to 8 players on a local network, on the standard board or on custom maps. Everyone plays in a browser; one
+Settoria for 2 to 8 players on a local network, on the standard board or on custom maps. Everyone plays in a browser; one
 computer runs the server.
 
 - **2 to 8 players**, with CPU players to fill empty seats.

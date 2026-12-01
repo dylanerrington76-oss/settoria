@@ -1,7 +1,7 @@
 # Rules
 
 This is how Settoria plays, as the server implements it (`src/game/`; the rules engine validates every action, so
-what is written here is what is enforced). The rules are Catan's, plus a handful of Settoria's own: special hexes
+what is written here is what is enforced). The base rules are the familiar ones, plus a handful of Settoria's own: special hexes
 (volcano and gold), bridges, two trading rules aimed at fairness, and a chosen set of **game settings** the host can
 change in the lobby.
 
@@ -113,8 +113,7 @@ built-in maps does, so they appear on custom maps (the [map editor](Maps.md#the-
 
 **Volcano**
 
-- A volcano always carries a **6 or an 8**, whatever the map file says, and by default a map isn't allowed to put a
-  volcano beside another 6 or 8 (see [Maps](Maps.md#volcanoes-and-gold)).
+- Any volcano (or gold field) without a written number receives the **best available number** from the map's token pool in setup—starting and alternating with 6 and 8, then 5 and 9, 4 and 10, 3 and 11, and 2 and 12 (respecting the spreading rule when on, so a volcano or gold hex touching a 6 or 8 falls back to the next best non-clashing number).
 - After the picks, the volcano **erupts**: a die is rolled, and the lava runs down the volcano's corner with that number
   (the corners are numbered 1 to 6, clockwise from the upper right). What is on that corner is hit:
   - nothing: nothing happens;
@@ -134,8 +133,7 @@ is the upgrade of that settlement (at the normal price): repair it before buildi
 destroys the settlement that is on loan, there is no piece to return and the loan is simply gone; if it destroys another
 of your settlements while you have a loan, the piece that comes home clears the loan instead of going to your stock.
 
-**Gold** works like a volcano without the lava: the same picks, the same 15 seconds, the same robber rule. It carries an
-ordinary number token from the map's pool, and a building on gold is never at risk.
+**Gold** works like a volcano without the lava: the same picks, the same 15 seconds, the same robber rule. Like a volcano, an unnumbered gold field receives the best available number from the pool in setup (6/8, then 5/9, and so on), and a building on gold is never at risk.
 
 ## Mist
 
