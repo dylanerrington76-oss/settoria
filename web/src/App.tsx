@@ -175,7 +175,6 @@ function JoinScreen({ onJoin }: { onJoin: (n: string, color: string) => void }) 
         <label htmlFor="name">Your name</label>
         <input id="name" autoFocus maxLength={16} value={n} onChange={(e) => setN(e.target.value)} placeholder="" />
         <fieldset className="colors">
-          <legend>Your color</legend>
           <div className="swatches">
             {PALETTE.map((c) => {
               const isTaken = taken.has(c.hex.toLowerCase());

@@ -46,9 +46,9 @@ const GROUPS: { title: string; items: Spec[] }[] = [
     title: 'Points',
     items: [
       { kind: 'num', key: 'settlement_points', label: 'Settlement points', unit: 'points', min: 0, max: 10 },
-      { kind: 'num', key: 'city_points', label: 'City points', unit: 'points', min: 0, max: 10},
-      { kind: 'num', key: 'longest_road_points', label: 'Longest Road points', unit: 'points', min: 0, max: 15 },
-      { kind: 'num', key: 'largest_army_points', label: 'Largest Army points', unit: 'points', min: 0, max: 15 },
+      { kind: 'num', key: 'city_points', label: 'City points', unit: 'points', min: 0, max: 15},
+      { kind: 'num', key: 'longest_road_points', label: 'Longest Road points', unit: 'points', min: 0, max: 25 },
+      { kind: 'num', key: 'largest_army_points', label: 'Largest Army points', unit: 'points', min: 0, max: 25 },
       {
         kind: 'num',
         key: 'vp_card_points',
@@ -64,18 +64,18 @@ const GROUPS: { title: string; items: Spec[] }[] = [
   {
     title: 'Awards',
     items: [
-      { kind: 'num', key: 'longest_road_min', label: 'Longest Road minimum', unit: 'roads', min: 2, max: 20, hint: 'Fewest roads in a row that can hold it.' },
-      { kind: 'num', key: 'largest_army_min', label: 'Largest Army minimum', unit: 'knights', min: 1, max: 20, hint: 'Fewest knights played that can hold it.' },
+      { kind: 'num', key: 'longest_road_min', label: 'Longest Road minimum', unit: 'roads', min: 2, max: 20},
+      { kind: 'num', key: 'largest_army_min', label: 'Largest Army minimum', unit: 'knights', min: 1, max: 20},
     ],
   },
   {
     title: 'Pieces and supply',
     items: [
       { kind: 'num', key: 'max_roads', label: 'Max roads', unit: 'roads', min: 1, max: 50, hint: 'Per player. Bridges count too.' },
-      { kind: 'num', key: 'max_settlements', label: 'Max settlements', unit: 'settlements', min: 1, max: 20, hint: 'Per player.' },
-      { kind: 'num', key: 'max_cities', label: 'Max cities', unit: 'cities', min: 0, max: 20, hint: 'Per player.' },
-      { kind: 'num', key: 'dev_cards', label: 'Total development cards', unit: 'cards', min: 0, max: 60, hint: 'Same mix of cards as standard, scaled to this size.' },
-      { kind: 'num', key: 'resource_max', label: 'Max of each resource', unit: 'cards', min: 1, max: 99, hint: 'How many of each resource the bank holds.' },
+      { kind: 'num', key: 'max_settlements', label: 'Max settlements', unit: 'settlements', min: 1, max: 25, hint: 'Per player.' },
+      { kind: 'num', key: 'max_cities', label: 'Max cities', unit: 'cities', min: 1, max: 25, hint: 'Per player.' },
+      { kind: 'num', key: 'dev_cards', label: 'Total development cards', unit: 'cards', min: 0, max: 99, hint: 'Same mix of cards as standard, scaled to this size.' },
+      { kind: 'num', key: 'resource_max', label: 'Max of each resource', unit: 'cards', min: 5, max: 99, hint: 'How many of each resource the bank holds.' },
     ],
   },
   {
@@ -96,7 +96,7 @@ const GROUPS: { title: string; items: Spec[] }[] = [
         kind: 'toggle',
         key: 'alchemist',
         label: 'Alchemist card',
-        hint: 'Adds 2 Alchemists to a 25-card deck (12 knights instead of 14). Play one at the start of your turn, before rolling, to choose what each die shows. Not used in Speed mode.',
+        hint: 'Adds 2 Alchemists cards. Play one at the start of your turn, before rolling, to choose what each die shows.',
       },
     ],
   },
@@ -187,7 +187,6 @@ const GROUPS: { title: string; items: Spec[] }[] = [
         min: 1,
         max: 8,
         show: (n) => `${n}:1`,
-        hint: 'Standard resource-to-bank trade ratio. Harbours still give 3:1 and 2:1.',
       },
     ],
   },
@@ -195,7 +194,7 @@ const GROUPS: { title: string; items: Spec[] }[] = [
 
 const ALL: Spec[] = GROUPS.flatMap((g) => g.items);
 
-/** Whether a rule is relevant under these settings (the cap of a limit that isn't variable is not). */
+/** Whether a rule is relevant under these settings. */
 const visible = (sp: Spec, s: Settings): boolean => !sp.when || sp.when(s);
 
 /** Allowed range for a number setting, given the others (e.g. every starting settlement needs a road). */

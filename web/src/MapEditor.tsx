@@ -137,18 +137,18 @@ const Shore = memo(function Shore({ hexes }: { hexes: EdHex[] }) {
 
 // ------------------------------------------------------------------------------------------- tiles
 
-/** What the bar offers. Each is drawn from the same shapes the map uses. */
-const TILES: { piece: Piece; label: string; hint: string }[] = [
-  { piece: 'wild', label: 'Hex', hint: 'any resource or desert' },
-  { piece: 'port', label: 'Port', hint: 'on the coast' },
-  { piece: 'forest', label: 'Forest', hint: 'always lumber' },
-  { piece: 'pasture', label: 'Pasture', hint: 'always wool' },
-  { piece: 'fields', label: 'Fields', hint: 'always grain' },
-  { piece: 'mountains', label: 'Mountains', hint: 'always ore' },
-  { piece: 'hills', label: 'Hills', hint: 'always brick' },
-  { piece: 'desert', label: 'Desert', hint: 'always a desert' },
-  { piece: 'volcano', label: 'Volcano', hint: 'free resources, then lava' },
-  { piece: 'gold', label: 'Gold', hint: 'free resources, no lava' },
+/** What the bar offers. */
+const TILES: { piece: Piece; label: string}[] = [
+  { piece: 'wild', label: 'Hex'},
+  { piece: 'port', label: 'Port'},
+  { piece: 'forest', label: 'Forest'},
+  { piece: 'pasture', label: 'Pasture'},
+  { piece: 'fields', label: 'Fields'},
+  { piece: 'mountains', label: 'Mountains'},
+  { piece: 'hills', label: 'Hills'},
+  { piece: 'desert', label: 'Desert'},
+  { piece: 'volcano', label: 'Volcano'},
+  { piece: 'gold', label: 'Gold'},
 ];
 
 function TileArt({ piece }: { piece: Piece }) {
@@ -824,7 +824,7 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
       {/* top: back, name and actions */}
       <header className="me-top" ref={topRef}>
         <a className="changelog-back" href="/" onClick={linkClick(leave)}>
-          <span aria-hidden="true">←</span> Back to lobby
+          <span aria-hidden="true">←</span> Home
         </a>
         <input
           className="me-name"
@@ -878,9 +878,10 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
           </label>
           {meta.playersAuto ? (
             <p className="muted me-small">
-              {players.min} to {players.max} players, by how many starting settlements fit on the map.
+              {players.min} to {players.max} players.
             </p>
-          ) : (
+          ) 
+          : (
             <div className="me-row">
               <select aria-label="Fewest players" value={meta.playersMin} onChange={(e) => setM({ playersMin: +e.target.value })}>
                 {PLAYER_COUNTS.map((n) => (
@@ -969,7 +970,7 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
               className="me-tile"
               role="button"
               tabIndex={0}
-              aria-label={`${t.label}: ${t.hint}. Drag onto the sea, or press Enter to add one.`}
+              aria-label={`${t.label}`}
               onPointerDown={(e) => onTileDown(e, t.piece)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -980,7 +981,6 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
             >
               <TileArt piece={t.piece} />
               <span className="me-tile-label">{t.label}</span>
-              <span className="me-tile-hint">{t.hint}</span>
             </div>
           ))}
         </div>

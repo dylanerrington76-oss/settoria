@@ -181,14 +181,7 @@ export function VolcanoBar({ v, onPick }: { v: GameView; onPick: (res: number) =
 /* Discard panel (docked above the hand)                               */
 /* ------------------------------------------------------------------ */
 
-export function DiscardPanel({
-  need,
-  limit,
-  pick,
-  onUnpick,
-  onConfirm,
-  rolled,
-}: {
+export function DiscardPanel(props: {
   need: number;
   limit: number;
   pick: Res;
@@ -196,6 +189,13 @@ export function DiscardPanel({
   onConfirm: () => void;
   rolled: number | null;
 }) {
+  const {
+    need,
+    pick,
+    onUnpick,
+    onConfirm,
+    rolled,
+  } = props;
   const n = total(pick);
   return (
     <section className="discard" aria-label="Discard cards">
@@ -209,7 +209,7 @@ export function DiscardPanel({
             Discard Cards ({n}/{need})
           </h2>
           <p>
-            {rolled === 7 ? '7 was rolled! ' : ''}You have more than {limit} cards. You need to discard {need} of them. Click cards in your hand to select them.
+            {rolled === 7 ? '7 was rolled! ' : ''} Discard {need} cards.
           </p>
         </div>
       </header>

@@ -27,7 +27,7 @@ A prebuilt client is kept in `web/dist`, so the server runs without Node. Rebuil
 
 ## Running it
 
-    cargo run --release          # the server on http://localhost:3000, serving web/dist
+    cargo run --release --bin settoria-lan         # the server on http://localhost:3000, serving web/dist
     ./run.sh                     # builds the client first (if Node is installed), then the same
 
 The server prints the address for the computer it runs on and, for other devices, its address on the network. It listens on
