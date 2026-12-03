@@ -92,6 +92,7 @@ pub struct Building {
     pub city: bool,
 }
 
+#[derive(Clone)]
 pub struct Game {
     pub board: Board,
     pub settings: Settings,

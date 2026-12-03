@@ -1,4 +1,4 @@
-import{j as e,l as i,r as c}from"./index-BEQ-2thD.js";const h=`### Changelog
+import{j as e,l as i,r as c}from"./index-CChTa0AI.js";const h=`### Changelog
 
 All notable changes to this project will be documented in this file.
 

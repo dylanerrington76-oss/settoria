@@ -43,6 +43,7 @@ use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, 
 use crate::types::{ByResource, DevCard, PlayerId, Res, Resource};
 use rand::seq::SliceRandom;
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 /// Most actions a bot takes in one turn (the roll counts) before its turn is ended for it.
@@ -50,29 +51,29 @@ pub const MAX_ACTIONS_PER_TURN: u32 = 15;
 
 /// A point, and a pip of production, in score units.
 const POINT: i32 = 100;
-const PIP: i32 = 10;
+const PIP: i32 = 21;
 
 /// Small bonuses for a settlement spot.
-const NEW_RESOURCE_BONUS: i32 = 8;
-const HARBOUR_MATCH_BONUS: i32 = 12;
-const HARBOUR_ANY_BONUS: i32 = 5;
+const NEW_RESOURCE_BONUS: i32 = 49;
+const HARBOUR_MATCH_BONUS: i32 = 19;
+const HARBOUR_ANY_BONUS: i32 = 30;
 
 /// A road shows its value as the best vertex it unlocks: half that spot's score if it can be settled as soon as the
 /// road is built, a quarter if one more road is needed first, an eighth if two more are.
 const ROAD_LOOKAHEAD: usize = 2;
 /// While a settlement can already be built, a road is only worth a quarter of that.
-const ROAD_WHEN_SETTLING_DIVISOR: i32 = 4;
+const ROAD_WHEN_SETTLING_DIVISOR: i32 = 8;
 
 /// A development card is worth the baseline; with ore, grain and wool to spare it is worth more, and more again if
 /// nothing else the bot wants is affordable.
-const DEV_BASE: i32 = 30;
-const DEV_SPARE_BONUS: i32 = 30;
-const DEV_IDLE_BONUS: i32 = 30;
+const DEV_BASE: i32 = 108;
+const DEV_SPARE_BONUS: i32 = 67;
+const DEV_IDLE_BONUS: i32 = 7;
 
 /// Rolling the dice. A knight played first has to be worth more than this to go before it.
-const ROLL_SCORE: i32 = 50;
+const ROLL_SCORE: i32 = 98;
 /// A knight is worth a little even with nothing to rob, because it counts toward Largest Army.
-const KNIGHT_BASE: i32 = 15;
+const KNIGHT_BASE: i32 = 43;
 /// An Alchemist (which names the dice instead of rolling them) is only played when its best number beats the
 /// average roll by at least this much, in half cards, and then is worth `ALCHEMIST_GAIN_SCORE` for each half card of
 /// the difference on top of `ROLL_SCORE`, so it goes before the roll.
@@ -81,14 +82,14 @@ const ALCHEMIST_GAIN_SCORE: i32 = 5;
 
 /// A bank trade is worth this many tenths of the build it makes affordable, and only for a build worth at least
 /// `TRADE_MIN_TARGET`, so cards are never swapped away for a road that goes nowhere.
-const TRADE_SHARE_TENTHS: i32 = 6;
-const TRADE_MIN_TARGET: i32 = 30;
+const TRADE_SHARE_TENTHS: i32 = 2;
+const TRADE_MIN_TARGET: i32 = 16;
 
 /// What a Year of Plenty that completes a build is worth, in tenths of that build.
-const PLENTY_SHARE_TENTHS: i32 = 9;
+const PLENTY_SHARE_TENTHS: i32 = 5;
 /// Cheapest Monopoly (in expected cards, times ten) the bot bothers to play, and Road Building (in road value).
-const MONOPOLY_MIN: i32 = 30;
-const ROAD_BUILDING_MIN: i32 = 15;
+const MONOPOLY_MIN: i32 = 56;
+const ROAD_BUILDING_MIN: i32 = 17;
 
 /// Moving the robber onto a hex that holds one of the bot's own buildings costs this much, per building.
 const OWN_HEX_PENALTY: i32 = 1000;
@@ -98,6 +99,60 @@ const THINK_MS_MIN: u64 = 450;
 const THINK_MS_MAX: u64 = 900;
 /// How long the bots keep still after a move the rules refused (which should never happen).
 const REFUSED_PAUSE: Duration = Duration::from_secs(2);
+
+/// Tunable heuristic weights for a bot. `POINT` (100) stays fixed as the scale anchor, and
+/// `OWN_HEX_PENALTY` (1000) stays fixed as a guard against robbing the bot's own buildings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BotWeights {
+    pub pip: i32,
+    pub new_resource_bonus: i32,
+    pub harbour_match_bonus: i32,
+    pub harbour_any_bonus: i32,
+    pub road_lookahead: usize,
+    pub road_when_settling_divisor: i32,
+    pub dev_base: i32,
+    pub dev_spare_bonus: i32,
+    pub dev_idle_bonus: i32,
+    pub roll_score: i32,
+    pub knight_base: i32,
+    pub alchemist_min_gain: i32,
+    pub alchemist_gain_score: i32,
+    pub trade_share_tenths: i32,
+    pub trade_min_target: i32,
+    pub plenty_share_tenths: i32,
+    pub monopoly_min: i32,
+    pub road_building_min: i32,
+}
+
+impl BotWeights {
+    pub const DEFAULT: BotWeights = BotWeights {
+        pip: PIP,
+        new_resource_bonus: NEW_RESOURCE_BONUS,
+        harbour_match_bonus: HARBOUR_MATCH_BONUS,
+        harbour_any_bonus: HARBOUR_ANY_BONUS,
+        road_lookahead: ROAD_LOOKAHEAD,
+        road_when_settling_divisor: ROAD_WHEN_SETTLING_DIVISOR,
+        dev_base: DEV_BASE,
+        dev_spare_bonus: DEV_SPARE_BONUS,
+        dev_idle_bonus: DEV_IDLE_BONUS,
+        roll_score: ROLL_SCORE,
+        knight_base: KNIGHT_BASE,
+        alchemist_min_gain: ALCHEMIST_MIN_GAIN,
+        alchemist_gain_score: ALCHEMIST_GAIN_SCORE,
+        trade_share_tenths: TRADE_SHARE_TENTHS,
+        trade_min_target: TRADE_MIN_TARGET,
+        plenty_share_tenths: PLENTY_SHARE_TENTHS,
+        monopoly_min: MONOPOLY_MIN,
+        road_building_min: ROAD_BUILDING_MIN,
+    };
+}
+
+impl Default for BotWeights {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 // ----------------------------------------------------------------------
 // The board, in numbers
@@ -115,12 +170,12 @@ fn pips(number: Option<u8>) -> i32 {
 /// number is rolled, but its lava can wreck the building, so it counts for half. Gold gives the same free pick
 /// with no lava, so it counts in full. A hex under mist is worth what an ordinary hex is (three pips): a bot knows
 /// no more of it than a player does.
-fn hex_value(g: &Game, hex: usize) -> i32 {
+fn hex_value_with(g: &Game, hex: usize, pip: i32) -> i32 {
     if g.hex_hidden(hex) {
-        return 3 * PIP;
+        return 3 * pip;
     }
     let h = &g.board.hexes[hex];
-    let value = pips(h.number) * PIP;
+    let value = pips(h.number) * pip;
     if h.terrain.is_volcano() {
         value / 2
     } else if h.terrain.is_gold() || h.terrain.resource().is_some() {
@@ -131,8 +186,13 @@ fn hex_value(g: &Game, hex: usize) -> i32 {
 }
 
 /// Production at a corner, in score units: what a settlement there yields, and what a city there yields extra.
+fn spot_production_with(g: &Game, v: usize, pip: i32) -> i32 {
+    g.board.vertices[v].hexes.iter().map(|&h| hex_value_with(g, h, pip)).sum()
+}
+
+#[cfg(test)]
 fn spot_production(g: &Game, v: usize) -> i32 {
-    g.board.vertices[v].hexes.iter().map(|&h| hex_value(g, h)).sum()
+    spot_production_with(g, v, PIP)
 }
 
 /// Corners where `me` could put a settlement, whoever's turn it is and whatever is in their hand.
@@ -191,6 +251,7 @@ impl Build {
 struct Mind<'a> {
     g: &'a Game,
     me: PlayerId,
+    w: &'a BotWeights,
     /// Resources `me` already collects from a hex next to one of their buildings.
     produced: ByResource<bool>,
     /// How much the robber should want to hurt each seat, in percent: more for a player close to winning, and
@@ -199,7 +260,12 @@ struct Mind<'a> {
 }
 
 impl<'a> Mind<'a> {
+    #[cfg(test)]
     fn new(g: &'a Game, me: PlayerId) -> Mind<'a> {
+        Self::with_weights(g, me, &BotWeights::DEFAULT)
+    }
+
+    fn with_weights(g: &'a Game, me: PlayerId, w: &'a BotWeights) -> Mind<'a> {
         let mut produced = ByResource::splat(false);
         for (v, b) in g.buildings.iter().enumerate() {
             if matches!(b, Some(b) if b.owner == me) {
@@ -214,7 +280,7 @@ impl<'a> Mind<'a> {
         let top = PlayerId::range(g.n).filter(|&p| p != me).map(|p| points[p.index()]).max().unwrap_or(0);
         let to_win = i32::from(g.settings.points_to_win).max(1);
         let pressure = points.iter().map(|&vp| 100 + vp * 100 / to_win + if vp == top { 50 } else { 0 }).collect();
-        Mind { g, me, produced, pressure }
+        Mind { g, me, w, produced, pressure }
     }
 
     fn hand(&self) -> Res {
@@ -230,20 +296,20 @@ impl<'a> Mind<'a> {
     /// What a settlement at `v` is worth beyond its points: production, resources the bot lacks, a harbour it can use.
     fn spot_score(&self, v: usize) -> i32 {
         let g = self.g;
-        let mut score = spot_production(g, v);
+        let mut score = spot_production_with(g, v, self.w.pip);
         let mut here = ByResource::splat(false);
         for &h in g.board.vertices[v].hexes.iter().filter(|&&h| !g.hex_hidden(h)) {
             if let Some(r) = g.board.hexes[h].terrain.resource() {
                 if !self.produced[r] && !here[r] {
-                    score += NEW_RESOURCE_BONUS;
+                    score += self.w.new_resource_bonus;
                 }
                 here[r] = true;
             }
         }
         for port in g.board.ports.iter().filter(|p| p.a == v || p.b == v) {
             score += match port.resource {
-                None => HARBOUR_ANY_BONUS,
-                Some(r) if self.produced[r] || here[r] => HARBOUR_MATCH_BONUS,
+                None => self.w.harbour_any_bonus,
+                Some(r) if self.produced[r] || here[r] => self.w.harbour_match_bonus,
                 Some(_) => 0,
             };
         }
@@ -261,9 +327,10 @@ impl<'a> Mind<'a> {
             if self.touches_me(far) {
                 continue; // this end is already part of the network, so nothing new starts here
             }
+            let lookahead = self.w.road_lookahead.min(8);
             let mut seen = vec![near, far];
             let mut frontier = vec![far];
-            for depth in 0..=ROAD_LOOKAHEAD {
+            for depth in 0..=lookahead {
                 let mut next = Vec::new();
                 for &v in &frontier {
                     if g.settlement_free(v) && !self.touches_me(v) {
@@ -273,7 +340,7 @@ impl<'a> Mind<'a> {
                         }
                     }
                     // A road can't run on through a building (an opponent's blocks it), or over a road.
-                    if depth < ROAD_LOOKAHEAD && g.buildings[v].is_none() {
+                    if depth < lookahead && g.buildings[v].is_none() {
                         for &ed in &g.board.vertices[v].edges {
                             let step = &g.board.edges[ed];
                             if ed == edge || g.roads[ed].is_some() || (step.bridge && !g.settings.bridges) {
@@ -297,7 +364,7 @@ impl<'a> Mind<'a> {
     /// A road that unlocks nothing scores below ending the turn.
     fn road_value(&self, edge: usize, settling: bool) -> i32 {
         match self.unlock_value(edge) {
-            Some(s) if settling => (s / ROAD_WHEN_SETTLING_DIVISOR).max(1),
+            Some(s) if settling => (s / self.w.road_when_settling_divisor.max(1)).max(1),
             Some(s) => s,
             None => -1,
         }
@@ -318,7 +385,7 @@ impl<'a> Mind<'a> {
         }
         for v in city_sites(g, me) {
             let points = i32::from(s.city_points) - i32::from(s.settlement_points);
-            out.push(Build { kind: Kind::City(v), cost: COST_CITY, value: points * POINT + spot_production(g, v) });
+            out.push(Build { kind: Kind::City(v), cost: COST_CITY, value: points * POINT + spot_production_with(g, v, self.w.pip) });
         }
         for e in g.legal_roads(me) {
             out.push(Build { kind: Kind::Road(e), cost: COST_ROAD, value: self.road_value(e, settling) });
@@ -339,11 +406,11 @@ impl<'a> Mind<'a> {
         let hand = self.hand();
         let saving = others.iter().filter(|b| b.value > 0).max_by_key(|b| b.value).map_or(Res::ZERO, |b| b.cost);
         let spare = ByResource::from_fn(|r| hand[r].saturating_sub(saving[r]));
-        let mut value = DEV_BASE;
+        let mut value = self.w.dev_base;
         if spare.covers(&COST_DEV) {
-            value += DEV_SPARE_BONUS;
+            value += self.w.dev_spare_bonus;
             if !others.iter().any(|b| b.value > 0 && hand.covers(&b.cost)) {
-                value += DEV_IDLE_BONUS;
+                value += self.w.dev_idle_bonus;
             }
         }
         value
@@ -387,7 +454,7 @@ impl<'a> Mind<'a> {
     /// a city, weighted toward whoever is closest to winning), less a lot for each building of the bot's own.
     fn robber_value(&self, hex: usize) -> i32 {
         let g = self.g;
-        let value = hex_value(g, hex);
+        let value = hex_value_with(g, hex, self.w.pip);
         let mut score = 0;
         for &v in &g.board.hexes[hex].vertices {
             let Some(b) = g.buildings[v] else { continue };
@@ -404,7 +471,7 @@ impl<'a> Mind<'a> {
     /// Production of the bot's own that the robber is sitting on.
     fn blocked(&self) -> i32 {
         let g = self.g;
-        let value = hex_value(g, g.robber);
+        let value = hex_value_with(g, g.robber, self.w.pip);
         g.board.hexes[g.robber]
             .vertices
             .iter()
@@ -490,15 +557,15 @@ impl<'a> Mind<'a> {
         let average_times_36: i32 = (2..=12u8).filter(|&t| t != 7).map(|t| (6 - (i32::from(t) - 7).abs()) * edge(t)).sum();
         let (best, total) = (2..=12u8).filter(|&t| t != 7).map(|t| (edge(t), t)).max()?;
         let gain = (36 * best - average_times_36) / 36;
-        if gain < ALCHEMIST_MIN_GAIN {
+        if gain < self.w.alchemist_min_gain {
             return None;
         }
         let first = total.saturating_sub(6).max(1);
-        Some((ROLL_SCORE + gain * ALCHEMIST_GAIN_SCORE, (first, total - first)))
+        Some((self.w.roll_score + gain * self.w.alchemist_gain_score, (first, total - first)))
     }
 
     fn roll_move<R: Rng>(&self, rng: &mut R) -> Option<Action> {
-        let mut moves = vec![(ROLL_SCORE, Action::Roll)];
+        let mut moves = vec![(self.w.roll_score, Action::Roll)];
         if self.can_play(DevCard::Alchemist) && !self.g.settings.speed {
             // Instead of rolling: the Alchemist names the dice, and the roll is carried out with them.
             if let Some((score, dice)) = self.alchemist_choice() {
@@ -574,10 +641,10 @@ impl<'a> Mind<'a> {
         for b in &builds {
             if hand.covers(&b.cost) || (free_roads && matches!(b.kind, Kind::Road(_))) {
                 moves.push((b.value, b.action()));
-            } else if b.value >= TRADE_MIN_TARGET {
+            } else if b.value >= self.w.trade_min_target {
                 // Not affordable yet: trade surplus for what is missing, if that gets it built this turn.
                 if let Some((give, get)) = self.trade_towards(&b.cost) {
-                    moves.push((b.value * TRADE_SHARE_TENTHS / 10, Action::BankTrade { give, get }));
+                    moves.push((b.value * self.w.trade_share_tenths / 10, Action::BankTrade { give, get }));
                 }
             }
         }
@@ -599,18 +666,18 @@ impl<'a> Mind<'a> {
 
         if self.can_play(DevCard::Knight) {
             let best_robbing = g.robber_hexes(me).into_iter().map(|h| self.robber_value(h)).max().unwrap_or(0).max(0);
-            moves.push((KNIGHT_BASE + self.blocked() + self.army_gain() + best_robbing / 2, Action::PlayKnight));
+            moves.push((self.w.knight_base + self.blocked() + self.army_gain() + best_robbing / 2, Action::PlayKnight));
         }
 
         if self.can_play(DevCard::RoadBuilding) {
             let best = g.legal_roads(me).into_iter().filter_map(|e| self.unlock_value(e)).max().unwrap_or(0);
-            if best >= ROAD_BUILDING_MIN {
+            if best >= self.w.road_building_min {
                 moves.push((best * 2, Action::PlayRoadBuilding));
             }
         }
 
         if self.can_play(DevCard::YearOfPlenty) {
-            for b in builds.iter().filter(|b| b.value >= TRADE_MIN_TARGET && !hand.covers(&b.cost)) {
+            for b in builds.iter().filter(|b| b.value >= self.w.trade_min_target && !hand.covers(&b.cost)) {
                 for a in Resource::ALL {
                     for c in Resource::ALL.into_iter().filter(|c| c.index() >= a.index()) {
                         let in_stock = if a == c { g.bank[a] >= 2 } else { g.bank[a] >= 1 && g.bank[c] >= 1 };
@@ -618,7 +685,7 @@ impl<'a> Mind<'a> {
                         after[a] = after[a].saturating_add(1);
                         after[c] = after[c].saturating_add(1);
                         if in_stock && after.covers(&b.cost) {
-                            moves.push((b.value * PLENTY_SHARE_TENTHS / 10, Action::PlayYearOfPlenty { a, b: c }));
+                            moves.push((b.value * self.w.plenty_share_tenths / 10, Action::PlayYearOfPlenty { a, b: c }));
                         }
                     }
                 }
@@ -633,7 +700,7 @@ impl<'a> Mind<'a> {
             if let Some(resource) = best {
                 // A fifth of the other players' cards, in tenths of a card.
                 let value = others * 2 + if lacking(resource) > 0 { 20 } else { 0 };
-                if value >= MONOPOLY_MIN {
+                if value >= self.w.monopoly_min {
                     moves.push((value, Action::PlayMonopoly { resource }));
                 }
             }
@@ -649,9 +716,15 @@ fn pick<R: Rng>(mut moves: Vec<(i32, Action)>, rng: &mut R) -> Option<Action> {
     Some(moves.swap_remove(i).1)
 }
 
-/// What the bot at seat `me` would do right now, or `None` if there is nothing for it to do (it is not its turn, it
-/// is waiting on someone else, or the game is over). `acted` is how many actions it has already taken this turn.
+/// What the bot at seat `me` would do right now using the default weights, or `None` if there is nothing for it to
+/// do (it is not its turn, it is waiting on someone else, or the game is over). `acted` is how many actions it has
+/// already taken this turn.
 pub fn choose<R: Rng>(g: &Game, me: PlayerId, acted: u32, rng: &mut R) -> Option<Action> {
+    choose_with(g, me, acted, &BotWeights::DEFAULT, rng)
+}
+
+/// Like [`choose`], using custom [`BotWeights`] so different bot configurations can play at the same table.
+pub fn choose_with<R: Rng>(g: &Game, me: PlayerId, acted: u32, w: &BotWeights, rng: &mut R) -> Option<Action> {
     if g.phase == Phase::GameOver || me.index() >= g.n {
         return None;
     }
@@ -659,11 +732,11 @@ pub fn choose<R: Rng>(g: &Game, me: PlayerId, acted: u32, rng: &mut R) -> Option
     match g.phase {
         Phase::Discard => {
             let &(_, need) = g.discards.iter().find(|d| d.0 == me)?;
-            return Some(Action::Discard { cards: Mind::new(g, me).discard(u32::from(need), rng) });
+            return Some(Action::Discard { cards: Mind::with_weights(g, me, w).discard(u32::from(need), rng) });
         }
         Phase::VolcanoPick => {
             return match g.volcano_picks.first() {
-                Some(&(p, _)) if p == me => Mind::new(g, me).volcano_pick(rng).map(|resource| Action::VolcanoPick { resource }),
+                Some(&(p, _)) if p == me => Mind::with_weights(g, me, w).volcano_pick(rng).map(|resource| Action::VolcanoPick { resource }),
                 _ => None,
             };
         }
@@ -676,7 +749,7 @@ pub fn choose<R: Rng>(g: &Game, me: PlayerId, acted: u32, rng: &mut R) -> Option
         // Bots don't trade with people: any offer that is waiting for an answer from this seat is declined.
         return waiting_offer();
     }
-    let mind = Mind::new(g, me);
+    let mind = Mind::with_weights(g, me, w);
     match g.phase {
         Phase::Main if open_table => {
             if let Some(decline) = waiting_offer() {
@@ -1467,5 +1540,21 @@ mod tests {
     fn bots_play_with_odd_rules() {
         let odd = Settings { points_to_win: 8, friendly_robber: true, starting_settlements: 3, bank_ratio: 2, max_roads: 8, dev_cards: 0, city_points: 1, ..Settings::default() };
         check_games("standard/3 odd rules", || start(3, "standard", odd, |_| {}));
+    }
+    #[test]
+    fn bot_weights_json_defaults_and_override() {
+        let parsed: BotWeights = serde_json::from_str(r#"{"pip": 18}"#).unwrap();
+        assert_eq!(parsed.pip, 18);
+        assert_eq!(parsed.new_resource_bonus, BotWeights::DEFAULT.new_resource_bonus);
+        assert_eq!(serde_json::from_str::<BotWeights>("{}").unwrap(), BotWeights::DEFAULT);
+
+        // Raising dev_base above a settlement's score makes choose_with buy a dev card instead.
+        let mut g = Game::new(names(2));
+        flat(&mut g);
+        homestead(&mut g, true);
+        g.players[P0].hand = Res::new(1, 1, 1, 2, 2);
+        let heavy_dev = BotWeights { dev_base: 500, ..BotWeights::DEFAULT };
+        let action = choose_with(&g, P0, 0, &heavy_dev, &mut StdRng::seed_from_u64(1));
+        assert!(matches!(action, Some(Action::BuyDev)), "{action:?}");
     }
 }

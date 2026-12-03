@@ -1,0 +1,18 @@
+{
+  "pip": 21,
+  "new_resource_bonus": 49,
+  "harbour_match_bonus": 19,
+  "harbour_any_bonus": 30,
+  "road_lookahead": 2,
+  "road_when_settling_divisor": 8,
+  "dev_base": 108,
+  "dev_spare_bonus": 67,
+  "dev_idle_bonus": 7,
+  "roll_score": 98,
+  "knight_base": 43,
+  "trade_share_tenths": 2,
+  "trade_min_target": 16,
+  "plenty_share_tenths": 5,
+  "monopoly_min": 56,
+  "road_building_min": 17
+}
