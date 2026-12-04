@@ -133,8 +133,9 @@ export interface MapInfo {
 }
 
 /**
- * The rules of one game, chosen by the host in the lobby. Field names and
- * limits mirror `Settings` in src/game.rs, which is what actually enforces them.
+ * The rules of one game, chosen by the host in the lobby. Field names mirror `Settings` in src/game/settings.rs, which
+ * is what actually enforces the rules. The defaults, ranges and labels of the numbers are not repeated here: the server
+ * sends them as a table of `SettingSpec`s (`NUM_SETTINGS` there), and `standardSettings` builds the standard rules from it.
  */
 export interface Settings {
   points_to_win: number;
@@ -176,35 +177,44 @@ export interface Settings {
 /** Seconds between the automatic rolls in Speed mode, where the variable roll timer starts (SPEED_ROLL_SECS in src/game/clock.rs). */
 export const SPEED_ROLL_SECS = 10;
 
-/** The standard values; the host's starting point and the "Standard" choice for each setting. */
-export const DEFAULT_SETTINGS: Settings = {
-  points_to_win: 15,
-  discard_limit: 7,
+/** The names of the numeric fields of `Settings`. */
+export type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+/** The names of the on/off fields of `Settings`. */
+export type SwitchKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+/**
+ * One numeric setting as the server describes it (a row of `NUM_SETTINGS` in src/game/settings.rs), sent in the `lobby`
+ * message and as `setting_specs` right after `welcome`. The lobby's form and the list of rules in a game are drawn from
+ * these: the range is what the server enforces, and a value outside it is refused with the server's own message.
+ */
+export interface SettingSpec {
+  key: NumKey;
+  /** Title-case name. */
+  label: string;
+  /** The standard value. */
+  default: number;
+  min: number;
+  max: number;
+  /** The heading it is listed under; the rows of a group are next to each other. */
+  group: string;
+}
+
+/** Every on/off setting starts off (the server checks that), so the standard rules need no table for them. This is typed so that a new one must be listed. */
+const SWITCHES_OFF: Record<SwitchKey, false> = {
   variable_discard: false,
-  discard_step_rolls: 10,
-  discard_limit_cap: 10,
   alchemist: false,
   friendly_robber: false,
   bridges: false,
-  max_roads: 15,
-  max_cities: 4,
-  max_settlements: 5,
-  dev_cards: 25,
-  resource_max: 19,
-  settlement_points: 1,
-  city_points: 2,
-  longest_road_points: 2,
-  largest_army_points: 2,
-  vp_card_points: 1,
-  longest_road_min: 5,
-  largest_army_min: 3,
-  starting_settlements: 2,
-  bank_ratio: 4,
   speed: false,
   variable_speed: false,
-  speed_step_rolls: 10,
-  speed_roll_cap_secs: 20,
 };
+
+/** The standard rules: every number at the default in `specs`, every switch off. */
+export function standardSettings(specs: readonly SettingSpec[]): Settings {
+  const s: Record<string, number | boolean> = { ...SWITCHES_OFF };
+  for (const sp of specs) s[sp.key] = sp.default;
+  return s as unknown as Settings;
+}
 
 /** Friendly Robber protects players with this many visible points or fewer in a standard game (2 starting settlements worth 1 point each). */
 export const FRIENDLY_ROBBER_MAX_VP = 2;
@@ -552,6 +562,8 @@ export interface LobbyState {
   players: LobbyPlayer[];
   timer: TimerMode;
   settings: Settings;
+  /** The numeric settings and their ranges (the same table as `setting_specs`); it never changes, so a lobby patch never touches it. */
+  setting_specs: SettingSpec[];
   /** The id of the chosen map. */
   map: string;
 }
@@ -581,6 +593,8 @@ export interface GamePatch {
 }
 
 export type ServerMsg =
+  /** Answer to `create_room`: the new room's code. `/r/CODE` is its address, and `/ws?room=CODE` what others connect to. */
+  | { type: 'room_created'; code: string }
   | { type: 'welcome'; token: string }
   /** The whole lobby. A server that is sending patches sends one first, then `lobby_patch`es to it. */
   | ({ type: 'lobby' } & LobbyState)
@@ -590,9 +604,12 @@ export type ServerMsg =
   | { type: 'maps'; maps: MapInfo[] }
   /** One map that has just been uploaded: goes at the end of the list held. */
   | { type: 'map_added'; map: MapInfo }
+  /** The table of numeric settings. Sent after `welcome` (and `maps`) to everyone who joins or rejoins, so a seat that comes back to a game in progress, and is sent no lobby, still has it. */
+  | { type: 'setting_specs'; specs: SettingSpec[] }
   /** The whole view, with the board. `seq` (0) is there when the server is sending patches, which count on from it. */
   | { type: 'game'; seq?: number; view: WireGameView }
   | GamePatch
+  /** `code` is `color_taken` (a `join` whose color was just taken), `no_such_room` (the room is not open, or has closed) or `no_room` (a message before `create_room` on a connection that came without `?room=`). */
   | { type: 'error'; message: string; code?: string };
 
 export const covers = (have: Res, need: Res): boolean => need.every((n, i) => have[i] >= n);

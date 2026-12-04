@@ -1,0 +1,162 @@
+[
+  {
+    "key": "points_to_win",
+    "label": "Points to win",
+    "default": 15,
+    "min": 3,
+    "max": 99,
+    "group": "Winning"
+  },
+  {
+    "key": "settlement_points",
+    "label": "Settlement points",
+    "default": 1,
+    "min": 0,
+    "max": 10,
+    "group": "Points"
+  },
+  {
+    "key": "city_points",
+    "label": "City points",
+    "default": 2,
+    "min": 0,
+    "max": 10,
+    "group": "Points"
+  },
+  {
+    "key": "longest_road_points",
+    "label": "Longest Road points",
+    "default": 2,
+    "min": 0,
+    "max": 10,
+    "group": "Points"
+  },
+  {
+    "key": "largest_army_points",
+    "label": "Largest Army points",
+    "default": 2,
+    "min": 0,
+    "max": 10,
+    "group": "Points"
+  },
+  {
+    "key": "vp_card_points",
+    "label": "Victory Point card points",
+    "default": 1,
+    "min": 0,
+    "max": 10,
+    "group": "Points"
+  },
+  {
+    "key": "longest_road_min",
+    "label": "Longest Road minimum",
+    "default": 5,
+    "min": 2,
+    "max": 20,
+    "group": "Awards"
+  },
+  {
+    "key": "largest_army_min",
+    "label": "Largest Army minimum",
+    "default": 3,
+    "min": 1,
+    "max": 20,
+    "group": "Awards"
+  },
+  {
+    "key": "max_roads",
+    "label": "Max roads",
+    "default": 15,
+    "min": 1,
+    "max": 50,
+    "group": "Pieces and supply"
+  },
+  {
+    "key": "max_settlements",
+    "label": "Max settlements",
+    "default": 5,
+    "min": 1,
+    "max": 20,
+    "group": "Pieces and supply"
+  },
+  {
+    "key": "max_cities",
+    "label": "Max cities",
+    "default": 4,
+    "min": 0,
+    "max": 20,
+    "group": "Pieces and supply"
+  },
+  {
+    "key": "dev_cards",
+    "label": "Development cards",
+    "default": 25,
+    "min": 0,
+    "max": 60,
+    "group": "Pieces and supply"
+  },
+  {
+    "key": "resource_max",
+    "label": "Max of each resource",
+    "default": 19,
+    "min": 1,
+    "max": 99,
+    "group": "Pieces and supply"
+  },
+  {
+    "key": "starting_settlements",
+    "label": "Starting settlements",
+    "default": 2,
+    "min": 1,
+    "max": 5,
+    "group": "Setup"
+  },
+  {
+    "key": "speed_step_rolls",
+    "label": "Rolls per roll timer increase",
+    "default": 10,
+    "min": 1,
+    "max": 99,
+    "group": "Speed mode"
+  },
+  {
+    "key": "speed_roll_cap_secs",
+    "label": "Roll timer cap",
+    "default": 20,
+    "min": 10,
+    "max": 99,
+    "group": "Speed mode"
+  },
+  {
+    "key": "discard_limit",
+    "label": "Card discard limit",
+    "default": 7,
+    "min": 1,
+    "max": 50,
+    "group": "Robber and trading"
+  },
+  {
+    "key": "discard_step_rolls",
+    "label": "Rolls per discard limit increase",
+    "default": 10,
+    "min": 1,
+    "max": 99,
+    "group": "Robber and trading"
+  },
+  {
+    "key": "discard_limit_cap",
+    "label": "Discard limit cap",
+    "default": 10,
+    "min": 1,
+    "max": 50,
+    "group": "Robber and trading"
+  },
+  {
+    "key": "bank_ratio",
+    "label": "Bank trade ratio",
+    "default": 4,
+    "min": 1,
+    "max": 8,
+    "group": "Robber and trading"
+  }
+]

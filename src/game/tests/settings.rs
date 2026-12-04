@@ -1,6 +1,7 @@
 //! The host's rules (`Settings`): ranges, scaling with the table, points, piece limits, Friendly Robber.
 
-use crate::game::{Action, Building, Game, PALETTE, Phase, Settings, TimerMode, VpBreakdown};
+use crate::game::settings::rules_table;
+use crate::game::{Action, Building, Game, NUM_SETTINGS, PALETTE, Phase, Settings, TimerMode, VpBreakdown};
 use crate::log_event::LogEvent;
 use crate::types::{ByDev, DevCard, PlayerId, Res, Resource};
 use rand::Rng;
@@ -433,4 +434,111 @@ fn custom_rules_are_announced_in_the_log() {
     assert_eq!(v.settings.points_to_win, 12);
     let json = serde_json::to_string(&v).unwrap();
     assert!(json.contains("\"settings\":{\"points_to_win\":12"));
+}
+
+// ----------------------------------------------------------------------
+// The table of numeric settings (`NUM_SETTINGS`): the one place each number is described
+// ----------------------------------------------------------------------
+
+/// `Settings` as JSON, with one field changed.
+fn with_field(key: &str, value: u8) -> Settings {
+    let mut v = serde_json::to_value(Settings::default()).unwrap();
+    assert!(v[key].is_number(), "{key} is not a number field of Settings");
+    v[key] = value.into();
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn the_table_describes_every_number_of_settings_exactly_once() {
+    let fields = serde_json::to_value(Settings::default()).unwrap();
+    let fields = fields.as_object().unwrap();
+    let mut keys: Vec<&str> = NUM_SETTINGS.iter().map(|n| n.key).collect();
+    let rows = keys.len();
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), rows, "a key appears in two rows");
+    for n in NUM_SETTINGS {
+        assert_eq!(fields.get(n.key).and_then(|v| v.as_u64()), Some(n.default as u64), "{}: the default, and the field", n.key);
+        assert_eq!((n.get)(&Settings::default()), n.default, "{}: the getter reads the field of that name", n.key);
+        assert!(n.min <= n.default && n.default <= n.max, "{}: the default is inside the range", n.key);
+        assert!(!n.label.is_empty() && !n.group.is_empty() && !n.about.is_empty(), "{}", n.key);
+    }
+    // Every number is in the table, and everything else is a switch that starts off (the client relies on that).
+    for (key, value) in fields {
+        match value {
+            serde_json::Value::Number(_) => assert!(NUM_SETTINGS.iter().any(|n| n.key == key.as_str()), "{key} is a number but has no row in NUM_SETTINGS"),
+            serde_json::Value::Bool(on) => assert!(!on, "{key} is a switch and must start off"),
+            other => panic!("{key}: unexpected {other}"),
+        }
+    }
+    // The rows of a group are next to each other.
+    let mut seen: Vec<&str> = vec![];
+    for n in NUM_SETTINGS {
+        if seen.last() != Some(&n.group) {
+            assert!(!seen.contains(&n.group), "the group {} is split in two", n.group);
+            seen.push(n.group);
+        }
+    }
+}
+
+#[test]
+fn every_number_is_held_to_the_range_in_its_row_and_the_error_names_it() {
+    for n in NUM_SETTINGS {
+        assert_eq!(with_field(n.key, n.min).validate().err().filter(|e| e.contains("between")), None, "{} at its minimum", n.key);
+        if n.min > 0 {
+            let e = with_field(n.key, n.min - 1).validate().unwrap_err();
+            assert_eq!(e, format!("{} must be between {} and {}", n.label, n.min, n.max));
+        }
+        let e = with_field(n.key, n.max + 1).validate().unwrap_err();
+        assert_eq!(e, format!("{} must be between {} and {}", n.label, n.min, n.max));
+    }
+}
+
+#[test]
+fn a_number_off_its_standard_value_is_named_in_the_log_by_its_lowercase_label() {
+    // (The bank ratio and the steps and caps of the two timers are worded differently, see `custom_rules_are_announced_in_the_log`.)
+    for key in ["points_to_win", "longest_road_points", "vp_card_points", "max_cities", "resource_max"] {
+        let n = NUM_SETTINGS.iter().find(|n| n.key == key).unwrap();
+        let changed = with_field(key, if n.default < n.max { n.default + 1 } else { n.default - 1 });
+        assert_eq!(changed.changes(), vec![format!("{} {}", n.label.to_lowercase(), (n.get)(&changed))]);
+    }
+}
+
+/// Where the table is written for the client's mock and its tests: what `web/scripts/ui-test.mjs` and `web/src/mock/` use
+/// in place of a server's `setting_specs`.
+fn specs_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/mock/settingSpecs.json")
+}
+
+/// `web/src/mock/settingSpecs.json` is a copy of what the server sends as `setting_specs`, for the page's mock and tests,
+/// which have no server. After a change to the table, run the test with `UPDATE_GOLDEN=1` to write the file again.
+#[test]
+fn the_clients_mock_table_is_the_servers() {
+    let now = serde_json::to_value(NUM_SETTINGS).unwrap();
+    let path = specs_path();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").expect("write the table for the client");
+        return;
+    }
+    let was: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    assert!(was == now, "{} is out of date with NUM_SETTINGS. Run `UPDATE_GOLDEN=1 cargo test settings` to write it again.", path.display());
+}
+
+const TABLE_START: &str = "<!-- settings-table:start (generated from NUM_SETTINGS: UPDATE_GOLDEN=1 cargo test settings) -->";
+const TABLE_END: &str = "<!-- settings-table:end -->";
+
+/// The table of numeric settings in `docs/Rules.md` is generated from `NUM_SETTINGS`. After a change to the table, run the
+/// test with `UPDATE_GOLDEN=1` to write the section again.
+#[test]
+fn the_rules_doc_lists_the_numeric_settings_from_the_table() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/Rules.md");
+    let doc = std::fs::read_to_string(&path).expect("docs/Rules.md");
+    let (head, rest) = doc.split_once(TABLE_START).expect("the start marker in docs/Rules.md");
+    let (_, tail) = rest.split_once(TABLE_END).expect("the end marker in docs/Rules.md");
+    let now = format!("{head}{TABLE_START}\n\n{}\n{TABLE_END}{tail}", rules_table());
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &now).expect("write docs/Rules.md");
+        return;
+    }
+    assert!(doc == now, "the settings table in docs/Rules.md is out of date. Run `UPDATE_GOLDEN=1 cargo test settings` to write it again.");
 }

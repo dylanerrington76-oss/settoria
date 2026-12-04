@@ -1,4 +1,10 @@
-import { DEFAULT_SETTINGS, PALETTE } from '../types';
+import { PALETTE, standardSettings, type SettingSpec } from '../types';
+import specs from './settingSpecs.json';
+
+/** The numeric settings as the server sends them (`setting_specs`): a copy, kept true to the server by a test (`the_clients_mock_table_is_the_servers`, src/game/tests/settings.rs). */
+export const SETTING_SPECS = specs as SettingSpec[];
+/** The standard rules, for the fixtures. */
+export const STANDARD = standardSettings(SETTING_SPECS);
 import type { BoardData, Building, GameView, Hex, Res, Terrain } from '../types';
 
 /** Same construction as src/board.rs, so vertex and edge ids have the real shape. */
@@ -143,7 +149,7 @@ function base(): GameView {
     harbours: { any: false, resource: [false, false, false, false, false] }, monopoly_locked: [false, false, false, false, false],
     setup_needs: 'settlement', discards: [], steal_candidates: [], volcano: null, lava: null, damaged: [], road_building_left: 0, trades: [],
     longest_road_holder: null, largest_army_holder: null, winner: null, log: [], log_start: 0,
-    order: [0, 1, 2, 3], timer_mode: 'normal', settings: DEFAULT_SETTINGS, discard_limit_now: DEFAULT_SETTINGS.discard_limit, speed_roll_secs_now: 10,
+    order: [0, 1, 2, 3], timer_mode: 'normal', settings: STANDARD, discard_limit_now: STANDARD.discard_limit, speed_roll_secs_now: 10,
     timer: { kind: 'setup_settlement', player: 0, remaining_ms: 94_000, total_ms: 120_000 },
   };
 }

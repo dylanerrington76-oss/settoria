@@ -1,11 +1,13 @@
 # Protocol
 
 Everything the browser and the server say to each other: one WebSocket at `/ws` for the lobby and the game, and two
-small HTTP routes. The code is `src/main.rs` (messages and the room), `src/game/` (actions and the view),
-`src/patch.rs` and `src/board_wire.rs`; the browser's half is in `web/src/useGame.ts`, `types.ts`, `patch.ts` and
-`boardGeometry.ts`.
+small HTTP routes. The server hosts any number of games at once, each in a **room** with a four-letter code; see
+[Rooms](#rooms). The code is `src/main.rs` (messages and the room), `src/rooms.rs` (the list of rooms), `src/game/`
+(actions and the view), `src/patch.rs` and `src/board_wire.rs`; the browser's half is in `web/src/useGame.ts`,
+`roomStore.ts`, `types.ts`, `patch.ts` and `boardGeometry.ts`.
 
 - [Conventions](#conventions)
+- [Rooms](#rooms)
 - [Client to server](#client-to-server)
 - [Server to client](#server-to-client)
 - [The lobby](#the-lobby)
@@ -30,6 +32,29 @@ small HTTP routes. The code is `src/main.rs` (messages and the room), `src/game/
 - The server decides everything. A client message that isn't allowed is answered with an `error` and changes nothing; an
   action that is allowed is answered by the new state, sent to every seat.
 - `color` is one of the palette strings in `PALETTE` (`src/game/player.rs`, mirrored in `web/src/types.ts`).
+
+## Rooms
+
+A room is one table: its own seats, lobby, game, clock and list of maps. Every room has a code of four capital letters,
+A to Z without I and O (`ABCD`; typed in any case, with spaces around it, it is the same code). A connection belongs to
+one room for its whole life, and the room is known before it says anything:
+
+- **`/ws?room=ABCD`** is attached to that room, and its first message is `join` as ever. If the room isn't open (it never
+  was, or it has closed) the server sends `error{code:"no_such_room"}` and closes the connection.
+- **`/ws`** with no room belongs to none yet. Its first message must be `create_room` (anything else is refused with
+  `error{code:"no_room"}`).
+
+| Message | Who, when | What it does |
+|---|---|---|
+| `{"type":"create_room","name","color"?,"delta"?}` | a connection with no room, first message | Opens a new room and seats the sender in it as seat 0, the host. The fields are those of `join` (there is no token to take back). Answered with `room_created{code}`, then what a `join` is answered with (`welcome`, `maps`, `setting_specs`, `lobby`). Refused, and nothing opened, for a color that isn't on the palette; refused with an `error` when the server already has 200 rooms open. Sent in a room, it is refused: "You are already in a room". |
+
+The code is how others get in: `/ws?room=CODE` for a client, `/r/CODE` for a person (the page at that address joins that
+room). Seat tokens are per room: a token from `welcome` is good in the room it came from and nowhere else, and a browser
+keeps one for each room.
+
+**A room is removed when its last person disconnects**, in the lobby or in the middle of a game (computer players don't
+keep it open), and a game that was in progress is gone with it. A person who connects after that, even with a token,
+is told `no_such_room`. A connection that was already attached when the room closed gets the same answer to whatever it says.
 
 ## Client to server
 
@@ -79,26 +104,41 @@ Offers are named by the `id` in the view's `trades`.
 
 | Message | Meaning |
 |---|---|
-| `welcome{token}` | Sent after a `join`: the seat's token, which the browser keeps so that a reloaded tab or a dropped connection rejoins the same seat. Anyone with the token has the seat. |
+| `room_created{code}` | Answer to `create_room`, before anything else: the new room's code. |
+| `welcome{token}` | Sent after a `join`: the seat's token, which the browser keeps (for this room) so that a reloaded tab or a dropped connection rejoins the same seat. Anyone with the token has the seat. |
 | `maps{maps}` | Every map the host can choose from (see [The lobby](#the-lobby)). Sent once to everyone who joins or rejoins, and again after a `resync` in the lobby. |
+| `setting_specs{specs}` | The table of numeric settings, `NUM_SETTINGS` in `src/game/settings.rs` (see [The lobby](#the-lobby)). Sent once to everyone who joins or rejoins, right after `maps`, so that a seat that comes back to a game in progress (and is sent no lobby) can still label the rules. |
 | `map_added{map}` | One map that has just been uploaded (`POST /api/maps`), to everyone at the table, in the lobby or in a game. |
-| `lobby{you,players,timer,settings,map}` | The lobby (see below). Sent to everyone on every change, and again after a game. A seat that is sent patches is sent this once, then `lobby_patch`es. |
+| `lobby{you,players,timer,settings,setting_specs,map}` | The lobby (see below). Sent to everyone on every change, and again after a game. A seat that is sent patches is sent this once, then `lobby_patch`es. |
 | `lobby_patch{ops}` | What changed in the lobby since the last `lobby` or `lobby_patch` to this seat. See [Patches](#patches). |
 | `game{seq?,view}` | The whole [game view](#the-game-view) for one seat. |
 | `patch{seq,ops,log_from?,log?}` | The difference from the last message to this seat. See [Patches](#patches). |
-| `error{message,code?}` | A refusal, in words fit to show to the player. The only `code` is `color_taken`, for a `join` whose color was just taken. |
+| `error{message,code?}` | A refusal, in words fit to show to the player. A `code` says which kind, for the ones a client acts on: `color_taken` (a `join` whose color was just taken), `no_such_room` (the room isn't open, or has closed) and `no_room` (a message other than `create_room` on a connection that has no room). |
 
 An unparseable message is answered with `error` "Unrecognised message".
 
 ## The lobby
 
-`lobby{you, players, timer, settings, map}`:
+`lobby{you, players, timer, settings, setting_specs, map}`:
 
 - `you` is the receiving seat.
 - `players` lists every seat: `{name, color, connected, bot}`. A bot is always `connected`. The host is always a person:
   if the host leaves and a bot would be first, the first person becomes host.
 - `timer` is the [timer mode](Rules.md#timers) and `settings` the game rules, as the host last set them.
+- `setting_specs` is the table of numeric settings, the same as in `setting_specs{specs}` below. It never changes, so a
+  `lobby_patch` never touches it.
 - `map` is the id of the chosen map.
+
+The numeric settings are described once, on the server, and the client draws its form from that description:
+
+- `setting_specs{specs}` is sent once to everyone who joins or rejoins (after `maps`), and every `lobby` carries the same
+  table. `specs` lists every number in `Settings` in the order to show them: `{key, label, default, min, max, group}`.
+  `key` is the field of `settings`, `label` its name (title case), `default` the standard value, `min` and `max` the range
+  the server enforces, and `group` the heading the form lists it under (the rows of a group are next to each other).
+  The on/off settings are not in it: they all start off. [Rules](Rules.md#game-settings) lists the same table.
+- A `set_settings` the server refuses (a number out of range, or numbers that don't go together, such as more starting
+  settlements than settlement pieces) is answered with an `error` and the whole `lobby` again, to the sender alone even
+  if it is sent patches. The client does not check those rules itself.
 
 The maps to choose from are not part of the lobby, which changes with every join, timer and rule and would carry the
 whole catalogue each time. They come apart, and a client keeps them for as long as it is connected (the table comes back
@@ -198,15 +238,19 @@ A game opens with `map_chosen`, unless it is the Standard map.
 
 ## HTTP
 
-**`GET /api/lobby`** returns `{"taken":[...]}`, the colors already taken, so the join screen can grey them out before the
-socket is open.
+**`GET /api/lobby?room=ABCD`** returns `{"taken":[...]}`, the colors already taken in that room, so the join screen can
+grey them out before the socket is open. A room that isn't open is answered `404` with `{"issues":[...]}`. With no `room`
+it answers `{"taken":[]}` (nothing is taken before a room is picked), which is also what the container's health check asks.
 
 ### Adding a map (HTTP)
 
-`POST /api/maps` with the map's JSON as the body (at most 256 KB) and the host's seat token, the one from `welcome`, as
-`Authorization: Bearer <token>`:
+`POST /api/maps?room=ABCD` with the map's JSON as the body (at most 256 KB) and the host's seat token for that room, the
+one from `welcome`, as `Authorization: Bearer <token>`:
 
-    curl -X POST http://localhost:3000/api/maps -H "Authorization: Bearer $TOKEN" --data-binary @examples/maps/archipelago.json
+    curl -X POST "http://localhost:3000/api/maps?room=ABCD" -H "Authorization: Bearer $TOKEN" --data-binary @examples/maps/archipelago.json
+
+The map is added to that room's list and no other's: every room starts with the built-in maps and the maps folder, and what
+is uploaded to it goes when the room does.
 
 A good map is answered with `201` and `{"id","name","warnings"}` (`id` and `name` are what the map was added as, which
 differ from the file's if they were taken; `warnings` are the things `validate` calls warnings), and everyone at the table
@@ -215,7 +259,9 @@ status:
 
 | Status | Meaning |
 |---|---|
-| `401` | no known token |
+| `400` | no `room` in the address |
+| `404` | the room isn't open |
+| `401` | no known token (in that room) |
 | `403` | the token isn't the host's |
 | `413` | over 256 KB |
 | `422` | not a good map (every issue is listed, as `validate` lists them), or not UTF-8 |
@@ -225,7 +271,7 @@ status:
 Uploaded maps are kept in memory only. See [Maps](Maps.md#putting-your-maps-in-the-lobby).
 
 Anything else is served from `STATIC_DIR` (default `web/dist`), and unknown paths get `index.html`, so the browser's
-routes (`/map-editor`, the changelog) work when a page is reloaded.
+routes (`/map-editor`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
 
 ## Patches
 

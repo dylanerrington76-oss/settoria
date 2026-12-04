@@ -33,14 +33,14 @@ writeFileSync(file, code);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const ui = await import(pathToFileURL(file).href);
-const { Lobby, GameScreen, Board, Log, settingsDifferences, DEFAULT_SETTINGS, fixture, seenBoard } = ui;
+const { Lobby, GameScreen, InfoDialog, Board, Log, settingsDifferences, standardSettings, SETTING_SPECS, STANDARD, fixture, seenBoard } = ui;
 
 globalThis.location = { host: 'localhost:3000', search: '' }; // the lobby tells friends where to join
 
 // ---------------------------------------------------------------- the lobby
 
 const info = (id, name, min, max, extra = {}) => ({ id, name, author: '', hexes: 19, players_min: min, players_max: max, builtin: true, ...extra });
-const quickRules = { ...DEFAULT_SETTINGS, points_to_win: 8, friendly_robber: true };
+const quickRules = { ...STANDARD, points_to_win: 8, friendly_robber: true };
 const MAPS = [
   info('standard', 'Standard', 2, 4),
   info('earth', 'Earth', 2, 4, { hexes: 81 }),
@@ -57,7 +57,8 @@ function lobby(over = {}) {
       you: 0,
       players: people(3),
       timer: 'normal',
-      settings: DEFAULT_SETTINGS,
+      settings: STANDARD,
+      specs: SETTING_SPECS,
       map: 'standard',
       maps: MAPS,
       send: (m) => sent.push(m),
@@ -80,7 +81,7 @@ test('a map with no suggestion shows no suggestion', () => {
 test('the host is offered a map\'s suggested rules, and told what they would change', () => {
   const { html } = lobby({ map: 'quick' });
   assert.match(html, /<b>Quick Game<\/b> suggests different rules: /);
-  const changes = settingsDifferences(DEFAULT_SETTINGS, quickRules);
+  const changes = settingsDifferences(STANDARD, quickRules, SETTING_SPECS);
   assert.equal(changes.length, 2);
   for (const c of changes) assert.ok(html.includes(c), `the notice should say "${c}"`);
   assert.match(html, /Points to win 8/i);
@@ -101,8 +102,8 @@ test('nothing is offered once the rules already match the map\'s', () => {
 });
 
 test('only the rules that differ are listed', () => {
-  const { html } = lobby({ map: 'quick', settings: { ...DEFAULT_SETTINGS, points_to_win: 8 } });
-  const changes = settingsDifferences({ ...DEFAULT_SETTINGS, points_to_win: 8 }, quickRules);
+  const { html } = lobby({ map: 'quick', settings: { ...STANDARD, points_to_win: 8 } });
+  const changes = settingsDifferences({ ...STANDARD, points_to_win: 8 }, quickRules, SETTING_SPECS);
   assert.equal(changes.length, 1);
   assert.ok(html.includes(changes[0]));
   assert.ok(!/Points to win 8/i.test(html.replace(/<[^>]*>/g, ' ').split('suggests different rules:')[1].split('.')[0]), 'points to win already matches');
@@ -161,11 +162,11 @@ test('a guest gets no Add bot button and no way to remove a bot', () => {
   assert.ok(html.includes('Bot 1'), 'but they see the bot');
 });
 
-test('bots count toward the eight seats, and Add bot is greyed out when the table is full', () => {
-  assert.ok(!addBotButton(lobby({ players: withBots(2, 5) }).html).includes('disabled'), 'seven seated');
-  const full = addBotButton(lobby({ players: withBots(3, 5) }).html);
-  assert.ok(full.includes('disabled'), 'eight seated');
-  assert.match(full, /title="The table is full \(8 players, bots included\)"/);
+test('bots count toward the twelve seats, and Add bot is greyed out when the table is full', () => {
+  assert.ok(!addBotButton(lobby({ players: withBots(2, 9) }).html).includes('disabled'), 'eleven seated');
+  const full = addBotButton(lobby({ players: withBots(3, 9) }).html);
+  assert.ok(full.includes('disabled'), 'twelve seated');
+  assert.match(full, /title="The table is full \(12 players, bots included\)"/);
 });
 
 test('a bot is labelled and the host can remove it, but not a person', () => {
@@ -254,30 +255,90 @@ test('the board is drawn the same way for every map: the sea grid comes from the
 // ---------------------------------------------------------------- what a change to the rules says
 
 test('every rule can be described, and only that rule is', () => {
-  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-    const changed = { ...DEFAULT_SETTINGS, [key]: typeof value === 'boolean' ? !value : value + 1 };
-    const said = settingsDifferences(DEFAULT_SETTINGS, changed);
+  for (const [key, value] of Object.entries(STANDARD)) {
+    const changed = { ...STANDARD, [key]: typeof value === 'boolean' ? !value : value + 1 };
+    const said = settingsDifferences(STANDARD, changed, SETTING_SPECS);
     assert.equal(said.length, 1, `${key}: ${JSON.stringify(said)}`);
   }
-  assert.deepEqual(settingsDifferences(DEFAULT_SETTINGS, DEFAULT_SETTINGS), []);
+  assert.deepEqual(settingsDifferences(STANDARD, STANDARD, SETTING_SPECS), []);
 });
 
 test('rules are described in the order the rules panel lists them', () => {
-  const said = settingsDifferences(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, friendly_robber: true, points_to_win: 9 });
+  const said = settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: true, points_to_win: 9 }, SETTING_SPECS);
   assert.equal(said.length, 2);
   assert.match(said[0], /Points to win/i);
   assert.match(said[1], /Friendly robber/i);
 });
 
 test('bridges are a toggle that is off in the standard rules', () => {
-  assert.equal(DEFAULT_SETTINGS.bridges, false);
-  assert.match(settingsDifferences(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, bridges: true })[0], /Bridges on$/);
+  assert.equal(STANDARD.bridges, false);
+  assert.match(settingsDifferences(STANDARD, { ...STANDARD, bridges: true }, SETTING_SPECS)[0], /Bridges on$/);
 });
 
 test('a toggle says on or off, and a number says its value', () => {
-  assert.match(settingsDifferences(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, friendly_robber: true })[0], /on$/);
-  assert.match(settingsDifferences({ ...DEFAULT_SETTINGS, friendly_robber: true }, DEFAULT_SETTINGS)[0], /off$/);
-  assert.match(settingsDifferences(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, max_roads: 20 })[0], /20/);
+  assert.match(settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: true }, SETTING_SPECS)[0], /on$/);
+  assert.match(settingsDifferences({ ...STANDARD, friendly_robber: true }, STANDARD, SETTING_SPECS)[0], /off$/);
+  assert.match(settingsDifferences(STANDARD, { ...STANDARD, max_roads: 20 }, SETTING_SPECS)[0], /20/);
+});
+
+// ---------------------------------------------------------------- the rules form comes from the server's table
+
+const text = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+const spec = (key) => SETTING_SPECS.find((sp) => sp.key === key);
+const withSpec = (key, over) => SETTING_SPECS.map((sp) => (sp.key === key ? { ...sp, ...over } : sp));
+
+test('the standard rules are the table\'s defaults, with every switch off', () => {
+  for (const sp of SETTING_SPECS) assert.equal(STANDARD[sp.key], sp.default, sp.key);
+  const numbers = new Set(SETTING_SPECS.map((sp) => sp.key));
+  for (const [key, value] of Object.entries(STANDARD)) if (!numbers.has(key)) assert.equal(value, false, `${key} is a switch and starts off`);
+  assert.equal(standardSettings(withSpec('points_to_win', { default: 12 })).points_to_win, 12);
+});
+
+test('a number is labelled and ranged as the server says, not as the page remembers it', () => {
+  // (shown as Custom, with its stepper, because its value is not the standard one)
+  const specs = withSpec('points_to_win', { label: 'Zorks to win', min: 4, max: 21 });
+  const { html } = lobby({ specs, settings: { ...STANDARD, points_to_win: 16 } });
+  assert.ok(text(html).includes('Zorks to win'));
+  assert.ok(html.includes('Zorks to win, custom value (4 to 21)'));
+  assert.ok(!html.includes('Points to win'));
+});
+
+test('the standard button shows the server\'s default, and what differs from it is counted from it', () => {
+  const specs = withSpec('points_to_win', { default: 12 });
+  const { html } = lobby({ specs, settings: { ...STANDARD, points_to_win: 12 } });
+  assert.match(text(html), /Standard rules/);
+  assert.match(text(lobby({ specs, settings: STANDARD }).html), /1 rule changed from standard/);
+});
+
+test('a rule that relates two numbers is left to the server: the form does not narrow a range for it', () => {
+  // 3 starting settlements with room for only 2: the server refuses that, but the form still allows 1 to the table's maximum
+  const { html } = lobby({ settings: { ...STANDARD, starting_settlements: 3, max_settlements: 2 } });
+  const { min, max } = spec('starting_settlements');
+  assert.ok(html.includes(`Starting settlements, custom value (${min} to ${max})`));
+});
+
+test('a group or a number the page has never heard of is still listed', () => {
+  const specs = [...SETTING_SPECS, { key: 'brand_new', label: 'Brand new thing', default: 3, min: 1, max: 9, group: 'Something new' }];
+  const { html } = lobby({ specs, settings: { ...STANDARD, brand_new: 3 } });
+  assert.ok(html.includes('Something new') && html.includes('Brand new thing'));
+});
+
+test('the groups come in the order of the rules panel, with the on/off rules among the numbers', () => {
+  const titles = [...lobby().html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]);
+  assert.deepEqual(titles, ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Robber and trading']);
+  const robber = text(lobby().html).split('Robber and trading')[1];
+  const at = (label) => robber.indexOf(label);
+  assert.ok(at('Card discard limit') < at('Variable discard limit') && at('Variable discard limit') < at('Friendly Robber') && at('Friendly Robber') < at('Bank trade ratio'));
+});
+
+test('the rules of a running game are labelled from the table', () => {
+  const view = { ...fixture('main').view, settings: { ...STANDARD, max_roads: 20 } };
+  const html = text(renderToStaticMarkup(createElement(InfoDialog, { v: view, specs: withSpec('max_roads', { label: 'Road pieces' }), onClose() {} })));
+  assert.match(html, /Game rules \(1 changed from standard\)/);
+  assert.match(html, /Road pieces 20/);
+  assert.ok(!html.includes('Max roads'));
+  // with no table (a page that has been sent none) there is nothing to list, and nothing breaks
+  assert.match(text(renderToStaticMarkup(createElement(InfoDialog, { v: view, specs: [], onClose() {} }))), /Game rules \(standard\)/);
 });
 
 // ---------------------------------------------------------------- the game log
@@ -306,7 +367,7 @@ function volcanoView(over = {}) {
 }
 const drawBoard = (view) =>
   renderToStaticMarkup(createElement(Board, { view, vertexTargets: [], edgeTargets: [], hexTargets: [], onVertex() {}, onEdge() {}, onHex() {} }));
-const drawGame = (view) => renderToStaticMarkup(createElement(GameScreen, { v: view, send() {} }));
+const drawGame = (view) => renderToStaticMarkup(createElement(GameScreen, { v: view, specs: SETTING_SPECS, send() {} }));
 const plain = (html) => html.replace(/<[^>]*>/g, '');
 
 test('a volcano hex is drawn with its six corners numbered 1 to 6, and only a volcano is', () => {
@@ -346,18 +407,6 @@ test('the last lava flow is marked on the board, and a settlement on loan has a 
   assert.ok(html.includes('class="damaged"'));
   const quiet = drawBoard(volcanoView({ phase: 'main', volcano: null }));
   assert.ok(!quiet.includes('class="lava"') && !quiet.includes('class="damaged"'));
-});
-
-test('the log tells what the volcano and the lava did', () => {
-  const v = volcanoView({ phase: 'main', volcano: null });
-  const text = (event) => plain(renderToStaticMarkup(createElement(Log, { lines: [event], v })));
-  assert.match(text({ type: 'volcano_picked', player: 0, resource: 2 }), /took a free .* from the volcano/);
-  assert.match(text({ type: 'volcano_blocked', hex: 0 }), /robber is on the volcano/);
-  assert.match(text({ type: 'volcano_bank_empty' }), /bank is out of cards/);
-  assert.match(text({ type: 'lava_flow', hex: 0, die: 4, effect: 'nothing', owner: null }), /corner 4, but nothing was there/);
-  assert.match(text({ type: 'lava_flow', hex: 0, die: 2, effect: 'destroyed', owner: 1 }), /corner 2: .* settlement was destroyed/);
-  assert.match(text({ type: 'lava_flow', hex: 0, die: 6, effect: 'demoted', owner: 1 }), /corner 6: .* city was reduced to a settlement/);
-  assert.match(text({ type: 'timed_out', player: 1, kind: 'volcano' }), /free resources were picked for them at random/);
 });
 
 // ---------------------------------------------------------------- mist

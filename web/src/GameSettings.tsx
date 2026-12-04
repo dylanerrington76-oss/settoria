@@ -1,19 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useIsPhone } from './Mobile';
-import { DEFAULT_SETTINGS, FRIENDLY_ROBBER_MAX_VP, SPEED_ROLL_SECS, type Settings } from './types';
+import { FRIENDLY_ROBBER_MAX_VP, SPEED_ROLL_SECS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
-type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+/*
+ * What the server tells us about each number (`SettingSpec`: key, label, default, range and group) is the only place those
+ * are written down. This file adds only how a rule is shown: units, hints, when it matters, and where the on/off rules sit.
+ * The rules that relate one number to another are not checked here either: a value the server refuses comes back as its
+ * message (the toast) and the form returns to the values that stand.
+ */
 
-interface NumSpec {
-  kind: 'num';
-  key: NumKey;
-  label: string;
-  hint?: string;
+/** How a number is shown. */
+interface NumLook {
   /** Printed after the custom value ("points", ":1"...). */
   unit?: string;
-  /** Limits; must match `Settings::validate` in src/game.rs. */
-  min: number;
-  max: number;
+  hint?: string | ((sp: SettingSpec) => string);
   /** Text of the "standard" button and of the value elsewhere. Defaults to the number. */
   show?: (n: number) => string;
   /** Text of the standard button when it isn't just the number. */
@@ -22,222 +22,164 @@ interface NumSpec {
   when?: (s: Settings) => boolean;
 }
 
-interface ToggleSpec {
+const NUM_LOOK: Partial<Record<NumKey, NumLook>> = {
+  points_to_win: { unit: 'points' },
+  settlement_points: { unit: 'points' },
+  city_points: { unit: 'points' },
+  longest_road_points: { unit: 'points' },
+  largest_army_points: { unit: 'points' },
+  vp_card_points: {
+    unit: 'points each',
+    standardLabel: 'Standard',
+    hint: (sp) => `Standard: ${sp.default} point${sp.default === 1 ? '' : 's'} per card. Custom: points each card is worth.`,
+  },
+  longest_road_min: { unit: 'roads' },
+  largest_army_min: { unit: 'knights' },
+  max_roads: { unit: 'roads', hint: 'Per player. Bridges count too.' },
+  max_settlements: { unit: 'settlements', hint: 'Per player.' },
+  max_cities: { unit: 'cities', hint: 'Per player.' },
+  dev_cards: { unit: 'cards', hint: 'Same mix of cards as standard, scaled to this size.' },
+  resource_max: { unit: 'cards', hint: 'How many of each resource the bank holds.' },
+  starting_settlements: { unit: 'settlements' },
+  speed_step_rolls: { unit: 'rolls', when: (s) => s.speed && s.variable_speed },
+  speed_roll_cap_secs: {
+    unit: 'seconds',
+    show: (n) => `${n}s`,
+    hint: (sp) => `The longest the time between rolls can get (at least ${sp.min}).`,
+    when: (s) => s.speed && s.variable_speed,
+  },
+  discard_limit: { unit: 'cards' },
+  discard_step_rolls: { unit: 'rolls', when: (s) => s.variable_discard },
+  discard_limit_cap: { unit: 'cards', when: (s) => s.variable_discard },
+  bank_ratio: { unit: ': 1', show: (n) => `${n}:1` },
+};
+
+type NumRow = NumLook & Omit<SettingSpec, 'key'> & { kind: 'num'; key: NumKey; hint?: string };
+
+/** An on/off rule. Switches are not in the server's table: they all start off, and need no range. */
+interface ToggleRow {
   kind: 'toggle';
-  key: 'friendly_robber' | 'bridges' | 'variable_discard' | 'alchemist' | 'variable_speed';
+  key: Exclude<SwitchKey, 'speed'>;
   label: string;
   hint?: string;
+  /** The heading it is listed under. */
+  group: string;
+  /** It is listed right after this number; without one, first in its group. */
+  after?: NumKey;
   when?: (s: Settings) => boolean;
 }
 
-type Spec = NumSpec | ToggleSpec;
+type Row = NumRow | ToggleRow;
 
-const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-
-/** The settings, grouped by what they affect. */
-const GROUPS: { title: string; items: Spec[] }[] = [
+const TOGGLES: ToggleRow[] = [
   {
-    title: 'Winning',
-    items: [
-      { kind: 'num', key: 'points_to_win', label: 'Points to win', unit: 'points', min: 3, max: 99},
-    ],
+    kind: 'toggle',
+    key: 'bridges',
+    group: 'Bridges',
+    label: 'Bridges',
+    hint: 'Build a road over a narrow stretch of water between two land corners, for 1 brick, 1 lumber and 1 ore. It uses a road piece and counts as one road for Longest Road',
   },
   {
-    title: 'Points',
-    items: [
-      { kind: 'num', key: 'settlement_points', label: 'Settlement points', unit: 'points', min: 0, max: 10 },
-      { kind: 'num', key: 'city_points', label: 'City points', unit: 'points', min: 0, max: 15},
-      { kind: 'num', key: 'longest_road_points', label: 'Longest Road points', unit: 'points', min: 0, max: 25 },
-      { kind: 'num', key: 'largest_army_points', label: 'Largest Army points', unit: 'points', min: 0, max: 25 },
-      {
-        kind: 'num',
-        key: 'vp_card_points',
-        label: 'Victory Point cards',
-        unit: 'points each',
-        min: 0,
-        max: 10,
-        standardLabel: 'Standard',
-        hint: 'Standard: 1 point per card. Custom: points each card is worth.',
-      },
-    ],
+    kind: 'toggle',
+    key: 'alchemist',
+    group: 'Development cards',
+    label: 'Alchemist card',
+    hint: 'Adds 2 Alchemists cards. Play one at the start of your turn, before rolling, to choose what each die shows.',
   },
   {
-    title: 'Awards',
-    items: [
-      { kind: 'num', key: 'longest_road_min', label: 'Longest Road minimum', unit: 'roads', min: 2, max: 20},
-      { kind: 'num', key: 'largest_army_min', label: 'Largest Army minimum', unit: 'knights', min: 1, max: 20},
-    ],
+    kind: 'toggle',
+    key: 'variable_speed',
+    group: 'Speed mode',
+    label: 'Variable roll timer',
+    hint: `The time between rolls starts at ${SPEED_ROLL_SECS} seconds and grows by 1 second every few rolls of the dice, up to a cap.`,
+    when: (s) => s.speed,
   },
   {
-    title: 'Pieces and supply',
-    items: [
-      { kind: 'num', key: 'max_roads', label: 'Max roads', unit: 'roads', min: 1, max: 50, hint: 'Per player. Bridges count too.' },
-      { kind: 'num', key: 'max_settlements', label: 'Max settlements', unit: 'settlements', min: 1, max: 25, hint: 'Per player.' },
-      { kind: 'num', key: 'max_cities', label: 'Max cities', unit: 'cities', min: 1, max: 25, hint: 'Per player.' },
-      { kind: 'num', key: 'dev_cards', label: 'Total development cards', unit: 'cards', min: 0, max: 99, hint: 'Same mix of cards as standard, scaled to this size.' },
-      { kind: 'num', key: 'resource_max', label: 'Max of each resource', unit: 'cards', min: 5, max: 99, hint: 'How many of each resource the bank holds.' },
-    ],
+    kind: 'toggle',
+    key: 'variable_discard',
+    group: 'Robber and trading',
+    after: 'discard_limit',
+    label: 'Variable discard limit',
+    hint: 'The discard limit starts at the setting above and rises by 1 every few rolls of the dice, up to a cap.',
   },
   {
-    title: 'Bridges',
-    items: [
-      {
-        kind: 'toggle',
-        key: 'bridges',
-        label: 'Bridges',
-        hint: 'Build a road over a narrow stretch of water between two land corners, for 1 brick, 1 lumber and 1 ore. It uses a road piece and counts as one road for Longest Road',
-      },
-    ],
-  },
-  {
-    title: 'Development cards',
-    items: [
-      {
-        kind: 'toggle',
-        key: 'alchemist',
-        label: 'Alchemist card',
-        hint: 'Adds 2 Alchemists cards. Play one at the start of your turn, before rolling, to choose what each die shows.',
-      },
-    ],
-  },
-  {
-    title: 'Setup',
-    items: [
-      {
-        kind: 'num',
-        key: 'starting_settlements',
-        label: 'Starting settlements',
-        unit: 'settlements',
-        min: 1,
-        max: 8,
-      },
-    ],
-  },
-  {
-    title: 'Speed mode',
-    items: [
-      {
-        kind: 'toggle',
-        key: 'variable_speed',
-        label: 'Variable roll timer',
-        hint: `The time between rolls starts at ${SPEED_ROLL_SECS} seconds and grows by 1 second every few rolls of the dice, up to a cap.`,
-        when: (s) => s.speed,
-      },
-      {
-        kind: 'num',
-        key: 'speed_step_rolls',
-        label: 'Rolls per increase',
-        unit: 'rolls',
-        min: 1,
-        max: 99,
-        when: (s) => s.speed && s.variable_speed,
-      },
-      {
-        kind: 'num',
-        key: 'speed_roll_cap_secs',
-        label: 'Roll timer cap',
-        unit: 'seconds',
-        min: SPEED_ROLL_SECS,
-        max: 99,
-        show: (n) => `${n}s`,
-        hint: `The longest the time between rolls can get (at least ${SPEED_ROLL_SECS}).`,
-        when: (s) => s.speed && s.variable_speed,
-      },
-    ],
-  },
-  {
-    title: 'Robber and trading',
-    items: [
-      { kind: 'num', key: 'discard_limit', label: 'Card discard limit', unit: 'cards', min: 1, max: 50},
-      {
-        kind: 'toggle',
-        key: 'variable_discard',
-        label: 'Variable discard limit',
-        hint: 'The discard limit starts at the setting above and rises by 1 every few rolls of the dice, up to a cap.',
-      },
-      {
-        kind: 'num',
-        key: 'discard_step_rolls',
-        label: 'Rolls per increase',
-        unit: 'rolls',
-        min: 1,
-        max: 99,
-        when: (s) => s.variable_discard,
-      },
-      {
-        kind: 'num',
-        key: 'discard_limit_cap',
-        label: 'Discard limit cap',
-        unit: 'cards',
-        min: 1,
-        max: 50,
-        when: (s) => s.variable_discard,
-      },
-      {
-        kind: 'toggle',
-        key: 'friendly_robber',
-        label: 'Friendly Robber',
-        hint: `The robber can't go on a hex next to a player with ${FRIENDLY_ROBBER_MAX_VP} points or fewer.`,
-      },
-      {
-        kind: 'num',
-        key: 'bank_ratio',
-        label: 'Bank trade ratio',
-        unit: ': 1',
-        min: 1,
-        max: 8,
-        show: (n) => `${n}:1`,
-      },
-    ],
+    kind: 'toggle',
+    key: 'friendly_robber',
+    group: 'Robber and trading',
+    after: 'discard_limit_cap',
+    label: 'Friendly Robber',
+    hint: `The robber can't go on a hex next to a player with ${FRIENDLY_ROBBER_MAX_VP} points or fewer.`,
   },
 ];
 
-const ALL: Spec[] = GROUPS.flatMap((g) => g.items);
+/** The order of the headings. A heading the server adds that isn't listed here comes after these, in the server's order. */
+const GROUP_ORDER = ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Speed mode', 'Robber and trading'];
 
-/** Whether a rule is relevant under these settings. */
-const visible = (sp: Spec, s: Settings): boolean => !sp.when || sp.when(s);
-
-/** Allowed range for a number setting, given the others (e.g. every starting settlement needs a road). */
-function limits(spec: NumSpec, s: Settings): [number, number] {
-  switch (spec.key) {
-    case 'starting_settlements':
-      return [spec.min, Math.min(spec.max, s.max_roads, s.max_settlements)];
-    case 'max_roads':
-    case 'max_settlements':
-      return [Math.max(spec.min, s.starting_settlements), spec.max];
-    // A rising limit can't start above the cap it rises to (`Settings::validate`).
-    case 'discard_limit':
-      return [spec.min, s.variable_discard ? Math.min(spec.max, s.discard_limit_cap) : spec.max];
-    case 'discard_limit_cap':
-      return [Math.max(spec.min, s.discard_limit), spec.max];
-    default:
-      return [spec.min, spec.max];
-  }
+function numRow(sp: SettingSpec): NumRow {
+  const look = NUM_LOOK[sp.key] ?? {};
+  return { ...look, ...sp, kind: 'num', hint: typeof look.hint === 'function' ? look.hint(sp) : look.hint };
 }
 
-const shown = (spec: NumSpec, n: number): string => (spec.show ? spec.show(n) : String(n));
+interface Group {
+  title: string;
+  items: Row[];
+}
+
+/** The settings, grouped by what they affect: the server's numbers, with the on/off rules among them. */
+export function layout(specs: readonly SettingSpec[]): Group[] {
+  const titles = [...GROUP_ORDER];
+  for (const sp of specs) if (!titles.includes(sp.group)) titles.push(sp.group);
+  return titles
+    .map((title) => {
+      const nums = specs.filter((sp) => sp.group === title);
+      const toggles = TOGGLES.filter((t) => t.group === title);
+      const items: Row[] = toggles.filter((t) => !t.after);
+      for (const sp of nums) {
+        items.push(numRow(sp));
+        items.push(...toggles.filter((t) => t.after === sp.key));
+      }
+      // (A switch placed after a number that the server doesn't list is still shown.)
+      items.push(...toggles.filter((t) => t.after && !nums.some((sp) => sp.key === t.after)));
+      return { title, items };
+    })
+    .filter((g) => g.items.length > 0);
+}
+
+const rowsOf = (specs: readonly SettingSpec[]): Row[] => layout(specs).flatMap((g) => g.items);
+
+/** Whether a rule is relevant under these settings. */
+const visible = (r: Row, s: Settings): boolean => !r.when || r.when(s);
+
+/** Whether the rule is not at its standard value: a number at its default in the server's table, a switch off. */
+const changed = (r: Row, s: Settings): boolean => (r.kind === 'toggle' ? s[r.key] : s[r.key] !== r.default);
+
+const shown = (r: NumRow, n: number): string => (r.show ? r.show(n) : String(n));
 
 /** What changes if the rules go from `from` to `to`, as one short phrase per rule, in the order the rules
  *  panel lists them ("Points to win 12", "Friendly robber on"). Empty if they are the same. */
-export function settingsDifferences(from: Settings, to: Settings): string[] {
-  return ALL.filter((sp) => visible(sp, to) && from[sp.key] !== to[sp.key]).map((sp) =>
-    sp.kind === 'toggle' ? `${sp.label} ${to[sp.key] ? 'on' : 'off'}` : `${sp.label} ${shown(sp, to[sp.key])}`,
-  );
+export function settingsDifferences(from: Settings, to: Settings, specs: readonly SettingSpec[]): string[] {
+  return rowsOf(specs)
+    .filter((r) => visible(r, to) && from[r.key] !== to[r.key])
+    .map((r) => (r.kind === 'toggle' ? `${r.label} ${to[r.key] ? 'on' : 'off'}` : `${r.label} ${shown(r, to[r.key])}`));
 }
 
 /** How many settings differ from the standard. */
-export function changedCount(s: Settings): number {
-  return ALL.filter((sp) => visible(sp, s) && s[sp.key] !== DEFAULT_SETTINGS[sp.key]).length;
+export function changedCount(s: Settings, specs: readonly SettingSpec[]): number {
+  return rowsOf(specs).filter((r) => visible(r, s) && changed(r, s)).length;
 }
 
 /** Label and value for every setting, for showing the rules of a running game. */
-export function settingsRows(s: Settings): { label: string; value: string; changed: boolean }[] {
-  return ALL.filter((sp) => visible(sp, s)).map((sp) => ({
-    label: sp.label,
-    value: sp.kind === 'toggle' ? (s[sp.key] ? 'On' : 'Off') : shown(sp, s[sp.key]),
-    changed: s[sp.key] !== DEFAULT_SETTINGS[sp.key],
-  }));
+export function settingsRows(s: Settings, specs: readonly SettingSpec[]): { label: string; value: string; changed: boolean }[] {
+  return rowsOf(specs)
+    .filter((r) => visible(r, s))
+    .map((r) => ({
+      label: r.label,
+      value: r.kind === 'toggle' ? (s[r.key] ? 'On' : 'Off') : shown(r, s[r.key]),
+      changed: changed(r, s),
+    }));
 }
+
+const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /* ------------------------------------------------------------------ */
 
@@ -247,6 +189,7 @@ function Stepper({
   min,
   max,
   unit,
+  sync,
   onCommit,
 }: {
   label: string;
@@ -254,11 +197,13 @@ function Stepper({
   min: number;
   max: number;
   unit?: string;
+  /** The settings as last sent by the server: a new one means the server has answered, so the field shows the real value again, whether the change was made or refused. */
+  sync: Settings;
   onCommit: (n: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   // Follow the server: after a change (or a refusal) show the real value again.
-  useEffect(() => setDraft(String(value)), [value]);
+  useEffect(() => setDraft(String(value)), [value, sync]);
   const commit = () => {
     if (draft.trim() === '') return setDraft(String(value));
     const n = Math.min(max, Math.max(min, Math.round(Number(draft))));
@@ -297,10 +242,10 @@ function Choice({ name, label, on, onPick, children }: { name: string; label: st
   );
 }
 
-function NumberRow({ spec, s, onChange }: { spec: NumSpec; s: Settings; onChange: (patch: Partial<Settings>) => void }) {
+function NumberRow({ spec, s, onChange }: { spec: NumRow; s: Settings; onChange: (patch: Partial<Settings>) => void }) {
   const value = s[spec.key];
-  const std = DEFAULT_SETTINGS[spec.key];
-  const [min, max] = limits(spec, s);
+  const std = spec.default;
+  const { min, max } = spec;
   // "Custom" is chosen by clicking it, or implied by a non-standard value. Once on, it stays
   // on while stepping (even back through the standard value) until Standard is clicked.
   const [forced, setForced] = useState(false);
@@ -332,13 +277,13 @@ function NumberRow({ spec, s, onChange }: { spec: NumSpec; s: Settings; onChange
             Custom
           </Choice>
         </div>
-        {custom && <Stepper label={spec.label} value={value} min={min} max={max} unit={spec.unit} onCommit={(n) => onChange({ [spec.key]: n })} />}
+        {custom && <Stepper label={spec.label} value={value} min={min} max={max} unit={spec.unit} sync={s} onCommit={(n) => onChange({ [spec.key]: n })} />}
       </div>
     </div>
   );
 }
 
-function ToggleRow({ spec, s, onChange }: { spec: ToggleSpec; s: Settings; onChange: (patch: Partial<Settings>) => void }) {
+function ToggleRowView({ spec, s, onChange }: { spec: ToggleRow; s: Settings; onChange: (patch: Partial<Settings>) => void }) {
   const on = s[spec.key];
   const name = `setting-${spec.key}`;
   return (
@@ -368,16 +313,20 @@ function ToggleRow({ spec, s, onChange }: { spec: ToggleSpec; s: Settings; onCha
  */
 export function GameSettingsPanel({
   settings,
+  specs,
   host,
   onChange,
   onReset,
 }: {
   settings: Settings;
+  /** The numeric settings as the server describes them (`setting_specs`). */
+  specs: readonly SettingSpec[];
   host: boolean;
   onChange: (patch: Partial<Settings>) => void;
   onReset: () => void;
 }) {
-  const n = changedCount(settings);
+  const n = changedCount(settings, specs);
+  const groups = useMemo(() => layout(specs), [specs]);
   // On a phone the list of rules is long, so it folds away behind its title (closed to start with); the summary line stays.
   // Everywhere else it is always open and has no button.
   const phone = useIsPhone();
@@ -408,14 +357,14 @@ export function GameSettingsPanel({
         )}
       </div>
       <div id="gs-body" hidden={collapsed}>
-        {GROUPS.filter((g) => g.items.some((sp) => visible(sp, settings))).map((g) => (
+        {groups.filter((g) => g.items.some((sp) => visible(sp, settings))).map((g) => (
           <section key={g.title} className="gs-group" aria-label={g.title}>
             <h3>{g.title}</h3>
             {g.items.filter((sp) => visible(sp, settings)).map((sp) =>
               sp.kind === 'num' ? (
                 <NumberRow key={sp.key} spec={sp} s={settings} onChange={onChange} />
               ) : (
-                <ToggleRow key={sp.key} spec={sp} s={settings} onChange={onChange} />
+                <ToggleRowView key={sp.key} spec={sp} s={settings} onChange={onChange} />
               ),
             )}
           </section>

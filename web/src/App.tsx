@@ -25,6 +25,7 @@ import {
   TradeBanners,
   TradeModal,
 } from './ui';
+import { loadSeat, normalizeRoomCode } from './roomStore';
 import { useRoute } from './route';
 import { useGame } from './useGame';
 import { useLegal } from './useLegal';
@@ -36,7 +37,6 @@ import {
   COST_ROAD,
   COST_SETTLEMENT,
   covers,
-  DEFAULT_SETTINGS,
   DEV_ALCHEMIST,
   GameView,
   LobbyPlayer,
@@ -51,8 +51,10 @@ import {
   Res,
   RES_IDX,
   RES_NAMES,
+  SettingSpec,
   Settings,
   SPEED_ROLL_SECS,
+  standardSettings,
   TIMER_MODES,
   TimerMode,
   TimerView,
@@ -76,8 +78,8 @@ type BuildMode = 'road' | 'bridge' | 'settlement' | 'city' | null;
 type Dialog = null | 'trade' | 'plenty' | 'monopoly' | 'alchemist' | 'rules' | 'info' | 'settings';
 
 export default function App() {
-  const { screen, error, online, name, send, join, leave } = useGame();
-  const { changelog, editor, go } = useRoute();
+  const { changelog, editor, room, go, goRoom } = useRoute();
+  const { screen, error, online, name, send, join, create, leave } = useGame(room, goRoom);
 
   // The game connection above stays open while the changelog is showing, so going back finds the lobby as it was.
   if (changelog) {
@@ -97,11 +99,11 @@ export default function App() {
 
   let body;
   if (screen.kind === 'game') {
-    body = <GameScreen v={screen.view} send={send} />;
+    body = <GameScreen v={screen.view} specs={screen.specs} send={send} />;
   } else if (screen.kind === 'lobby') {
-    body = <Lobby you={screen.you} players={screen.players} timer={screen.timer} settings={screen.settings} map={screen.map} maps={screen.maps} send={send} onLeave={leave} />;
+    body = <Lobby you={screen.you} players={screen.players} timer={screen.timer} settings={screen.settings} specs={screen.setting_specs} map={screen.map} maps={screen.maps} room={room ?? undefined} send={send} onLeave={leave} />;
   } else if (!name) {
-    body = <JoinScreen onJoin={join} />;
+    body = <JoinScreen room={room} onJoin={join} onCreate={create} onPickRoom={(code) => goRoom(code)} onHome={() => goRoom(null)} />;
   } else {
     body = (
       <div className="centered">
@@ -138,15 +140,22 @@ export default function App() {
   );
 }
 
-/** Colors already taken at the table, polled while the join screen is open (the socket isn't open yet). */
-function useTakenColors(): Set<string> {
-  const [taken, setTaken] = useState<Set<string>>(new Set());
+/**
+ * Colors already taken at the table in this room, polled while the join screen is open (the socket isn't open yet), and
+ * whether the room is gone: the server answers `404` for one that isn't open. With no room nothing is taken.
+ */
+function useRoomInfo(room: string | null): { taken: Set<string>; missing: boolean } {
+  const [info, setInfo] = useState({ taken: new Set<string>(), missing: false });
   useEffect(() => {
+    setInfo({ taken: new Set(), missing: false });
+    if (!room) return;
     let alive = true;
     const poll = () =>
-      fetch('/api/lobby', { cache: 'no-store' })
-        .then((r) => r.json())
-        .then((j: { taken: string[] }) => alive && setTaken(new Set(j.taken.map((c) => c.toLowerCase()))))
+      fetch(`/api/lobby?room=${encodeURIComponent(room)}`, { cache: 'no-store' })
+        .then((r) => (r.status === 404 ? null : r.json()))
+        .then((j: { taken: string[] } | null) => {
+          if (alive) setInfo({ taken: new Set((j?.taken ?? []).map((c) => c.toLowerCase())), missing: j === null });
+        })
         .catch(() => {});
     poll();
     const t = window.setInterval(poll, 2000);
@@ -154,58 +163,163 @@ function useTakenColors(): Set<string> {
       alive = false;
       window.clearInterval(t);
     };
-  }, []);
-  return taken;
+  }, [room]);
+  return info;
 }
 
-function JoinScreen({ onJoin }: { onJoin: (n: string, color: string) => void }) {
+/**
+ * Where a person starts: with no room, a name and color and a button that opens a new one (and a box for a code, to go
+ * to a room someone else opened); in a room (`/r/ABCD`), a name and color to take a seat there.
+ */
+function JoinScreen({
+  room,
+  onJoin,
+  onCreate,
+  onPickRoom,
+  onHome,
+}: {
+  room: string | null;
+  onJoin: (n: string, color: string) => void;
+  onCreate: (n: string, color: string) => void;
+  onPickRoom: (code: string) => void;
+  onHome: () => void;
+}) {
   const [n, setN] = useState(() => sessionStorage.getItem('settoria-prefill') ?? '');
   const [pick, setPick] = useState(() => sessionStorage.getItem('settoria-color') ?? PALETTE[0].hex);
-  const taken = useTakenColors();
+  const { taken, missing } = useRoomInfo(room);
   // If the picked color is (or becomes) taken, fall back to the first free one.
   const chosen = taken.has(pick.toLowerCase()) ? PALETTE.find((c) => !taken.has(c.hex.toLowerCase()))?.hex : pick;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (chosen) onJoin(n.trim() || 'Player', chosen);
+    if (!chosen) return;
+    (room ? onJoin : onCreate)(n.trim() || 'Player', chosen);
   };
+  if (room && missing) {
+    return (
+      <div className="centered">
+        <div className="panel narrow">
+          <h1>Settoria</h1>
+          <p>
+            There is no room <b className="room-code-inline">{room}</b>. It may have closed, or the code may be wrong.
+          </p>
+          <button className="primary" onClick={onHome}>
+            Back
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="centered">
-      <form className="panel narrow" onSubmit={submit}>
-        <h1>Settoria</h1>
-        <label htmlFor="name">Your name</label>
-        <input id="name" autoFocus maxLength={16} value={n} onChange={(e) => setN(e.target.value)} placeholder="" />
-        <fieldset className="colors">
-          <div className="swatches">
-            {PALETTE.map((c) => {
-              const isTaken = taken.has(c.hex.toLowerCase());
-              return (
-                <label key={c.hex} className={'swatch' + (isTaken ? ' taken' : '')} title={isTaken ? `${c.name} (taken)` : c.name}>
-                  <input
-                    type="radio"
-                    name="color"
-                    value={c.hex}
-                    checked={chosen === c.hex}
-                    disabled={isTaken}
-                    aria-label={isTaken ? `${c.name}, taken` : c.name}
-                    onChange={() => setPick(c.hex)}
-                  />
-                  <span className="swatch-dot" style={{ background: c.hex, color: luminance(c.hex) > 0.35 ? '#222' : '#fff' }}>
-                    <svg viewBox="0 0 20 20" aria-hidden="true">
-                      <path d="M4.5 10.5 8.5 14.5 15.5 6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <div className="color-name" aria-live="polite">
-            {chosen ? colorName(chosen) : 'No colors left'}
-          </div>
-        </fieldset>
-        <button className="primary" type="submit" disabled={!chosen}>
-          Take a seat
+      <div className="room-entry">
+        <form className="panel narrow" onSubmit={submit}>
+          <h1>Settoria</h1>
+          {room && (
+            <p className="muted">
+              Joining room <b className="room-code-inline">{room}</b>
+            </p>
+          )}
+          <label htmlFor="name">Your name</label>
+          <input id="name" autoFocus maxLength={16} value={n} onChange={(e) => setN(e.target.value)} placeholder="" />
+          <fieldset className="colors">
+            <div className="swatches">
+              {PALETTE.map((c) => {
+                const isTaken = taken.has(c.hex.toLowerCase());
+                return (
+                  <label key={c.hex} className={'swatch' + (isTaken ? ' taken' : '')} title={isTaken ? `${c.name} (taken)` : c.name}>
+                    <input
+                      type="radio"
+                      name="color"
+                      value={c.hex}
+                      checked={chosen === c.hex}
+                      disabled={isTaken}
+                      aria-label={isTaken ? `${c.name}, taken` : c.name}
+                      onChange={() => setPick(c.hex)}
+                    />
+                    <span className="swatch-dot" style={{ background: c.hex, color: luminance(c.hex) > 0.35 ? '#222' : '#fff' }}>
+                      <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M4.5 10.5 8.5 14.5 15.5 6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="color-name" aria-live="polite">
+              {chosen ? colorName(chosen) : 'No colors left'}
+            </div>
+          </fieldset>
+          <button className="primary" type="submit" disabled={!chosen}>
+            {room ? 'Take a seat' : 'Create a room'}
+          </button>
+          {room && (
+            <button type="button" className="small" onClick={onHome}>
+              Not this room
+            </button>
+          )}
+        </form>
+        {!room && <JoinByCode onPick={onPickRoom} />}
+      </div>
+    </div>
+  );
+}
+
+/** "Join a room": the code someone gave you. It only takes you to the room's address, where you pick your name and color. */
+function JoinByCode({ onPick }: { onPick: (code: string) => void }) {
+  const [text, setText] = useState('');
+  const code = normalizeRoomCode(text);
+  return (
+    <form
+      className="panel narrow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (code) onPick(code);
+      }}
+    >
+      <label htmlFor="room-code">Or join a room with its code</label>
+      <div className="code-row">
+        <input
+          id="room-code"
+          className="code-input"
+          maxLength={4}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          value={text}
+          placeholder="ABCD"
+          onChange={(e) => setText(e.target.value.toUpperCase())}
+        />
+        <button type="submit" disabled={!code}>
+          Join
         </button>
-      </form>
+      </div>
+      {text.length === 4 && !code && <p className="muted note">A room code is four letters. It never has an I or an O.</p>}
+    </form>
+  );
+}
+
+/** The room's code in the lobby, and a button that copies the link to send to friends. */
+function RoomLine({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const link = `${location.origin}/r/${code}`;
+    navigator.clipboard?.writeText(link).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      },
+      () => window.prompt('Copy this link:', link),
+    );
+  };
+  return (
+    <div className="room-line">
+      <span className="muted">Room</span>
+      <b className="room-code" aria-label={`Room code ${code.split('').join(' ')}`}>
+        {code}
+      </b>
+      <button type="button" className="small" onClick={copy}>
+        {copied ? 'Link copied' : 'Copy invite link'}
+      </button>
     </div>
   );
 }
@@ -260,8 +374,10 @@ export function Lobby({
   players,
   timer,
   settings,
+  specs,
   map,
   maps,
+  room,
   send,
   onLeave,
 }: {
@@ -269,8 +385,12 @@ export function Lobby({
   players: LobbyPlayer[];
   timer: TimerMode;
   settings: Settings;
+  /** The numeric settings as the server describes them: labels, standard values and ranges. */
+  specs: SettingSpec[];
   map: string;
   maps: MapInfo[];
+  /** The room's code, shown for others to join by. (Left out, as in the tests, no code is shown.) */
+  room?: string;
   send: Send;
   onLeave: () => void;
 }) {
@@ -287,13 +407,13 @@ export function Lobby({
   };
   // The game mode is not one of the rules that "standard" and a map's suggestions are about: they leave it as it is.
   const reset = () => {
-    latest.current = { ...DEFAULT_SETTINGS, speed: latest.current.speed };
+    latest.current = { ...standardSettings(specs), speed: latest.current.speed };
     send({ type: 'set_settings', settings: latest.current });
   };
   // What the server says about the chosen map: the players it is meant for, and the rules it suggests.
   const info = maps.find((m) => m.id === map);
   const suggested = info?.recommended_settings;
-  const suggestion = suggested ? settingsDifferences(settings, suggested) : [];
+  const suggestion = suggested ? settingsDifferences(settings, suggested, specs) : [];
   // Suggested rules are only ever offered. Applying them is the host's choice, made the ordinary way.
   const applySuggested = () => {
     if (!suggested) return;
@@ -319,9 +439,9 @@ export function Lobby({
     setUploading(true);
     setReport([]);
     try {
-      const token = sessionStorage.getItem('settoria-token');
+      const token = room ? (loadSeat(room)?.token ?? null) : null;
       const results: UploadResult[] = [];
-      for (const file of picked.slice(0, MAX_FILES_AT_ONCE)) results.push(await uploadMapFile(file, token));
+      for (const file of picked.slice(0, MAX_FILES_AT_ONCE)) results.push(await uploadMapFile(file, token, room ?? null));
       if (picked.length > MAX_FILES_AT_ONCE) {
         results.push({ ok: false, file: `${picked.length - MAX_FILES_AT_ONCE} more files`, issues: [`Choose at most ${MAX_FILES_AT_ONCE} files at a time.`] });
       }
@@ -338,6 +458,7 @@ export function Lobby({
       <div className="panel lobby">
         <div className="lobby-main">
           <h1>Waiting for players</h1>
+          {room && <RoomLine code={room} />}
           <ul className="seats">
             {/* Seated players, then only the next open seat. Once the table is full there is no open seat to show. */}
             {Array.from({ length: Math.min(players.length + 1, MAX_PLAYERS) }, (_, i) => i).map((i) => {
@@ -507,7 +628,7 @@ export function Lobby({
           )}
         </div>
         <div className="lobby-rules">
-          <GameSettingsPanel settings={settings} host={host} onChange={change} onReset={reset} />
+          <GameSettingsPanel settings={settings} specs={specs} host={host} onChange={change} onReset={reset} />
         </div>
         <div className="lobby-actions">
           {host ? (
@@ -633,7 +754,7 @@ const costText = (name: string, c: Res) => {
   return `${name}: ` + c.map((x, i) => (x ? `${x} ${n[i]}` : '')).filter(Boolean).join(', ');
 };
 
-export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send; clockOverride?: number }) {
+export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /** The numeric settings as the server describes them, to label the rules of the game. */ specs: SettingSpec[]; send: Send; clockOverride?: number }) {
   const [mode, setMode] = useState<BuildMode>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pips, setPips] = useState(true);
@@ -888,7 +1009,7 @@ export function GameScreen({ v, send, clockOverride }: { v: GameView; send: Send
       )}
       {dialog === 'rules' && <RulesDialog settings={v.settings} volcano={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'volcano')} gold={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'gold')} mist={v.board.hexes.some((h) => h.terrain === 'mist')} onClose={() => setDialog(null)} />}
       {/* The phone layout has no book icon, so its info dialog carries a button to the building costs. */}
-      {dialog === 'info' && <InfoDialog v={v} onClose={() => setDialog(null)} onCosts={phone ? () => setDialog('rules') : undefined} />}
+      {dialog === 'info' && <InfoDialog v={v} specs={specs} onClose={() => setDialog(null)} onCosts={phone ? () => setDialog('rules') : undefined} />}
       {dialog === 'settings' && <SettingsDialog pips={pips} onPips={setPips} onFullscreen={toggleFull} onClose={() => setDialog(null)} />}
       {v.phase === 'game_over' && (
         <>

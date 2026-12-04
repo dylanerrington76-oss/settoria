@@ -16,11 +16,12 @@ the messages, [Protocol](Protocol.md); for how to build and test it, [Developmen
 ## The big picture
 
 One Rust program serves everything: the React client (static files), a WebSocket for the lobby and the game, and two
-small HTTP routes. There is one table per server, held in memory.
+small HTTP routes. The server hosts any number of games at once, one per **room** (a four-letter code), all held in memory.
 
     browser (React, SVG board)  <-- WebSocket /ws -->  axum server (src/main.rs)
         web/src                    JSON messages            |
-                                                            +-- Room: seats, lobby choices, bots      (main.rs, bot.rs)
+                                                            +-- Rooms: code -> Room, each own lock    (rooms.rs)
+                                                            |     +-- Room: seats, lobby, bots        (main.rs, bot.rs)
         also fetches:                                       +-- Game: the rules and the clocks        (game/)
           /api/lobby, POST /api/maps                        |     +-- Board: hexes, corners, sides    (board.rs)
           static files from web/dist                        +-- Map registry: built-ins, folder, uploads
@@ -35,7 +36,8 @@ is built per seat).
 
 | File | What it holds |
 |---|---|
-| `src/main.rs` | The `Room` (seats, host choices, the game, the bots) behind a single `Mutex`; the WebSocket handler; the lobby and game messages; `update_seat` (whole views or patches); `GET /api/lobby`, `POST /api/maps`; static file serving (the `.br` and `.gz` copies the build writes, and cache headers: `immutable` for `/assets`, `no-cache` for `index.html`); the 200 ms timer loop; startup and the `validate` subcommand. |
+| `src/rooms.rs` | The list of open rooms: `Arc<Mutex<HashMap<RoomCode, Arc<Mutex<Room>>>>>` (generic over what a room is, so it can be tested alone). `RoomCode` (four letters), opening a room under a free random code (at most 200 at once), finding one, and `close_if_abandoned`. The list's lock is held only to find, open or remove a room; a game runs under the lock of its own room. **Lock order: the list, then a room**, and nothing calls the list while holding a room. |
+| `src/main.rs` | The `Room` (seats, host choices, the game, the bots), one per room code and each behind its own `Mutex`; `AppState` (the rooms and the maps a new room is copied from); the WebSocket handler (which room a connection is for, `create_room`, and closing the room when the last person leaves); the lobby and game messages; the lobby and game messages; `update_seat` (whole views or patches); `GET /api/lobby?room=`, `POST /api/maps?room=`; static file serving (the `.br` and `.gz` copies the build writes, and cache headers: `immutable` for `/assets`, `no-cache` for `index.html`); each room's 200 ms clock (a task that stops when its room closes); startup and the `validate` subcommand. |
 | `src/game.rs` | **The rules and clocks, start here.** The `Game` struct (the state of one game), `Phase`, and the module list for `src/game/`, which holds everything else: see below. Re-exports what the rest of the program uses, so it says `game::Action`, not `game::action::Action`. |
 | `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go: for the bots and the timeouts, the client has its own copy, `legal.ts`), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `mist.rs` (hexes that start face down, and what a road earns by turning one over), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards, winning), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
 | `src/board.rs` | `Board::from_def` deals a map's random parts (terrain, tokens, harbours, volcano spots) and builds the hex, corner and side geometry (`Geometry::build`) and the harbours and bridge sites. A bad map is a `MapError`, never a panic or a hang. |
@@ -46,7 +48,7 @@ is built per seat).
 | `src/bot.rs` | Computer players: `choose` scores every legal move and picks the best; `Driver` runs the bots' turns at a human pace. See [Bots](Bots.md). |
 | `src/map_def.rs` | What a map is: `MapDef` (hexes, terrain and token pools, harbours, constraints, style), read from JSON, and `MapError`. Written for untrusted input: unknown fields are refused and sizes are capped before anything is allocated. |
 | `src/builtin.rs` | The built-in maps: `BUILTIN_MAPS`, files in `maps/builtin/` compiled in with `include_str!`. |
-| `src/maps.rs` | The map registry: every map the server can play, by id (built-ins, the maps folder, uploads). It has a lock of its own, so looking up a map never waits for the room. |
+| `src/maps.rs` | The map registry: every map a room can play, by id (built-ins, the maps folder, uploads). It has a lock of its own, so looking up a map never waits for the room. The server holds one from startup (built-ins and the maps folder), and each new room gets a copy of it (`fork`), so uploads belong to a room. |
 | `src/map_loader.rs`, `src/map_files.rs` | Loading maps: parse, validate, register; the maps folder at startup; what an upload uses; reading files within a size cap; making ids and names safe and unique. |
 | `src/validate.rs`, `src/validate/` | `validate`: every problem with a map in one pass, and the `validate` command. See [below](#map-validation). |
 | `maps/builtin`, `examples/maps` | The map files, and an example map. |
@@ -57,7 +59,7 @@ check (`Game::apply`), and the lobby code only decides who may ask for what.
 ## A move, start to finish
 
 1. The browser sends an action, for example `{"type":"build_road","edge":17}` (`useGame.ts`).
-2. `handle_socket` parses it, takes the room's lock and calls `Room::handle`. A room message (lobby, bots) is dealt with
+2. `handle_socket` parses it, takes the lock of the room the connection is attached to (and no other) and calls `Room::handle`. A room message (lobby, bots) is dealt with
    there; anything else is a game `Action` for the seat whose token the connection joined with.
 3. `Game::apply` runs the rules. Only the current player may act, except to discard, respond to a trade or pick a free
    resource. If it is allowed, the state changes; if not it returns the reason in words, and `Room` sends it as an `error`.
@@ -69,7 +71,7 @@ check (`Game::apply`), and the lobby code only decides who may ask for what.
    `announce_map` sends one more when it is uploaded.
 6. The browser applies it (`patch.ts`), works out where its player may build (`legal.ts`: the view does not carry it) and renders.
 
-**Time** works the same way, driven by the server: a task wakes every 200 ms and calls `Room::tick`, which asks the game
+**Time** works the same way, driven by the server: each room has a task that wakes every 200 ms and calls `Room::tick`, which asks the game
 whether a countdown has run out (`Game::tick`: the server plays the move for the player who timed out) and lets a bot
 move if one has something to do (`Driver::step`). If anything changed, it broadcasts. The browser only counts down for
 show, from the `remaining_ms` in the last message.
@@ -122,14 +124,15 @@ the Open Sans font.
 
 | File | What it holds |
 |---|---|
-| `main.tsx`, `App.tsx`, `route.ts` | The screens (join, lobby, game) and the extra pages (`/changelog`, `/map-editor`). Moving between them doesn't reload the page, so the socket stays connected. The two extra pages are loaded on demand (`React.lazy`), so the map editor is not part of the download every player makes. |
-| `useGame.ts` | The connection: joins, keeps the seat's token, applies whole views and patches (the lobby's too), keeps the list of maps that arrives apart from the lobby, asks for a resync when a patch doesn't fit. |
+| `main.tsx`, `App.tsx`, `route.ts` | The screens (start page with create or join, lobby, game) and the pages: the game at `/` or `/r/CODE` for a room, `/changelog`, `/map-editor`. Moving between them doesn't reload the page, so the socket stays connected. The two extra pages are loaded on demand (`React.lazy`), so the map editor is not part of the download every player makes. |
+| `roomStore.ts` | Room codes, the `/r/CODE` address, and what a tab keeps of its seat in each room (name, color, token, in sessionStorage under a key per room). |
+| `useGame.ts` | The connection to the room the address names (or the one it is opening): joins or creates, keeps the seat's token per room, applies whole views and patches (the lobby's too), keeps the list of maps that arrives apart from the lobby, asks for a resync when a patch doesn't fit. |
 | `legal.ts`, `useLegal.ts` | Where the player may build or put the robber, worked out from the view: a port of `src/game/legal.rs` that must change with it (`web/scripts/legal-test.mjs` checks it). `legal.ts` has no React; `useLegal` is the hook that keeps the lists the same arrays while they don't change. |
-| `types.ts` | The message and view types, mirroring the server (`PALETTE`, `DEFAULT_SETTINGS`, `Terrain`, the log events). Keep in step with `src/game/` (`view.rs`, `settings.rs`, `player.rs`). |
+| `types.ts` | The message and view types, mirroring the server (`PALETTE`, `SettingSpec`, `Terrain`, the log events). Keep in step with `src/game/` (`view.rs`, `settings.rs`, `player.rs`). |
 | `boardGeometry.ts`, `patch.ts` | No React: the corner and side numbering, worked out from a board's hexes, and the patch applier (`LOG_WINDOW` must equal the server's). |
 | `Board.tsx`, `art.tsx`, `DesertArt.tsx` | The SVG board (hexes, tokens, harbours, pieces, robber, lava) and the shared vector art. |
 | `ui.tsx`, `Mobile.tsx` | The panels, dialogs, trade and log views; the phone layout (600 px and under). |
-| `GameSettings.tsx` | The host's game-rules panel in the lobby. |
+| `GameSettings.tsx` | The host's game-rules panel in the lobby, drawn from the server's table of settings (`setting_specs`). |
 | `MapEditor.tsx`, `mapModel.ts`, `MapPieces.tsx`, `mapUpload.ts` | The map editor page; its data model (reads, checks and writes map files, no React); the pieces it draws; uploading a map file to the server. |
 | `postgame.ts` | The Postgame% and live win-chance formula (no React). |
 | `Changelog.tsx` | The changelog page, which reads `docs/Changelog.md` and shows it newest first. The text is written for players. |
@@ -173,10 +176,15 @@ the Open Sans font.
 - The golden board test if geometry changed, then [Rules](Rules.md), [Maps](Maps.md), [Protocol](Protocol.md) and
   [Bots](Bots.md).
 
-**A new game setting.** Add the field to `Settings` and its default in `src/game/settings.rs`, its range in `Settings::validate`
-and its label in `Settings::changes`; mirror it in `DEFAULT_SETTINGS` (`types.ts`) and in `GameSettings.tsx`; use it in
-the rules; add it to the tables in [Rules](Rules.md#game-settings) and the `set_settings` list in
-[Protocol](Protocol.md#room-messages).
+**A new game setting.** A number is one row of `NUM_SETTINGS` in `src/game/settings.rs` (key, label, default, range, group and
+a sentence for the docs): that adds the field, the default, the range check in `Settings::validate`, the label in
+`Settings::changes`, the lobby's form (the table is sent to the client as `setting_specs`) and the row in
+[Rules](Rules.md#game-settings). Then use it in the rules, and add the key to the `set_settings` list in
+[Protocol](Protocol.md#room-messages) and to `Settings` in `types.ts`; a unit or hint for the form goes in `NUM_LOOK` in
+`GameSettings.tsx`. Run `UPDATE_GOLDEN=1 cargo test settings` to write the Rules table and the client's mock table
+(`web/src/mock/settingSpecs.json`) again. A rule that relates two numbers is a check in `Settings::validate` only; the client shows the
+server's message. An on/off setting is a name in the `switches` list there (it starts off), and also in `SWITCHES_OFF`
+(`types.ts`) and `TOGGLES` (`GameSettings.tsx`).
 
 **A new action.** Add a variant to `Action`, handle it in `apply_at`/`do_current`, add what it needs to `Legal` (and to `legal.ts`, which
 the client uses for the same job) and the view if the client must know, teach `bot.rs` about it if bots should use it, then add the type to `types.ts` and the
@@ -190,7 +198,10 @@ it in `src/validate/`, mirror it in `mapModel.ts`, and document it in [Maps](Map
 
 ## Limits
 
-- One table, one game at a time, held in memory; there is no database or saved game.
+- One game at a time *per room*, up to 200 rooms, all held in memory; there is no database or saved game. A room is removed
+  when its last person disconnects, so a game does not outlive a table that everyone has left (a person who reloads the
+  page while alone at the table loses it).
+- Anyone who can reach the server can open a room, and a room code is not a password: whoever has the code can take a free seat.
 - No accounts and no encryption: a seat is held by a random token, and the server is meant for a trusted local network.
 - Up to 12 seats (`MAX_PLAYERS`), and no spectators: a new player is refused once a game has started.
 - At most 100 maps are read from the maps folder and 10 uploaded between restarts, each at most 256 KB, 500 hexes.

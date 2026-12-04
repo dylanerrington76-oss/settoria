@@ -10,9 +10,9 @@ import '../style.css';
 import '../mobile.css';
 import { createRoot } from 'react-dom/client';
 import { GameScreen, Lobby } from '../App';
-import { DEFAULT_SETTINGS, PALETTE, type MapInfo, type Settings } from '../types';
+import { PALETTE, type MapInfo, type Settings } from '../types';
 import { useState } from 'react';
-import { fixture } from './fixtures';
+import { fixture, SETTING_SPECS, STANDARD } from './fixtures';
 import { initTheme } from '../theme';
 
 initTheme();
@@ -35,13 +35,13 @@ const MAPS_LISTED: MapInfo[] = [
     players_min: 2,
     players_max: 4,
     builtin: false,
-    recommended_settings: { ...DEFAULT_SETTINGS, points_to_win: 8, friendly_robber: true },
+    recommended_settings: { ...STANDARD, points_to_win: 8, friendly_robber: true },
   },
   { id: 'trio', name: 'Trio', author: '', hexes: 12, players_min: 3, players_max: 4, builtin: false },
 ];
 
 function MockLobby({ host }: { host: boolean }) {
-  const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS, ...(q.get('custom') ? { points_to_win: 12, friendly_robber: true, max_roads: 20 } : {}) });
+  const [settings, setSettings] = useState<Settings>({ ...STANDARD, ...(q.get('custom') ? { points_to_win: 12, friendly_robber: true, max_roads: 20 } : {}) });
   const [map, setMap] = useState<string>(MAPS_LISTED.some((m) => m.id === q.get('map')) ? q.get('map')! : 'standard');
   const seated = Math.min(4, Math.max(1, Number(q.get('n')) || 3));
   const players = [0, 1, 2, 3].slice(0, seated).map((i) => ({ name: ['Ada', 'Bo', 'Cy', 'Di'][i], color: PALETTE[[5, 4, 3, 2][i]].hex, connected: true }));
@@ -53,6 +53,7 @@ function MockLobby({ host }: { host: boolean }) {
       map={map}
       maps={MAPS_LISTED}
       settings={settings}
+      specs={SETTING_SPECS}
       onLeave={() => {}}
       send={(m) => {
         console.log('send', JSON.stringify(m));
@@ -73,6 +74,6 @@ if (name === 'lobby') {
     if (view.players[i] && PALETTE[+idx]) view.players[i].color = PALETTE[+idx].hex;
   });
   createRoot(document.getElementById('root')!).render(
-    <GameScreen v={view} send={(m) => console.log('send', JSON.stringify(m))} clockOverride={clock ? +clock : c} />,
+    <GameScreen v={view} specs={SETTING_SPECS} send={(m) => console.log('send', JSON.stringify(m))} clockOverride={clock ? +clock : c} />,
   );
 }

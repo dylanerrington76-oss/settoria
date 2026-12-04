@@ -1,9 +1,11 @@
 // End-to-end timer check: the server must auto-roll after 10 seconds and the turn clock
 // must not be charged for them. Takes ~12 seconds.
-// Usage: node scripts/timer.mjs [port]   (server must be running with no game in progress)
+// Usage: node scripts/timer.mjs [port]   (server must be running; the test plays in a room of its own)
 import { legalOf } from './legal.mjs';
 const port = process.argv[2] ?? '3000';
 const url = `ws://localhost:${port}/ws`;
+// The first client opens a room and the second joins it by its code.
+let room = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -12,11 +14,15 @@ class Client {
   constructor(name) { this.name = name; this.token = null; this.last = null; }
   connect() {
     return new Promise((resolve) => {
-      this.ws = new WebSocket(url);
-      this.ws.onopen = () => { this.ws.send(JSON.stringify({ type: 'join', name: this.name, token: this.token })); resolve(); };
+      this.ws = new WebSocket(room ? `${url}?room=${room}` : url);
+      this.ws.onopen = () => {
+        this.ws.send(JSON.stringify(room ? { type: 'join', name: this.name, token: this.token } : { type: 'create_room', name: this.name }));
+        resolve();
+      };
       this.ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
-        if (m.type === 'welcome') this.token = m.token; else if (m.type !== 'error') this.last = m;
+        if (m.type === 'room_created') room = m.code;
+        else if (m.type === 'welcome') this.token = m.token; else if (m.type !== 'error') this.last = m;
       };
     });
   }

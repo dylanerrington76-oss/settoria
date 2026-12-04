@@ -1,0 +1,20 @@
+/* Rooms: the start page's two panels, the room code in the lobby and the box for typing one. */
+
+/* The create-or-join panels stack, each as wide as the entry panel is. */
+.room-entry { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(420px, 100%); }
+.room-entry > .panel { width: 100%; }
+
+.room-code-inline { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; letter-spacing: 0.12em; }
+
+.code-row { display: flex; gap: 8px; align-items: stretch; }
+.code-row button { flex: none; }
+.code-input { text-transform: uppercase; text-align: center; letter-spacing: 0.3em; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-weight: 700; }
+
+/* "Room ABCD  [Copy invite link]" under the lobby's heading */
+.room-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+.room-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 22px; letter-spacing: 0.2em; padding: 1px 10px 1px 14px;
+  border: 1px dashed var(--line); border-radius: 8px; background: var(--veil);
+  -webkit-user-select: all; user-select: all;
+}

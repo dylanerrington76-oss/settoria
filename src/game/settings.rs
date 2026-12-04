@@ -14,98 +14,207 @@ const STANDARD_DECK: ByDev<usize> = ByDev([14, 2, 2, 2, 5, 0]);
 /// 14 to 12 (in a 25-card deck: 12 knights, 2 + 2 + 2, 5 victory points and 2 alchemists).
 const ALCHEMIST_DECK: ByDev<usize> = ByDev([12, 2, 2, 2, 5, 2]);
 
-/// The rules of one game. `Settings::default()` is the host's starting point.
-/// Every field has a range (see `validate`), and the server refuses anything outside it.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct Settings {
-    /// Points needed to win, checked on the player's own turn.
-    pub points_to_win: u8,
-    /// After a 7, players holding MORE than this many cards discard half. With `variable_discard` this is
-    /// the limit the game starts with.
-    pub discard_limit: u8,
-    /// The discard limit rises as the game goes on: by one after every `discard_step_rolls` rolls of the dice
-    /// (every roll of the game counts, whoever rolls it), until it reaches `discard_limit_cap`.
-    pub variable_discard: bool,
-    /// How many rolls of the dice make the discard limit rise by one (only with `variable_discard`).
-    pub discard_step_rolls: u8,
-    /// The highest the discard limit can climb to (only with `variable_discard`; never below `discard_limit`).
-    pub discard_limit_cap: u8,
-    /// The Alchemist development card is in the deck. Played at the start of a turn, before the dice are
-    /// rolled, it lets its owner choose what the dice show. See `Game::do_alchemist`. Not played in Speed
-    /// mode, which has no turns to start, so the deck is the standard one there whatever this says.
-    pub alchemist: bool,
-    /// Robber can't go on a hex touching a player with `Settings::friendly_robber_max_vp` or fewer points
-    /// (what every player starts the game with, so it follows the starting settlements setting).
-    pub friendly_robber: bool,
-    /// Players may build bridges: a road over a narrow stretch of water between two land corners
-    /// (`Edge::bridge`). A bridge costs `COST_BRIDGE`, uses one of the player's road pieces and counts
-    /// as one road for Longest Road.
-    pub bridges: bool,
-    pub max_roads: u8,
-    pub max_cities: u8,
-    pub max_settlements: u8,
-    /// Size of the development card deck (split in the standard proportions).
-    pub dev_cards: u8,
-    /// Cards of each resource in the bank at the start.
-    pub resource_max: u8,
-    pub settlement_points: u8,
-    pub city_points: u8,
-    pub longest_road_points: u8,
-    pub largest_army_points: u8,
-    /// Points each Victory Point card is worth.
-    pub vp_card_points: u8,
-    /// Shortest road that can hold Longest Road.
-    pub longest_road_min: u8,
-    /// Fewest knights that can hold Largest Army.
-    pub largest_army_min: u8,
-    /// Settlements (each with one road) every player places during setup.
-    pub starting_settlements: u8,
-    /// Resources given to the bank per card received (harbours can only improve on this).
-    pub bank_ratio: u8,
-    /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
-    /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
-    pub speed: bool,
-    /// Speed mode only: the time between two rolls grows as the game goes on, by one second after every
-    /// `speed_step_rolls` rolls of the dice, until it reaches `speed_roll_cap_secs`.
-    pub variable_speed: bool,
-    /// How many rolls of the dice make the time between rolls grow by one second (only with `variable_speed`).
-    pub speed_step_rolls: u8,
-    /// The longest the time between two rolls can grow to, in seconds (only with `variable_speed`; never below
-    /// `SPEED_ROLL_SECS`, where it starts).
-    pub speed_roll_cap_secs: u8,
+/// One numeric setting, described once: the row in `NUM_SETTINGS` that everything else is built from. The struct field of
+/// the same name, `Default`, `Settings::validate`, `Settings::changes`, the form the lobby draws (the table is sent to the
+/// client, see `ServerMsg::SettingSpecs` and `LobbyView`) and the table in `docs/Rules.md` (`rules_table`) all read it.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct NumSetting {
+    /// The field of `Settings`, and its name on the wire.
+    pub key: &'static str,
+    /// Title-case name, shown in the lobby and the docs and named in the error when the value is out of range
+    /// (`Settings::changes` lowercases it for the game log).
+    pub label: &'static str,
+    /// The standard value: `Settings::default()`, and the lobby's "Standard" choice.
+    pub default: u8,
+    /// Smallest allowed value.
+    pub min: u8,
+    /// Largest allowed value.
+    pub max: u8,
+    /// The heading the lobby lists the setting under. Rows of a group are next to each other, in the order shown.
+    pub group: &'static str,
+    /// What it does, in a sentence, for `docs/Rules.md`. Not sent to the client.
+    #[serde(skip)]
+    #[allow(dead_code)] // (read by the test that writes docs/Rules.md)
+    pub about: &'static str,
+    /// Reads the field called `key`.
+    #[serde(skip)]
+    pub get: fn(&Settings) -> u8,
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        Settings {
-            points_to_win: 15,
-            discard_limit: 7,
-            variable_discard: false,
-            discard_step_rolls: 10,
-            discard_limit_cap: 10,
-            alchemist: false,
-            friendly_robber: false,
-            bridges: false,
-            max_roads: 15,
-            max_cities: 4,
-            max_settlements: 5,
-            dev_cards: 25,
-            resource_max: 19,
-            settlement_points: 1,
-            city_points: 2,
-            longest_road_points: 2,
-            largest_army_points: 2,
-            vp_card_points: 1,
-            longest_road_min: 5,
-            largest_army_min: 3,
-            starting_settlements: 2,
-            bank_ratio: 4,
-            speed: false,
-            variable_speed: false,
-            speed_step_rolls: 10,
-            speed_roll_cap_secs: 20,
+/// Defines `Settings` and `NUM_SETTINGS` together, so a number has one row and its field, default, range, label and
+/// group cannot disagree. Every field is a `u8` (the numbers) or a `bool` (the switches, which all start off).
+macro_rules! settings {
+    (
+        numbers {
+            $(
+                $(#[$nmeta:meta])*
+                $nkey:ident {
+                    label: $label:literal,
+                    default: $default:expr,
+                    min: $min:expr,
+                    max: $max:expr,
+                    group: $group:literal,
+                    about: $about:literal $(,)?
+                }
+            )+
         }
+        switches {
+            $( $(#[$smeta:meta])* $skey:ident, )+
+        }
+    ) => {
+        /// The rules of one game. `Settings::default()` is the host's starting point.
+        /// Every number has a range (the row of `NUM_SETTINGS` it is defined by, checked by `validate`), and the server
+        /// refuses anything outside it.
+        #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+        #[serde(default)]
+        pub struct Settings {
+            $( $(#[$nmeta])* pub $nkey: u8, )+
+            $( $(#[$smeta])* pub $skey: bool, )+
+        }
+
+        impl Default for Settings {
+            fn default() -> Self {
+                Settings { $( $nkey: $default, )+ $( $skey: false, )+ }
+            }
+        }
+
+        /// Every numeric setting, in the order the lobby and the docs list them.
+        pub const NUM_SETTINGS: &[NumSetting] = &[
+            $(
+                NumSetting {
+                    key: stringify!($nkey),
+                    label: $label,
+                    default: $default,
+                    min: $min,
+                    max: $max,
+                    group: $group,
+                    about: $about,
+                    get: |s| s.$nkey,
+                },
+            )+
+        ];
+    };
+}
+
+settings! {
+    numbers {
+        /// Points needed to win, checked on the player's own turn.
+        points_to_win {
+            label: "Points to win", default: 15, min: 3, max: 99, group: "Winning",
+            about: "Points needed to win, checked on your own turn."
+        }
+        settlement_points {
+            label: "Settlement points", default: 1, min: 0, max: 10, group: "Points",
+            about: "Points for each settlement."
+        }
+        city_points {
+            label: "City points", default: 2, min: 0, max: 10, group: "Points",
+            about: "Points for each city."
+        }
+        longest_road_points {
+            label: "Longest Road points", default: 2, min: 0, max: 10, group: "Points",
+            about: "Points for the award."
+        }
+        largest_army_points {
+            label: "Largest Army points", default: 2, min: 0, max: 10, group: "Points",
+            about: "Points for the award."
+        }
+        /// Points each Victory Point card is worth.
+        vp_card_points {
+            label: "Victory Point card points", default: 1, min: 0, max: 10, group: "Points",
+            about: "Points for each Victory Point card."
+        }
+        /// Shortest road that can hold Longest Road.
+        longest_road_min {
+            label: "Longest Road minimum", default: 5, min: 2, max: 20, group: "Awards",
+            about: "Shortest road that can hold the award."
+        }
+        /// Fewest knights that can hold Largest Army.
+        largest_army_min {
+            label: "Largest Army minimum", default: 3, min: 1, max: 20, group: "Awards",
+            about: "Fewest Knights that can hold the award."
+        }
+        max_roads {
+            label: "Max roads", default: 15, min: 10, max: 50, group: "Pieces and supply",
+            about: "Road pieces per player (bridges use them too)."
+        }
+        max_settlements {
+            label: "Max settlements", default: 5, min: 1, max: 25, group: "Pieces and supply",
+            about: "Settlement pieces per player."
+        }
+        max_cities {
+            label: "Max cities", default: 4, min: 0, max: 25, group: "Pieces and supply",
+            about: "City pieces per player."
+        }
+        /// Size of the development card deck (split in the standard proportions).
+        dev_cards {
+            label: "Development cards", default: 25, min: 0, max: 99, group: "Pieces and supply",
+            about: "Size of the deck, in the standard proportions."
+        }
+        /// Cards of each resource in the bank at the start.
+        resource_max {
+            label: "Max of each resource", default: 19, min: 1, max: 99, group: "Pieces and supply",
+            about: "Cards of each resource in the bank."
+        }
+        /// Settlements (each with one road) every player places during setup.
+        starting_settlements {
+            label: "Starting settlements", default: 2, min: 1, max: 5, group: "Setup",
+            about: "Settlements (each with a road) every player places in setup."
+        }
+        /// How many rolls of the dice make the time between rolls grow by one second (only with `variable_speed`).
+        speed_step_rolls {
+            label: "Rolls per roll timer increase", default: 10, min: 1, max: 99, group: "Speed mode",
+            about: "With the variable roll timer: rolls of the dice between two rises of 1 second."
+        }
+        /// The longest the time between two rolls can grow to, in seconds (only with `variable_speed`; never below
+        /// `SPEED_ROLL_SECS`, where it starts).
+        speed_roll_cap_secs {
+            label: "Roll timer cap", default: 20, min: SPEED_ROLL_SECS as u8, max: 99, group: "Speed mode",
+            about: "With the variable roll timer: the longest the time between rolls can reach, in seconds."
+        }
+        /// After a 7, players holding MORE than this many cards discard half. With `variable_discard` this is
+        /// the limit the game starts with.
+        discard_limit {
+            label: "Card discard limit", default: 7, min: 1, max: 50, group: "Robber and trading",
+            about: "After a 7, players holding more than this discard half."
+        }
+        /// How many rolls of the dice make the discard limit rise by one (only with `variable_discard`).
+        discard_step_rolls {
+            label: "Rolls per discard limit increase", default: 10, min: 1, max: 99, group: "Robber and trading",
+            about: "With the variable limit: rolls of the dice between two rises of 1."
+        }
+        /// The highest the discard limit can climb to (only with `variable_discard`; never below `discard_limit`).
+        discard_limit_cap {
+            label: "Discard limit cap", default: 10, min: 1, max: 50, group: "Robber and trading",
+            about: "With the variable limit: the highest it can reach. Not below the discard limit."
+        }
+        /// Resources given to the bank per card received (harbours can only improve on this).
+        bank_ratio {
+            label: "Bank trade ratio", default: 4, min: 1, max: 8, group: "Robber and trading",
+            about: "Cards given to the bank for one card; harbours can only improve on it."
+        }
+    }
+    switches {
+        /// The discard limit rises as the game goes on: by one after every `discard_step_rolls` rolls of the dice
+        /// (every roll of the game counts, whoever rolls it), until it reaches `discard_limit_cap`.
+        variable_discard,
+        /// The Alchemist development card is in the deck. Played at the start of a turn, before the dice are
+        /// rolled, it lets its owner choose what the dice show. See `Game::do_alchemist`. Not played in Speed
+        /// mode, which has no turns to start, so the deck is the standard one there whatever this says.
+        alchemist,
+        /// Robber can't go on a hex touching a player with `Settings::friendly_robber_max_vp` or fewer points
+        /// (what every player starts the game with, so it follows the starting settlements setting).
+        friendly_robber,
+        /// Players may build bridges: a road over a narrow stretch of water between two land corners
+        /// (`Edge::bridge`). A bridge costs `COST_BRIDGE`, uses one of the player's road pieces and counts
+        /// as one road for Longest Road.
+        bridges,
+        /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
+        /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
+        speed,
+        /// Speed mode only: the time between two rolls grows as the game goes on, by one second after every
+        /// `speed_step_rolls` rolls of the dice, until it reaches `speed_roll_cap_secs`.
+        variable_speed,
     }
 }
 
@@ -117,6 +226,21 @@ fn in_range(label: &str, v: u8, lo: u8, hi: u8) -> Result<(), String> {
     }
 }
 
+/// The numbers `Settings::changes` doesn't list one by one: the bank ratio has its own wording, and the steps and caps
+/// of the two variable timers matter only inside the line about the timer they belong to.
+const LOGGED_ELSEWHERE: &[&str] = &["bank_ratio", "discard_step_rolls", "discard_limit_cap", "speed_step_rolls", "speed_roll_cap_secs"];
+
+/// The table of numeric settings as Markdown, for the "Game settings" section of `docs/Rules.md` (a test keeps the file
+/// in step with it: see `tests::settings`).
+#[cfg(test)]
+pub(crate) fn rules_table() -> String {
+    let mut t = String::from("| Setting (`Settings` field) | Default | Allowed | What it does |\n|---|---|---|---|\n");
+    for n in NUM_SETTINGS {
+        t.push_str(&format!("| {} (`{}`) | {} | {} to {} | {} |\n", n.label, n.key, n.default, n.min, n.max, n.about));
+    }
+    t
+}
+
 impl Settings {
     /// Friendly Robber protects players with this many visible points or fewer: the points every player has
     /// once setup is over (the starting settlements, at the settlement value), so nobody is fair game for
@@ -125,32 +249,16 @@ impl Settings {
         self.starting_settlements as usize * self.settlement_points as usize
     }
 
-    /// Reject out-of-range values and combinations that cannot be played.
+    /// Reject out-of-range values (every number against its row in `NUM_SETTINGS`) and combinations that cannot be
+    /// played. The rules that relate one setting to another live here and only here: the lobby shows this message
+    /// instead of checking them again.
     pub fn validate(&self) -> Result<(), String> {
-        in_range("Points to win", self.points_to_win, 3, 99)?;
-        in_range("Card discard limit", self.discard_limit, 1, 50)?;
-        in_range("Rolls per discard limit increase", self.discard_step_rolls, 1, 99)?;
-        in_range("Discard limit cap", self.discard_limit_cap, 1, 50)?;
+        for n in NUM_SETTINGS {
+            in_range(n.label, (n.get)(self), n.min, n.max)?;
+        }
         if self.variable_discard && self.discard_limit_cap < self.discard_limit {
             return Err("The discard limit cap can't be lower than the starting discard limit".into());
         }
-        in_range("Max roads", self.max_roads, 1, 50)?;
-        in_range("Max cities", self.max_cities, 0, 20)?;
-        in_range("Max settlements", self.max_settlements, 1, 20)?;
-        in_range("Development cards", self.dev_cards, 0, 60)?;
-        in_range("Max of each resource", self.resource_max, 1, 99)?;
-        in_range("Settlement points", self.settlement_points, 0, 10)?;
-        in_range("City points", self.city_points, 0, 10)?;
-        in_range("Longest Road points", self.longest_road_points, 0, 10)?;
-        in_range("Largest Army points", self.largest_army_points, 0, 10)?;
-        in_range("Victory Point card points", self.vp_card_points, 0, 10)?;
-        in_range("Longest Road minimum", self.longest_road_min, 2, 20)?;
-        in_range("Largest Army minimum", self.largest_army_min, 1, 20)?;
-        in_range("Starting settlements", self.starting_settlements, 1, 5)?;
-        in_range("Bank trade ratio", self.bank_ratio, 1, 8)?;
-        in_range("Rolls per roll timer increase", self.speed_step_rolls, 1, 99)?;
-        // (The cap is where the timer stops growing from `SPEED_ROLL_SECS`, so it can't be lower than that.)
-        in_range("Roll timer cap", self.speed_roll_cap_secs, SPEED_ROLL_SECS as u8, 99)?;
         if self.starting_settlements > self.max_settlements {
             return Err("Starting settlements can't exceed max settlements".into());
         }
@@ -218,30 +326,17 @@ impl Settings {
         Ok(())
     }
 
-    /// "Label value" for each setting that differs from the standard choice (for the game log).
+    /// "label value" (the row's label in lowercase) for each number that differs from the standard choice, then a phrase
+    /// for each switch that is on (for the game log).
     pub fn changes(&self) -> Vec<String> {
         let d = Settings::default();
         let mut v = vec![];
-        let mut num = |label: &str, now: u8, std: u8| {
-            if now != std {
-                v.push(format!("{label} {now}"));
+        for n in NUM_SETTINGS {
+            let now = (n.get)(self);
+            if now != n.default && !LOGGED_ELSEWHERE.contains(&n.key) {
+                v.push(format!("{} {now}", n.label.to_lowercase()));
             }
-        };
-        num("points to win", self.points_to_win, d.points_to_win);
-        num("discard limit", self.discard_limit, d.discard_limit);
-        num("max roads", self.max_roads, d.max_roads);
-        num("max cities", self.max_cities, d.max_cities);
-        num("max settlements", self.max_settlements, d.max_settlements);
-        num("development cards", self.dev_cards, d.dev_cards);
-        num("cards per resource", self.resource_max, d.resource_max);
-        num("settlement points", self.settlement_points, d.settlement_points);
-        num("city points", self.city_points, d.city_points);
-        num("Longest Road points", self.longest_road_points, d.longest_road_points);
-        num("Largest Army points", self.largest_army_points, d.largest_army_points);
-        num("Victory Point card points", self.vp_card_points, d.vp_card_points);
-        num("Longest Road minimum", self.longest_road_min, d.longest_road_min);
-        num("Largest Army minimum", self.largest_army_min, d.largest_army_min);
-        num("starting settlements", self.starting_settlements, d.starting_settlements);
+        }
         if self.bank_ratio != d.bank_ratio {
             v.push(format!("bank trade {}:1", self.bank_ratio));
         }

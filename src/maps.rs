@@ -5,6 +5,8 @@
 //! `map_loader`); the lobby lists whatever is in it and a game is started from an entry's `MapDef`.
 //! Uploaded maps live in memory only: they are gone when the server stops, and at most `MAX_UPLOADS` are kept.
 //!
+//! Each room has a registry of its own, copied from the server's when the room opens (`fork`), so uploads belong to a room.
+//!
 //! It is shared as `SharedMaps`, an `Arc<RwLock<..>>` of its own. That keeps it apart from the room's lock:
 //! looking a map up, or validating and adding an uploaded one, never makes a player's move wait, and a slow
 //! upload never holds up the table. (Validating happens before the lock is taken; the lock is only held to
@@ -106,7 +108,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// The maps, in the order the lobby shows them: the built-in ones first, then the rest as they were added.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MapRegistry {
     entries: Vec<MapEntry>,
 }
@@ -190,6 +192,15 @@ pub type SharedMaps = Arc<RwLock<MapRegistry>>;
 /// A new shared registry holding the built-in maps.
 pub fn shared_with_builtins() -> SharedMaps {
     Arc::new(RwLock::new(MapRegistry::with_builtins()))
+}
+
+/// A registry of its own that starts as a copy of `maps`: the same entries, which share their map definitions, so it costs
+/// a list of pointers. Every room is given one of these (the server keeps the built-in maps and the maps folder in one
+/// that it never plays on), so a map uploaded to one room is listed in that room only, uses up that room's uploads, and
+/// goes when that room does.
+pub fn fork(maps: &SharedMaps) -> SharedMaps {
+    let registry = maps.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    Arc::new(RwLock::new(registry.clone()))
 }
 
 /// Look a map up by id. Holds the registry's lock only for the lookup. A panic elsewhere while the lock was
@@ -489,5 +500,24 @@ mod tests {
             serde_json::json!({ "id": "earth", "name": "Earth", "author": "", "hexes": 81, "players_min": 2, "players_max": 12, "builtin": true })
         );
         assert!(json.get("recommended_settings").is_none(), "no suggestion, no key");
+    }
+
+    #[test]
+    fn a_fork_starts_as_a_copy_and_then_goes_its_own_way() {
+        let original = shared_with_builtins();
+        original.write().unwrap().insert("folder-map", MapSource::Folder, flower()).expect("a fresh id");
+        let copy = fork(&original);
+        assert_eq!(ids(&copy), ids(&original), "everything the server has is there to begin with");
+
+        // an upload to the copy is the copy's alone, and uses up the copy's uploads, not the original's
+        copy.write().unwrap().insert("user:one", MapSource::Upload, flower()).expect("a fresh id");
+        assert!(ids(&copy).contains(&"user:one".to_string()));
+        assert!(!ids(&original).contains(&"user:one".to_string()));
+        assert_eq!(copy.read().unwrap().count(MapSource::Upload), 1);
+        assert_eq!(original.read().unwrap().count(MapSource::Upload), 0);
+
+        // and a map added to the original later is not in a copy made before it
+        original.write().unwrap().insert("later", MapSource::Folder, flower()).expect("a fresh id");
+        assert!(!ids(&copy).contains(&"later".to_string()));
     }
 }
