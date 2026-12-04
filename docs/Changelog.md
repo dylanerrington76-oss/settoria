@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.02]
+- several games at once: create a room to get a four-letter code and a link to share, and friends join with it. Each room is its own table with its own host, and closes when the last person leaves
+
 ### [v2026.12.01]
 - map editor: added forest, pasture, fields, mountains and hills hexes, so a resource can be placed exactly where you want it
 - the log shows a big haul as a count (like 7x ore) instead of a long row of cards

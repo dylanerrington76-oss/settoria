@@ -177,7 +177,7 @@ fn hex_value_with(g: &Game, hex: usize, pip: i32) -> i32 {
     let h = &g.board.hexes[hex];
     let value = pips(h.number) * pip;
     if h.terrain.is_volcano() {
-        value / 2
+        value
     } else if h.terrain.is_gold() || h.terrain.resource().is_some() {
         value
     } else {
@@ -1538,7 +1538,7 @@ mod tests {
 
     #[test]
     fn bots_play_with_odd_rules() {
-        let odd = Settings { points_to_win: 8, friendly_robber: true, starting_settlements: 3, bank_ratio: 2, max_roads: 8, dev_cards: 0, city_points: 1, ..Settings::default() };
+        let odd = Settings { points_to_win: 8, friendly_robber: true, starting_settlements: 3, bank_ratio: 2, max_roads: 10, dev_cards: 0, city_points: 1, ..Settings::default() };
         check_games("standard/3 odd rules", || start(3, "standard", odd, |_| {}));
     }
     #[test]

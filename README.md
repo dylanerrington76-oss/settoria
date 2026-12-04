@@ -1,6 +1,6 @@
 # Settoria
 
-Settoria for 2 to 8 players on a local network, on the standard board or on custom maps. Everyone plays in a browser; one
+Settoria for 2 to 12 players on a local network, on the standard board or on custom maps. Everyone plays in a browser; one
 computer runs the server.
 
 - **2 to 8 players**, with CPU players to fill empty seats.
@@ -23,9 +23,12 @@ The server prints two addresses:
     This computer:  http://localhost:3000
     Other devices:  http://192.168.x.x:3000   <- share this one
 
-Everyone opens the address in a browser, enters a name, picks a color and takes a seat. The first player to join is the
-host. The host picks the **map** and the **turn timer**, can change any of the **game rules**, adds **bots** if people are
-short, and presses **Start**. Maps meant for another number of players than are seated are greyed out, so 5 to 8 players
+Everyone opens the address in a browser. One person enters a name, picks a color and presses **Create a room**, which
+gives the room a four-letter code (and a link, `/r/ABCD`, to send round); the others open that link, or type the code
+under "Or join a room with its code", then pick a name and color and take a seat. The person who created the room is the
+host. Several rooms can play at the same time, and a room closes when the last person leaves it. The host picks the
+**map** and the **turn timer**, can change any of the **game rules**, adds **bots** if people are short, and presses
+**Start**. Maps meant for another number of players than are seated are greyed out, so 5 to 8 players
 play on Earth or USA.
 
 ### With Docker

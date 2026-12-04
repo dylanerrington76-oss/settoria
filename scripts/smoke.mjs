@@ -1,23 +1,27 @@
-// End-to-end smoke test: 3 websocket clients play through setup and several turns.
+// End-to-end smoke test: 3 websocket clients play through setup and several turns, in a room of their own.
 // Usage: node scripts/smoke.mjs [port]   (server must be running)
 import { legalOf } from './legal.mjs';
 const port = process.argv[2] ?? '3000';
 const url = `ws://localhost:${port}/ws`;
+// The first client opens a room (`create_room`) and every later one joins it by its code (`/ws?room=CODE`).
+let room = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };
 
 class Client {
   constructor(name, color) { this.name = name; this.color = color; this.token = null; this.last = null; this.maps = []; this.errors = []; }
-  connect() {
+  connect(inRoom = room) {
     return new Promise((resolve) => {
-      this.ws = new WebSocket(url);
+      this.ws = new WebSocket(inRoom ? `${url}?room=${inRoom}` : url);
       this.ws.onopen = () => {
-        this.ws.send(JSON.stringify({ type: 'join', name: this.name, color: this.color, token: this.token }));
+        const join = { name: this.name, color: this.color };
+        this.ws.send(JSON.stringify(inRoom ? { type: 'join', ...join, token: this.token } : { type: 'create_room', ...join }));
         resolve();
       };
       this.ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
-        if (m.type === 'welcome') this.token = m.token;
+        if (m.type === 'room_created') this.room = m.code;
+        else if (m.type === 'welcome') this.token = m.token;
         else if (m.type === 'maps') this.maps = m.maps;
         else if (m.type === 'map_added') this.maps.push(m.map);
         else if (m.type === 'error') { this.errors.push(m.message); this.lastError = m; }
@@ -32,14 +36,37 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 // Ann and Ben pick colors; Cy sends none and gets the first free palette color (orange is taken).
 const clients = [new Client('Ann', '#000000'), new Client('Ben', '#7bafd4'), new Client('Cy')];
-for (const c of clients) { await c.connect(); await sleep(60); }
+await clients[0].connect(); await sleep(100);
+room = clients[0].room;
+assert(/^[A-HJ-NP-Z]{4}$/.test(room), 'create_room answers with a four-letter code: ' + room);
+for (const c of clients.slice(1)) { await c.connect(); await sleep(60); }
 assert(clients[0].last.type === 'lobby' && clients[0].last.players.length === 3, 'lobby has 3 players');
+assert(clients[0].last.you === 0 && clients[1].last.you === 1, 'whoever opened the room is the host');
 assert(
   clients[0].last.players.map((p) => p.color).join() === '#000000,#7BAFD4,#FE5100',
   'lobby colors: chosen ones canonicalised, default is first free: ' + clients[0].last.players.map((p) => p.color),
 );
-const lobbyInfo = await (await fetch(`http://localhost:${port}/api/lobby`)).json();
+const lobbyInfo = await (await fetch(`http://localhost:${port}/api/lobby?room=${room}`)).json();
 assert(lobbyInfo.taken.length === 3 && lobbyInfo.taken.includes('#000000'), '/api/lobby lists taken colors');
+assert((await fetch(`http://localhost:${port}/api/lobby?room=ZZZZ`)).status === 404, '/api/lobby says 404 for a room that is not open');
+
+// ---- rooms are separate tables ---------------------------------------------------------------
+{
+  const other = new Client('Zed', '#000000'); await other.connect(null); await sleep(100); // black is taken in the first room, not here
+  assert(other.room && other.room !== room, 'a second room has a code of its own');
+  assert(other.last.type === 'lobby' && other.last.players.length === 1 && other.last.you === 0, 'the second room has only its creator, as host');
+  assert(clients[0].last.players.length === 3, 'the first room did not hear of it');
+  other.send({ type: 'set_timer', mode: 'slow' }); await sleep(100);
+  assert(clients[0].last.timer === 'normal', 'a timer chosen in one room is not chosen in the other');
+  const lost = new Client('Lost'); await lost.connect('ZZZZ'); await sleep(150);
+  assert(lost.lastError?.code === 'no_such_room', 'a room that is not open is refused with no_such_room');
+  lost.ws.close();
+  // the last person to leave closes the room
+  const code = other.room; other.ws.close(); await sleep(200);
+  const again = new Client('Again'); await again.connect(code); await sleep(150);
+  assert(again.lastError?.code === 'no_such_room', 'a room is gone when its last person leaves');
+  again.ws.close();
+}
 
 // a taken or unknown color is refused, and the refused client is not seated
 const dup = new Client('Dup', '#000000'); await dup.connect(); await sleep(60);

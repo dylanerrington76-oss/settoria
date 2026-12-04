@@ -60,9 +60,9 @@ The id of a map is its file name without `.json`, made safe (`My Map.json` is `m
 taken (by a built-in map, or by another file) a number is added: `earth.json` holding a map called "Earth" loads as
 `earth-2`, "Earth (2)". Names are compared without regard to case.
 
-**By upload.** The host can add a map while the server runs with `POST /api/maps` (see
-[Protocol](Protocol.md#adding-a-map-http)). Uploaded maps are kept in memory only, so they are gone when the server
-stops, and at most 10 can be uploaded between restarts.
+**By upload.** The host can add a map while the server runs with `POST /api/maps?room=CODE` (see
+[Protocol](Protocol.md#adding-a-map-http)). An uploaded map belongs to the room it was uploaded to: only that table sees it,
+and it goes when the room closes (or the server stops). At most 10 can be uploaded to one room.
 
 Whichever way a map arrives, its `name` and `author` are at most 32 characters of plain text (no line breaks, control
 characters or invisible characters), because the lobby shows them in small buttons.

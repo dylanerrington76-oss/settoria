@@ -64,8 +64,9 @@ folder (`web/vite.config.ts`).
 | `cd web && node scripts/legal-test.mjs` | Where the client lets you build or move the robber (`legal.ts`, a port of the server's `legal.rs`): hand-made positions and random ones on every map, checked against a second, plainer version of the rules | Node 22.18+ |
 | `cd web && node scripts/board-geometry-test.mjs` | The browser's corner and side numbering against the server's | Node 22.18+ |
 | `UPDATE_GOLDEN=1 cargo test --release golden` | Not a check: rewrites `web/scripts/board-golden.json` after you changed the board geometry **on purpose**; change `web/src/boardGeometry.ts` to match, and the test above shows whether you did | Rust |
-| `node scripts/smoke.mjs [port]` | End to end: three WebSocket clients play through setup and several turns | a running server |
-| `node scripts/timer.mjs [port]` | End to end, about 12 seconds: the 10 s auto-roll and the clock accounting | a **fresh** server (an empty table) |
+| `cd web && node scripts/room-test.mjs` | Room codes, the `/r/CODE` address, a tab's seat kept per room, and a map sent to the right room | Node 22.18+ |
+| `node scripts/smoke.mjs [port]` | End to end: three WebSocket clients open a room and play through setup and several turns; a second room is separate; a closed room is gone | a running server |
+| `node scripts/timer.mjs [port]` | End to end, about 12 seconds: the 10 s auto-roll and the clock accounting, in a room of its own | a running server |
 | `docker compose --profile test run --rm tests` | `cargo test --release` in the image the server is built in | Docker |
 
 Notes:

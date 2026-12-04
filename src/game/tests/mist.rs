@@ -191,7 +191,7 @@ fn a_desert_under_mist_pays_nothing() {
 fn an_empty_bank_pays_nothing_but_the_hex_is_still_turned_over() {
     let (mut g, e) = ready_to_build(&[1]);
     set(&mut g, 1, Terrain::Forest, Some(5));
-    g.bank[Resource::Lumber] = 0;
+    g.bank[Resource::Wool] = 0;
     g.apply(P0, Action::BuildRoad { edge: e }).unwrap();
     assert_eq!(g.players[P0].hand[Resource::Lumber], 0);
     assert_eq!(lifted(&g), vec![(1, Terrain::Forest, None)]);

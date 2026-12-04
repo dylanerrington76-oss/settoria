@@ -5,7 +5,7 @@
 //!
 //! | File | What it holds |
 //! |---|---|
-//! | `settings.rs` | `Settings`: the rules the host can change, and their ranges |
+//! | `settings.rs` | `Settings` and `NUM_SETTINGS`: the rules the host can change, and each number's default, range and label |
 //! | `setup.rs` | the constructors, and the setup phase (starting settlements and roads) |
 //! | `action.rs` | `Action` and `Game::apply`, the one place every request is checked |
 //! | `turn.rs` | whose turn it is, the dice, production, ending the turn |
@@ -48,7 +48,7 @@ pub use build::{COST_BRIDGE, COST_CITY, COST_ROAD, COST_SETTLEMENT};
 pub use clock::{ClockKind, TimerMode};
 pub use dev_cards::COST_DEV;
 pub use player::{PALETTE, palette_color};
-pub use settings::Settings;
+pub use settings::{NumSetting, Settings, NUM_SETTINGS};
 pub use trade::Reply;
 pub use view::{GameView, LOG_WINDOW};
 use clock::Clock;

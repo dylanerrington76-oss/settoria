@@ -9,6 +9,7 @@ mod map_files;
 mod map_loader;
 mod maps;
 mod patch;
+mod rooms;
 mod types;
 mod validate;
 
@@ -17,7 +18,7 @@ use axum::{
     extract::{
         rejection::BytesRejection,
         ws::{Message, WebSocket, WebSocketUpgrade},
-        DefaultBodyLimit, State,
+        DefaultBodyLimit, Query, State,
     },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware,
@@ -26,10 +27,11 @@ use axum::{
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
-use game::{palette_color, Action, Game, Phase, Settings, TimerMode, PALETTE};
+use game::{palette_color, Action, Game, NumSetting, Phase, Settings, TimerMode, NUM_SETTINGS, PALETTE};
 use log_event::LogEvent;
 use maps::SharedMaps;
 use rand::Rng;
+use rooms::{CreateError, RoomCode, Table};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -38,13 +40,19 @@ use tower_http::services::{ServeDir, ServeFile};
 use types::{PerPlayer, PlayerId};
 
 type Tx = UnboundedSender<String>;
+/// One room, behind a lock of its own.
 type Shared = Arc<Mutex<Room>>;
+/// Every open room by its code (`Arc<Mutex<HashMap<RoomCode, Arc<Mutex<Room>>>>>`, see rooms.rs).
+type Rooms = rooms::Rooms<Room>;
 
 /// Seats at the table (the engine's limit; a map can allow fewer, see `PlayerRange`).
 const MAX_PLAYERS: usize = map_def::MAX_PLAYERS;
 
 /// The host is whoever sits in the first seat; every host-only message checks for it.
 const HOST: PlayerId = PlayerId::new(0);
+
+/// What a connection is told when the room it asks for isn't there: one that never was and one that has closed look alike.
+const NO_SUCH_ROOM: &str = "There is no room with that code. It may have closed.";
 
 /// Messages for joining and managing the room (everything else is a game `Action`).
 #[derive(Deserialize)]
@@ -60,6 +68,15 @@ enum Control {
         delta: bool,
     },
     /// A client that was sent patches and has lost track of them asks for the whole view again.
+    /// The first message on a connection that came without `?room=`: opens a new room and seats the sender in it, as its
+    /// host. The fields are those of `join`, less the token (there is no seat to take back). The answer is
+    /// `room_created`, then what a `join` is answered with.
+    CreateRoom {
+        name: String,
+        color: Option<String>,
+        #[serde(default)]
+        delta: bool,
+    },
     Resync,
     Start,
     /// Host only, before the game starts: pick the turn timer mode.
@@ -93,7 +110,9 @@ struct LobbyPlayer {
 
 /// How the table stands before a game starts, as one seat sees it. `map` is the id of the chosen map. The maps the host
 /// can choose from are not part of it: they are sent once, when a seat joins (`ServerMsg::Maps`), and one more at a time
-/// as they are added (`ServerMsg::MapAdded`), so a change to the lobby never carries them.
+/// as they are added (`ServerMsg::MapAdded`), so a change to the lobby never carries them. `setting_specs` is the table of
+/// numeric settings (`NUM_SETTINGS`) that the lobby's form is drawn from: it never changes, so it adds nothing to a lobby
+/// patch, but it is part of every whole lobby.
 ///
 /// It is both the body of a `lobby` message and, as JSON, what a seat that asks for patches keeps of the lobby
 /// (`Seat::lobby`), so the next change can be sent as the difference (`update_lobby`).
@@ -104,11 +123,14 @@ struct LobbyView<'a> {
     timer: TimerMode,
     settings: Settings,
     map: &'a str,
+    setting_specs: &'static [NumSetting],
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMsg<'a> {
+    /// Answer to `create_room`: the code that others give as `/ws?room=CODE` (or in the address, `/r/CODE`) to join.
+    RoomCreated { code: &'a str },
     Welcome { token: &'a str },
     /// The whole lobby. A seat that asked for patches is sent one first, and again whenever it asks (`resync`) or a
     /// game has been played since; the changes after it come as `LobbyPatch`. A seat that didn't ask is sent one each time.
@@ -121,6 +143,9 @@ enum ServerMsg<'a> {
     Maps { maps: &'a [maps::MapInfo] },
     /// One map that has just been uploaded (`POST /api/maps`): the client puts it at the end of the list it holds.
     MapAdded { map: &'a maps::MapInfo },
+    /// The table of numeric settings (`NUM_SETTINGS`). Sent to everyone who joins or rejoins, right after `maps`, so a
+    /// seat that comes back to a game in progress (and is never sent a lobby) can still label the rules. The lobby carries it too.
+    SettingSpecs { specs: &'static [NumSetting] },
     /// The whole view, board and log included. A seat that asked for patches is sent one first (`seq` 0) and
     /// again whenever it asks (`resync`) or reconnects; it counts the patches after it from there. A seat that
     /// didn't ask is sent one each time, with no `seq`.
@@ -140,7 +165,7 @@ enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         log: Option<&'a [LogEvent]>,
     },
-    /// `code` lets the client react to specific failures (e.g. `color_taken`).
+    /// `code` lets the client react to specific failures (`color_taken`, `no_such_room`, `no_room`).
     Error {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -299,7 +324,7 @@ fn update_seat(seat: &mut Seat, mut view: game::GameView<'_>) {
 
 /// Tell one seat how the lobby stands. A seat that didn't ask for patches is sent the whole lobby. One that did is
 /// sent it the first time, and after that only what changed since the last message, or nothing at all if nothing did.
-/// (The lobby is a few hundred bytes now that it carries no maps, but a seat that asks for patches is sent only the
+/// (The lobby is a few KB, most of it the table of settings, but a seat that asks for patches is sent only the
 /// part of it that moved: a timer or a rule being set, a player's connection coming and going.)
 fn update_lobby(seat: &mut Seat, view: LobbyView<'_>) {
     let Some(tx) = seat.tx.clone() else { return };
@@ -321,7 +346,8 @@ fn update_lobby(seat: &mut Seat, view: LobbyView<'_>) {
     seat.lobby = Some(state);
 }
 
-/// The single in-memory table. Nothing here is ever written to disk.
+/// One table: its seats, the lobby choices and the game. There is one for each room code (see `Rooms`), each behind its
+/// own lock. Nothing here is ever written to disk.
 struct Room {
     seats: PerPlayer<Seat>,
     game: Option<Game>,
@@ -336,19 +362,41 @@ struct Room {
     maps: SharedMaps,
     /// Moves the bots' seats in the game in progress, at a pace people can follow. Started afresh with each game.
     bots: bot::Driver,
+    /// Set when the room has been taken off the list of rooms (`Table::close`). Whoever still holds it, such as a
+    /// connection that looked it up a moment before, is told so instead of being seated at a table nobody can find.
+    closed: bool,
 }
 
-impl Default for Room {
-    fn default() -> Room {
+impl Room {
+    /// An empty table that can play on the maps in `maps`.
+    fn new(maps: SharedMaps) -> Room {
         Room {
             seats: PerPlayer::new(),
             game: None,
             timer: TimerMode::default(),
             settings: Settings::default(),
             map: builtin::DEFAULT_MAP.to_string(),
-            maps: maps::shared_with_builtins(),
+            maps,
             bots: bot::Driver::new(Instant::now(), &mut rand::thread_rng()),
+            closed: false,
         }
+    }
+}
+
+impl Default for Room {
+    fn default() -> Room {
+        Room::new(maps::shared_with_builtins())
+    }
+}
+
+impl Table for Room {
+    /// Nobody is connected. (A bot has no connection, and a table of bots plays on for nobody.)
+    fn is_abandoned(&self) -> bool {
+        self.seats.iter().all(|s| s.tx.is_none())
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
     }
 }
 
@@ -398,6 +446,11 @@ impl Room {
         send(tx, &ServerMsg::Maps { maps: &maps::infos(&self.maps) });
     }
 
+    /// Tell one connection the table of numeric settings (see `ServerMsg::SettingSpecs`).
+    fn send_specs(&self, tx: &Tx) {
+        send(tx, &ServerMsg::SettingSpecs { specs: NUM_SETTINGS });
+    }
+
     /// Tell everyone at the table about a map that has just been added, whether they are in the lobby or in a game:
     /// a game doesn't need the list, but the table comes back to a lobby that does.
     fn announce_map(&self, info: &maps::MapInfo) {
@@ -419,7 +472,7 @@ impl Room {
             let seat = &mut self.seats[i];
             // Whatever game comes next starts with a whole view, board and all.
             seat.synced = None;
-            let view = LobbyView { you: i, players: &players, timer: self.timer, settings: self.settings, map: &self.map };
+            let view = LobbyView { you: i, players: &players, timer: self.timer, settings: self.settings, map: &self.map, setting_specs: NUM_SETTINGS };
             update_lobby(seat, view);
         }
     }
@@ -460,7 +513,11 @@ impl Room {
     }
 
     fn handle(&mut self, tx: &Tx, token: &mut Option<String>, msg: ClientMsg) {
+        if self.closed {
+            return send(tx, &ServerMsg::Error { message: NO_SUCH_ROOM.into(), code: Some("no_such_room") });
+        }
         match msg {
+            ClientMsg::Control(Control::CreateRoom { .. }) => error(tx, "You are already in a room"),
             ClientMsg::Control(Control::Join { name, color, token: old, delta }) => {
                 if token.is_some() {
                     return;
@@ -475,6 +532,7 @@ impl Room {
                     *token = Some(self.seats[i].token.clone());
                     send(tx, &ServerMsg::Welcome { token: &self.seats[i].token });
                     self.send_maps(tx);
+                    self.send_specs(tx);
                     self.broadcast();
                     return;
                 }
@@ -524,6 +582,7 @@ impl Room {
                 });
                 send(tx, &ServerMsg::Welcome { token: &t });
                 self.send_maps(tx);
+                self.send_specs(tx);
                 *token = Some(t);
                 self.broadcast();
             }
@@ -651,8 +710,11 @@ impl Room {
                     return error(tx, "The game has already started");
                 }
                 if let Err(e) = settings.validate() {
-                    // Tell everyone the real values again so the host's form snaps back.
+                    // Tell everyone the real values again so the host's form snaps back. A seat that is sent patches
+                    // would hear nothing (the lobby is as it was) and keep the refused value in its form, so it is
+                    // sent the whole lobby: the lobby has no check of its own that could have caught this first.
                     error(tx, e);
+                    self.seats[me].lobby = None;
                     return self.broadcast();
                 }
                 self.settings = settings;
@@ -715,8 +777,9 @@ impl Room {
         } else {
             self.seats.remove(i);
         }
-        if self.seats.iter().all(|s| s.tx.is_none()) {
-            // Everyone left: forget the game entirely.
+        if self.is_abandoned() {
+            // Everyone left: forget the game entirely. (The connection that left last then takes the room off the list:
+            // see `handle_socket`.)
             self.seats.clear();
             self.game = None;
             self.timer = TimerMode::default();
@@ -736,9 +799,73 @@ struct LobbyInfo {
     taken: Vec<&'static str>,
 }
 
-async fn lobby_info(State(room): State<Shared>) -> axum::Json<LobbyInfo> {
-    let room = room.lock().unwrap();
-    axum::Json(LobbyInfo { taken: room.seats.iter().map(|s| s.color).collect() })
+/// Which room an HTTP request or a WebSocket is about: `?room=ABCD`.
+#[derive(Deserialize, Default)]
+struct RoomQuery {
+    room: Option<String>,
+}
+
+/// Everything the handlers share: the open rooms, and the maps that a new room starts from.
+#[derive(Clone)]
+struct AppState {
+    rooms: Rooms,
+    /// The built-in maps and those from the maps folder, as read at startup. Nobody plays on this registry: each new room
+    /// is given a copy of it (`maps::fork`), so what is uploaded to a room stays in that room.
+    maps: SharedMaps,
+}
+
+impl AppState {
+    fn new(maps: SharedMaps) -> AppState {
+        AppState { rooms: Rooms::default(), maps }
+    }
+
+    /// The room with this code (as a person typed it), if it is open.
+    fn room(&self, code: &str) -> Option<(RoomCode, Shared)> {
+        let code = RoomCode::parse(code)?;
+        let room = self.rooms.get(&code)?;
+        Some((code, room))
+    }
+
+    /// Open an empty room under a new random code, and start its clock. Needs a running tokio runtime.
+    fn open_room(&self) -> Result<(RoomCode, Shared), CreateError> {
+        let room = Room::new(maps::fork(&self.maps));
+        let (code, room) = self.rooms.create(room, || RoomCode::random(|n| rand::thread_rng().gen_range(0..n)))?;
+        spawn_clock(room.clone());
+        Ok((code, room))
+    }
+}
+
+/// Turn timers are enforced here, not in the browser, so a closed tab or a disconnected player is auto-played when their
+/// time runs out. Each room has a clock of its own, which stops when its room is closed, so a room that is slow to answer
+/// holds up nobody else's countdowns.
+fn spawn_clock(room: Shared) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_millis(200));
+        loop {
+            every.tick().await;
+            let mut table = room.lock().unwrap();
+            if table.closed {
+                break;
+            }
+            table.tick();
+        }
+    });
+}
+
+/// The answer for a request about a room that isn't open.
+fn no_such_room() -> Response {
+    refuse(StatusCode::NOT_FOUND, vec![NO_SUCH_ROOM.to_string()])
+}
+
+/// `GET /api/lobby?room=ABCD`: the colors taken in that room, answered `404` if it isn't open. With no `room` nothing is
+/// taken (that is what a page that hasn't picked a room yet needs, and it keeps the answer `200` for the health check).
+async fn lobby_info(State(app): State<AppState>, Query(query): Query<RoomQuery>) -> Response {
+    let Some(code) = query.room.as_deref() else {
+        return Json(LobbyInfo { taken: Vec::new() }).into_response();
+    };
+    let Some((_, room)) = app.room(code) else { return no_such_room() };
+    let taken: Vec<&'static str> = room.lock().unwrap().seats.iter().map(|s| s.color).collect();
+    Json(LobbyInfo { taken }).into_response()
 }
 
 /// The most bytes `POST /api/maps` reads: the size of the biggest map file the server accepts anywhere.
@@ -760,7 +887,9 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     }
 }
 
-/// `POST /api/maps`: the host uploads a map (the body is the map's JSON, at most `MAX_UPLOAD_BYTES`).
+/// `POST /api/maps?room=ABCD`: the host of that room uploads a map (the body is the map's JSON, at most
+/// `MAX_UPLOAD_BYTES`). The map is added to that room's list and no other's. A request that names no room is `400`, one
+/// that names a room that isn't open is `404`.
 ///
 /// The host is the seat holder `seat_of` finds for the token in `Authorization: Bearer <token>` (the token the
 /// server gave them in `welcome`), and it has to be seat 0, as it does for every other host-only message.
@@ -769,7 +898,16 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// Anything else is answered with `{"issues": [..]}` and a status: 401 no known token, 403 not the host,
 /// 413 too big, 422 not a good map (every issue is listed), 409 the upload limit is reached.
 /// Uploaded maps are kept in memory only.
-async fn upload_map(State(room): State<Shared>, headers: HeaderMap, body: Result<Bytes, BytesRejection>) -> Response {
+async fn upload_map(State(app): State<AppState>, Query(query): Query<RoomQuery>, headers: HeaderMap, body: Result<Bytes, BytesRejection>) -> Response {
+    let Some(code) = query.room.as_deref() else {
+        return refuse(StatusCode::BAD_REQUEST, vec!["Say which room the map is for: `POST /api/maps?room=CODE`".to_string()]);
+    };
+    let Some((_, room)) = app.room(code) else { return no_such_room() };
+    upload_map_to(room, headers, body).await
+}
+
+/// `upload_map`, once the room is known.
+async fn upload_map_to(room: Shared, headers: HeaderMap, body: Result<Bytes, BytesRejection>) -> Response {
     // Who is asking? The room's lock is held for this lookup and let go before anything slow happens.
     let maps = {
         let room = room.lock().unwrap();
@@ -822,11 +960,50 @@ async fn upload_map(State(room): State<Shared>, headers: HeaderMap, body: Result
     (StatusCode::CREATED, Json(serde_json::json!({ "id": added.id, "name": added.name, "warnings": added.warnings }))).into_response()
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(room): State<Shared>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, room))
+/// `GET /ws?room=ABCD` joins that room's table. `GET /ws` with no room is for a connection that is about to open one:
+/// its first message is `create_room`.
+async fn ws_handler(ws: WebSocketUpgrade, State(app): State<AppState>, Query(query): Query<RoomQuery>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(socket, app, query.room))
 }
 
-async fn handle_socket(socket: WebSocket, room: Shared) {
+/// `create_room`: open a room and seat this connection in it as the host, answering `room_created` first. Returns the
+/// room, or `None` (after telling the connection why) if there is none: nothing is opened for a color that isn't on the
+/// palette, so a refused request leaves nothing behind.
+fn create_room(app: &AppState, tx: &Tx, token: &mut Option<String>, name: String, color: Option<String>, delta: bool) -> Option<(RoomCode, Shared)> {
+    if color.as_deref().is_some_and(|c| palette_color(c).is_none()) {
+        error(tx, "Unknown color");
+        return None;
+    }
+    let (code, room) = match app.open_room() {
+        Ok(opened) => opened,
+        Err(_) => {
+            error(tx, "The server is hosting as many games as it can. Try again in a little while.");
+            return None;
+        }
+    };
+    send(tx, &ServerMsg::RoomCreated { code: code.as_str() });
+    // A new table has no one in it, so this takes seat 0: the creator is the host. (Nobody else can have the code yet.)
+    room.lock().unwrap().handle(tx, token, ClientMsg::Control(Control::Join { name, color, token: None, delta }));
+    Some((code, room))
+}
+
+async fn handle_socket(mut socket: WebSocket, app: AppState, asked: Option<String>) {
+    // Which room is this connection for? One that came as `?room=CODE` is attached to that room before it says anything.
+    // Without a room it belongs to none yet, and `create_room` gives it one. Either way it never changes rooms.
+    let mut attached: Option<(RoomCode, Shared)> = None;
+    if let Some(code) = asked.as_deref() {
+        attached = app.room(code);
+        if attached.is_none() {
+            // Tell it why, then hang up: a browser can't read the status of a refused upgrade, only that it failed.
+            let refusal = ServerMsg::Error { message: NO_SUCH_ROOM.into(), code: Some("no_such_room") };
+            if let Ok(text) = serde_json::to_string(&refusal) {
+                let _ = socket.send(Message::Text(text)).await;
+            }
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
+    }
+
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
@@ -841,15 +1018,27 @@ async fn handle_socket(socket: WebSocket, room: Shared) {
     while let Some(Ok(msg)) = stream.next().await {
         match msg {
             Message::Text(text) => match serde_json::from_str::<ClientMsg>(&text) {
-                Ok(m) => room.lock().unwrap().handle(&tx, &mut token, m),
+                Ok(ClientMsg::Control(Control::CreateRoom { name, color, delta })) if attached.is_none() => {
+                    attached = create_room(&app, &tx, &mut token, name, color, delta);
+                }
+                // Only this room's lock is taken: another room's game is not waited for.
+                Ok(m) => match &attached {
+                    Some((_, room)) => room.lock().unwrap().handle(&tx, &mut token, m),
+                    None => send(&tx, &ServerMsg::Error { message: "Create a room or join one first".into(), code: Some("no_room") }),
+                },
                 Err(_) => error(&tx, "Unrecognised message"),
             },
             Message::Close(_) => break,
             _ => {}
         }
     }
-    if let Some(t) = token {
-        room.lock().unwrap().disconnect(&t, &tx);
+    if let Some((code, room)) = attached {
+        if let Some(t) = token {
+            room.lock().unwrap().disconnect(&t, &tx);
+        }
+        // The last person to leave closes the room. (A connection that never took a seat can end up here too: it only
+        // closes a room that is empty.)
+        app.rooms.close_if_abandoned(&code, &room);
     }
     writer.abort();
 }
@@ -895,14 +1084,14 @@ async fn page_headers(res: Response) -> Response {
 /// The files are sent as the build left them: `npm run build` writes a `.br` and a `.gz` beside every text file
 /// (`web/scripts/precompress.mjs`), and the server sends whichever one the browser accepts, brotli first. A file with
 /// no compressed copy (the fonts, the images) is sent as it is, and so is everything if the build didn't compress.
-fn router(room: Shared, static_dir: &str) -> Router {
+fn router(app: AppState, static_dir: &str) -> Router {
     // `/assets` is only ever hashed files, so a name that isn't there is a plain 404, not the page: the browser must not
     // be given HTML where it asked for a script.
     let assets = Router::new()
         .fallback_service(ServeDir::new(format!("{static_dir}/assets")).precompressed_br().precompressed_gzip())
         .layer(middleware::map_response(hashed_asset_headers));
     // Anything else is a file of the build (`index.html`, the favicon) or one of the app's own addresses
-    // (`/changelog`, `/map-editor`), which `index.html` answers.
+    // (`/changelog`, `/map-editor`, and `/r/ABCD` for a room), which `index.html` answers.
     let pages = Router::new()
         .fallback_service(
             ServeDir::new(static_dir)
@@ -918,7 +1107,7 @@ fn router(room: Shared, static_dir: &str) -> Router {
         .route("/api/maps", post(upload_map).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
         .nest_service("/assets", assets)
         .fallback_service(pages)
-        .with_state(room)
+        .with_state(app)
 }
 
 #[tokio::main]
@@ -936,18 +1125,9 @@ async fn main() {
     let maps = maps::shared_with_builtins();
     let folder = map_loader::load_dir(std::path::Path::new(&maps_dir), &maps);
     let folder_summary = folder.summary(std::path::Path::new(&maps_dir));
-    let room: Shared = Arc::new(Mutex::new(Room { maps: maps.clone(), ..Room::default() }));
-    let app = router(room.clone(), &static_dir);
-
-    // Turn timers are enforced here, not in the browser, so a closed tab or a
-    // disconnected player is auto-played when their time runs out.
-    tokio::spawn(async move {
-        let mut every = tokio::time::interval(Duration::from_millis(200));
-        loop {
-            every.tick().await;
-            room.lock().unwrap().tick();
-        }
-    });
+    // Rooms are opened by the people who connect (`create_room`), each with its own copy of these maps and its own clock
+    // (see `AppState::open_room`).
+    let app = router(AppState::new(maps.clone()), &static_dir);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
@@ -993,6 +1173,11 @@ mod tests {
         fn say(&mut self, room: &mut Room, msg: Value) {
             let msg: ClientMsg = serde_json::from_str(&msg.to_string()).expect("a message the server understands");
             room.handle(&self.tx, &mut self.token, msg);
+        }
+
+        /// `say`, to a room that is shared: only its own lock is taken, as `handle_socket` does.
+        fn say_in(&mut self, room: &Shared, msg: Value) {
+            self.say(&mut room.lock().unwrap(), msg);
         }
 
         /// Everything the server has sent since the last time, oldest first.
@@ -1064,7 +1249,7 @@ mod tests {
     fn the_maps_are_sent_once_when_a_player_joins_and_the_lobby_does_not_carry_them() {
         let mut room = Room::default();
         let (mut ada, heard) = join_and_hear(&mut room, "Ada", false);
-        assert_eq!(kinds(&heard), ["welcome", "maps", "lobby"]);
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "lobby"]);
         let maps = &heard[1]["maps"];
         assert_eq!(ids(maps), builtin::ids_then(&[]));
         let earth = &maps[1];
@@ -1076,13 +1261,14 @@ mod tests {
         assert_eq!(usa["name"], "USA");
         assert_eq!((usa["hexes"].as_u64(), usa["players_min"].as_u64(), usa["players_max"].as_u64()), (Some(140), Some(2), Some(12)));
         assert_eq!(usa["builtin"], true);
-        let lobby = &heard[2];
+        let lobby = &heard[3];
         assert_eq!(lobby["map"], "standard");
+        assert_eq!(lobby["setting_specs"], heard[2]["specs"], "the lobby carries the same table the seat was sent after welcome");
         assert!(lobby.get("maps").is_none(), "the lobby names the chosen map and nothing more of them");
 
         // Every change to the lobby after that is sent without them, to a seat that asks for patches and to one that doesn't.
         let (mut bo, heard) = join_and_hear(&mut room, "Bo", true);
-        assert_eq!(kinds(&heard), ["welcome", "maps", "lobby"], "a seat that asks for patches is sent the maps and a whole lobby to begin with");
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "lobby"], "a seat that asks for patches is sent the maps, the table of settings and a whole lobby to begin with");
         ada.heard();
         for message in [json!({ "type": "set_timer", "mode": "fast" }), json!({ "type": "set_map", "map": "earth" }), json!({ "type": "add_bot" })] {
             ada.say(&mut room, message);
@@ -1099,7 +1285,21 @@ mod tests {
         let token = c[1].token.clone().unwrap();
         let mut again = Client::new();
         again.say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
-        assert_eq!(kinds(&again.heard()), ["welcome", "maps", "lobby"]);
+        assert_eq!(kinds(&again.heard()), ["welcome", "maps", "setting_specs", "lobby"]);
+    }
+
+    #[test]
+    fn a_player_who_rejoins_a_game_in_progress_is_sent_the_table_of_settings_though_no_lobby_follows() {
+        let (mut room, mut c) = table_with_patches(&["Ada", "Bo"], &["Ada", "Bo"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        let token = c[1].token.clone().unwrap();
+        let mut again = Client::new();
+        again.say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
+        let heard = again.heard();
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "game"], "{heard:?}");
+        let specs = heard[2]["specs"].as_array().expect("the table");
+        assert_eq!(specs.len(), game::NUM_SETTINGS.len());
+        assert_eq!(specs[0], json!({ "key": "points_to_win", "label": "Points to win", "default": 15, "min": 3, "max": 99, "group": "Winning" }));
     }
 
     /// What a client that asks for patches does with a lobby message (web/src/useGame.ts does the same).
@@ -1158,6 +1358,18 @@ mod tests {
         ada.say(&mut room, json!({ "type": "set_settings", "settings": serde_json::to_value(rules).unwrap() }));
         let heard = lobby_after(&mut ada, &mut bo, &mut held);
         assert_eq!(heard[0]["ops"], json!([[["settings", "points_to_win"], 10]]));
+
+        // a rule the server refuses (one number against another): the error, and the whole lobby again to the host
+        // even when it asks for patches, so its form goes back to the values that stand
+        let mut refused = rules;
+        refused.starting_settlements = 3;
+        refused.max_settlements = 2;
+        ada.say(&mut room, json!({ "type": "set_settings", "settings": serde_json::to_value(refused).unwrap() }));
+        let heard = ada.heard();
+        assert_eq!(kinds(&heard), ["error", "lobby"], "{heard:?}");
+        assert_eq!(heard[1]["settings"]["max_settlements"], 5);
+        bo.heard();
+        held = heard[1].clone();
 
         ada.say(&mut room, json!({ "type": "set_map", "map": "earth" }));
         let heard = lobby_after(&mut ada, &mut bo, &mut held);
@@ -1419,7 +1631,11 @@ mod tests {
 
     /// Call the upload handler the way the router does, and read its answer.
     async fn post_map(room: &Shared, headers: HeaderMap, body: impl Into<Bytes>) -> (StatusCode, Value) {
-        let response = upload_map(State(room.clone()), headers, Ok(body.into())).await;
+        answer(upload_map_to(room.clone(), headers, Ok(body.into())).await).await
+    }
+
+    /// An answer from a handler: its status and its JSON body.
+    async fn answer(response: Response) -> (StatusCode, Value) {
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).expect("every answer is JSON"))
@@ -1433,7 +1649,7 @@ mod tests {
     #[test]
     fn the_router_can_be_built() {
         // axum panics when a router is put together wrongly (overlapping routes, say), so build it once
-        let _ = router(shared(Room::default()), "web/dist");
+        let _ = router(AppState::new(maps::shared_with_builtins()), "web/dist");
     }
 
     #[test]
@@ -2227,5 +2443,218 @@ mod tests {
         assert!(g.buildings.iter().flatten().all(|b| b.owner != HOST));
         assert!(g.roads.iter().flatten().all(|&r| r != HOST));
         assert!(g.buildings.iter().flatten().count() <= 1);
+    }
+
+    // ---------------- rooms ----------------
+
+    fn app() -> AppState {
+        AppState::new(maps::shared_with_builtins())
+    }
+
+    /// Someone who sends `create_room`, as `handle_socket` answers it: their client, the code and the room.
+    fn open(app: &AppState, name: &str) -> (Client, RoomCode, Shared) {
+        let mut client = Client::new();
+        let (code, room) = create_room(app, &client.tx, &mut client.token, name.to_string(), None, false).expect("a room");
+        (client, code, room)
+    }
+
+    fn join_room(room: &Shared, name: &str) -> Client {
+        let mut client = Client::new();
+        client.say_in(room, json!({ "type": "join", "name": name }));
+        client
+    }
+
+    #[tokio::test]
+    async fn creating_a_room_answers_with_its_code_and_seats_the_creator_as_host() {
+        let app = app();
+        let (mut ada, code, room) = open(&app, "Ada");
+        let heard = ada.heard();
+        assert_eq!(kinds(&heard), ["room_created", "welcome", "maps", "setting_specs", "lobby"], "{heard:?}");
+        assert_eq!(heard[0]["code"], code.as_str());
+        assert_eq!(heard[4]["you"], 0, "whoever creates the room is the host");
+        assert_eq!(code.as_str().len(), 4);
+        assert_eq!(room.lock().unwrap().seats.len(), 1);
+        // anyone with the code finds it, however it was typed
+        for typed in [code.as_str().to_string(), code.as_str().to_lowercase(), format!(" {} ", code)] {
+            let (found, _) = app.room(&typed).unwrap_or_else(|| panic!("{typed:?}"));
+            assert_eq!(found, code);
+        }
+        assert!(app.room("").is_none() && app.room("ABCDE").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_room_that_is_refused_is_not_opened() {
+        let app = app();
+        let mut c = Client::new();
+        assert!(create_room(&app, &c.tx, &mut c.token, "Ada".into(), Some("#123456".into()), false).is_none());
+        assert_eq!(c.errors(), vec!["Unknown color".to_string()]);
+        assert_eq!(app.rooms.len(), 0, "nothing is left behind");
+        assert!(c.token.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_second_person_joins_the_room_by_its_code_and_is_not_the_host() {
+        let app = app();
+        let (mut ada, code, _) = open(&app, "Ada");
+        ada.heard();
+        let (_, room) = app.room(code.as_str()).expect("the room");
+        let mut bo = join_room(&room, "Bo");
+        let lobby = bo.latest("lobby").expect("a lobby");
+        assert_eq!(lobby["you"], 1);
+        assert_eq!(lobby["players"].as_array().unwrap().len(), 2);
+        assert_eq!(ada.latest("lobby").unwrap()["players"].as_array().unwrap().len(), 2, "the host sees them arrive");
+    }
+
+    #[tokio::test]
+    async fn two_rooms_are_two_separate_tables() {
+        let app = app();
+        let (mut ada, a, room_a) = open(&app, "Ada");
+        let (mut bo, b, room_b) = open(&app, "Bo");
+        assert_ne!(a, b);
+        let mut cy = join_room(&room_a, "Cy");
+        for c in [&mut ada, &mut bo, &mut cy] {
+            c.heard();
+        }
+
+        // Ada's choices are Ada's table's: Bo, host of the other one, hears nothing and keeps the old timer
+        ada.say_in(&room_a, json!({ "type": "set_timer", "mode": "fast" }));
+        assert_eq!(ada.latest("lobby").unwrap()["timer"], "fast");
+        assert!(bo.heard().is_empty());
+        assert_eq!((room_a.lock().unwrap().seats.len(), room_b.lock().unwrap().seats.len()), (2, 1));
+
+        // Cy has a seat in room A only: Cy's token means nothing in B
+        cy.say_in(&room_b, json!({ "type": "set_timer", "mode": "slow" }));
+        assert!(cy.errors()[0].contains("Join the table first"));
+
+        // each room starts its own game
+        ada.say_in(&room_a, json!({ "type": "start" }));
+        assert!(room_a.lock().unwrap().game.is_some());
+        assert!(room_b.lock().unwrap().game.is_none());
+        bo.say_in(&room_b, json!({ "type": "add_bot" }));
+        bo.say_in(&room_b, json!({ "type": "start" }));
+        assert!(room_b.lock().unwrap().game.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_game_in_progress_does_not_keep_another_room_waiting() {
+        let app = app();
+        let (_ada, a, room_a) = open(&app, "Ada");
+        let (_bo, b, room_b) = open(&app, "Bo");
+        let _busy = room_a.lock().unwrap();
+        assert!(room_b.try_lock().is_ok(), "a room has a lock of its own");
+        // looking rooms up, even the busy one, and opening another, needs only the list
+        assert!(app.room(a.as_str()).is_some() && app.room(b.as_str()).is_some());
+        assert!(app.open_room().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_room_is_removed_when_its_last_person_disconnects_and_not_before() {
+        let app = app();
+        let (ada, code, room) = open(&app, "Ada");
+        let bo = join_room(&room, "Bo");
+
+        let token = ada.token.clone().unwrap();
+        room.lock().unwrap().disconnect(&token, &ada.tx);
+        assert!(!app.rooms.close_if_abandoned(&code, &room), "Bo is still there");
+        assert!(app.room(code.as_str()).is_some());
+
+        let token = bo.token.clone().unwrap();
+        room.lock().unwrap().disconnect(&token, &bo.tx);
+        assert!(app.rooms.close_if_abandoned(&code, &room));
+        assert!(app.room(code.as_str()).is_none(), "the code leads nowhere now");
+        assert_eq!(app.rooms.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_room_whose_people_have_all_gone_is_removed_even_in_the_middle_of_a_game() {
+        let app = app();
+        let (mut ada, code, room) = open(&app, "Ada");
+        ada.say_in(&room, json!({ "type": "add_bot" }));
+        ada.say_in(&room, json!({ "type": "start" }));
+        assert!(room.lock().unwrap().game.is_some());
+        // the bot doesn't keep the table going for nobody
+        let token = ada.token.clone().unwrap();
+        room.lock().unwrap().disconnect(&token, &ada.tx);
+        assert!(app.rooms.close_if_abandoned(&code, &room));
+        assert!(app.room(code.as_str()).is_none());
+    }
+
+    #[tokio::test]
+    async fn someone_who_still_holds_a_closed_room_cannot_sit_in_it() {
+        let app = app();
+        let (ada, code, room) = open(&app, "Ada");
+        let token = ada.token.clone().unwrap();
+        room.lock().unwrap().disconnect(&token, &ada.tx);
+        assert!(app.rooms.close_if_abandoned(&code, &room));
+
+        // a connection that looked the room up a moment before it closed
+        let mut late = Client::new();
+        late.say_in(&room, json!({ "type": "join", "name": "Late" }));
+        let heard = late.heard();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert_eq!((heard[0]["type"].as_str(), heard[0]["code"].as_str()), (Some("error"), Some("no_such_room")));
+        assert!(late.token.is_none());
+        assert!(room.lock().unwrap().seats.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_is_in_a_room_cannot_open_another() {
+        let app = app();
+        let (mut ada, _, room) = open(&app, "Ada");
+        ada.heard();
+        ada.say_in(&room, json!({ "type": "create_room", "name": "Ada again" }));
+        assert_eq!(ada.errors(), vec!["You are already in a room".to_string()]);
+        assert_eq!(app.rooms.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_so_many_rooms_can_be_open() {
+        let app = app();
+        for _ in 0..rooms::MAX_ROOMS {
+            app.open_room().expect("a room under the limit");
+        }
+        assert!(matches!(app.open_room(), Err(CreateError::Full)));
+        let mut c = Client::new();
+        assert!(create_room(&app, &c.tx, &mut c.token, "Ada".into(), None, false).is_none());
+        assert!(c.errors()[0].contains("as many games as it can"));
+    }
+
+    #[tokio::test]
+    async fn a_map_uploaded_to_one_room_is_listed_in_that_room_only() {
+        let app = app();
+        let (ada, _, room_a) = open(&app, "Ada");
+        let (_bo, _, room_b) = open(&app, "Bo");
+        let token = ada.token.clone().unwrap();
+
+        let (status, body) = post_map(&room_a, bearer(&token), GOOD_MAP).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(map_ids(&room_a), builtin::ids_then(&["archipelago"]));
+        assert_eq!(map_ids(&room_b), builtin::ids_then(&[]), "the other room is not told, and has the map's name free");
+        // and the token that is the host's in A means nothing to B
+        let (status, _) = post_map(&room_b, bearer(&token), GOOD_MAP).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_http_routes_say_which_room_they_mean() {
+        let app = app();
+        let (ada, code, _) = open(&app, "Ada");
+        let token = ada.token.clone().unwrap();
+        let ask = |room: Option<&str>| Query(RoomQuery { room: room.map(str::to_string) });
+
+        // colors taken: in the room named, none with no room, and a 404 for a room that isn't there
+        let (status, body) = answer(lobby_info(State(app.clone()), ask(Some(code.as_str()))).await).await;
+        assert_eq!((status, body["taken"].as_array().map(Vec::len)), (StatusCode::OK, Some(1)));
+        let (status, body) = answer(lobby_info(State(app.clone()), ask(None)).await).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "taken": [] })));
+        let (status, body) = answer(lobby_info(State(app.clone()), ask(Some("ZZZZ"))).await).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body["issues"][0].as_str().unwrap().contains("no room"), "{body}");
+
+        // an upload names its room too
+        let upload = |room: Option<&str>| upload_map(State(app.clone()), ask(room), bearer(&token), Ok(Bytes::from(GOOD_MAP)));
+        assert_eq!(answer(upload(None).await).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(answer(upload(Some("ZZZZ")).await).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(answer(upload(Some(code.as_str())).await).await.0, StatusCode::CREATED);
     }
 }

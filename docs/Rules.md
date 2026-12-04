@@ -259,29 +259,20 @@ by what fits: players times starting settlements may not be more than 60 (twelve
 
 ## Game settings
 
-The host can change every rule in this table in the lobby. The server checks each value (`Settings::validate` in
+The host can change every rule in these tables in the lobby. The server checks each value (`Settings::validate` in
 `src/game/settings.rs`) and refuses anything outside its range. A map may also suggest a set of settings
 (`recommended_settings`); the lobby shows what it would change and the host decides whether to apply it. The log
 opens a game with a line for everything that is not the standard value.
 
+**Numbers.** This table is generated from `NUM_SETTINGS` in `src/game/settings.rs`, the one place each number's default,
+range, label and group are written down. The server checks the range from it, the lobby is drawn from it (the server
+sends it as `setting_specs`) and a test keeps this section in step with it.
+
+<!-- settings-table:start (generated from NUM_SETTINGS: UPDATE_GOLDEN=1 cargo test settings) -->
+
 | Setting (`Settings` field) | Default | Allowed | What it does |
 |---|---|---|---|
 | Points to win (`points_to_win`) | 15 | 3 to 99 | Points needed to win, checked on your own turn. |
-| Card discard limit (`discard_limit`) | 7 | 1 to 50 | After a 7, players holding more than this discard half. |
-| Variable discard limit (`variable_discard`) | off | on/off | The discard limit rises as the game goes on (see [A turn](#a-turn)). |
-| Rolls per increase (`discard_step_rolls`) | 10 | 1 to 99 | With the variable limit: rolls of the dice between two rises of 1. |
-| Discard limit cap (`discard_limit_cap`) | 10 | 1 to 50 | With the variable limit: the highest it can reach. Not below the discard limit. |
-| Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
-| Rolls per roll timer increase (`speed_step_rolls`) | 10 | 1 to 99 | With the variable roll timer: rolls of the dice between two rises of 1 second. |
-| Roll timer cap (`speed_roll_cap_secs`) | 20 | 10 to 99 | With the variable roll timer: the longest the time between rolls can reach, in seconds. |
-| Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
-| Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
-| Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
-| Max roads (`max_roads`) | 15 | 1 to 50 | Road pieces per player (bridges use them too). |
-| Max cities (`max_cities`) | 4 | 0 to 20 | City pieces per player. |
-| Max settlements (`max_settlements`) | 5 | 1 to 20 | Settlement pieces per player. |
-| Development cards (`dev_cards`) | 25 | 0 to 60 | Size of the deck, in the standard proportions. |
-| Max of each resource (`resource_max`) | 19 | 1 to 99 | Cards of each resource in the bank. |
 | Settlement points (`settlement_points`) | 1 | 0 to 10 | Points for each settlement. |
 | City points (`city_points`) | 2 | 0 to 10 | Points for each city. |
 | Longest Road points (`longest_road_points`) | 2 | 0 to 10 | Points for the award. |
@@ -289,11 +280,35 @@ opens a game with a line for everything that is not the standard value.
 | Victory Point card points (`vp_card_points`) | 1 | 0 to 10 | Points for each Victory Point card. |
 | Longest Road minimum (`longest_road_min`) | 5 | 2 to 20 | Shortest road that can hold the award. |
 | Largest Army minimum (`largest_army_min`) | 3 | 1 to 20 | Fewest Knights that can hold the award. |
+| Max roads (`max_roads`) | 15 | 1 to 50 | Road pieces per player (bridges use them too). |
+| Max settlements (`max_settlements`) | 5 | 1 to 20 | Settlement pieces per player. |
+| Max cities (`max_cities`) | 4 | 0 to 20 | City pieces per player. |
+| Development cards (`dev_cards`) | 25 | 0 to 60 | Size of the deck, in the standard proportions. |
+| Max of each resource (`resource_max`) | 19 | 1 to 99 | Cards of each resource in the bank. |
 | Starting settlements (`starting_settlements`) | 2 | 1 to 5 | Settlements (each with a road) every player places in setup. |
+| Rolls per roll timer increase (`speed_step_rolls`) | 10 | 1 to 99 | With the variable roll timer: rolls of the dice between two rises of 1 second. |
+| Roll timer cap (`speed_roll_cap_secs`) | 20 | 10 to 99 | With the variable roll timer: the longest the time between rolls can reach, in seconds. |
+| Card discard limit (`discard_limit`) | 7 | 1 to 50 | After a 7, players holding more than this discard half. |
+| Rolls per discard limit increase (`discard_step_rolls`) | 10 | 1 to 99 | With the variable limit: rolls of the dice between two rises of 1. |
+| Discard limit cap (`discard_limit_cap`) | 10 | 1 to 50 | With the variable limit: the highest it can reach. Not below the discard limit. |
 | Bank trade ratio (`bank_ratio`) | 4 | 1 to 8 | Cards given to the bank for one card; harbours can only improve on it. |
 
+<!-- settings-table:end -->
+
+**Switches.** These are written by hand; every switch is off by default.
+
+| Setting (`Settings` field) | Default | Allowed | What it does |
+|---|---|---|---|
+| Variable discard limit (`variable_discard`) | off | on/off | The discard limit rises as the game goes on (see [A turn](#a-turn)). |
+| Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
+| Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
+| Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
+| Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
+
 Combinations that can't be played are refused too: starting settlements may not exceed max settlements or max roads,
-and players times starting settlements may not be more than 60.
+the discard limit cap may not be lower than the discard limit (with the variable discard limit on),
+and players times starting settlements may not be more than 60. These rules are checked by the server only; the lobby
+shows its message.
 
 ## Timers
 

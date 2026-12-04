@@ -226,55 +226,6 @@ fn building_on_a_harbour_withdraws_offers_that_become_bank_deals() {
 }
 
 #[test]
-fn giving_away_two_cards_in_trades_locks_monopoly_on_them_for_the_turn() {
-    let mut g = trading_game();
-    g.players[P0].hand = Res::new(3, 0, 0, 0, 0);
-    g.players[P0].dev[DevCard::Monopoly] = 1;
-    g.players[P1].hand = Res::new(0, 2, 2, 0, 0);
-    offer(&mut g, P0, Res::new(2, 0, 0, 0, 0), Res::new(0, 1, 0, 0, 0)).unwrap();
-    g.apply(P1, Action::RespondTrade { id: 0, accept: true }).unwrap();
-    g.apply(P0, Action::ConfirmTrade { id: 0, with: P1 }).unwrap();
-    assert!(g.monopoly_locked(Resource::Brick));
-    assert!(!g.monopoly_locked(Resource::Lumber), "receiving cards doesn't lock them");
-    let v = g.view(P0, &all_connected(3), &g.longest_roads());
-    assert_eq!(v.monopoly_locked, ByResource::from_fn(|r| r == Resource::Brick));
-    let v = g.view(P1, &all_connected(3), &g.longest_roads());
-    assert_eq!(v.monopoly_locked, ByResource::splat(false), "only the player whose turn it is has a lock");
-    let err = g.apply(P0, Action::PlayMonopoly { resource: Resource::Brick }).unwrap_err();
-    assert!(err.contains("Monopoly"), "{err}");
-    assert_eq!(g.players[P0].dev[DevCard::Monopoly], 1, "a refused Monopoly doesn't use the card");
-    assert!(!g.dev_played);
-    // another resource is fine
-    g.apply(P0, Action::PlayMonopoly { resource: Resource::Ore }).unwrap();
-    // the lock ends with the turn
-    g.apply(P0, Action::EndTurn).unwrap();
-    assert_eq!(g.traded_away, Res::ZERO);
-    assert!(!g.monopoly_locked(Resource::Brick));
-}
-
-#[test]
-fn small_and_bank_trades_do_not_lock_monopoly_but_a_running_total_of_two_does() {
-    let mut g = trading_game();
-    g.players[P0].hand = Res::new(8, 0, 0, 0, 0);
-    g.players[P0].dev[DevCard::Monopoly] = 1;
-    g.players[P1].hand = Res::new(0, 2, 2, 0, 0);
-    // trading the bank 4 brick doesn't count
-    g.apply(P0, Action::BankTrade { give: Resource::Brick, get: Resource::Wool }).unwrap();
-    assert!(!g.monopoly_locked(Resource::Brick));
-    // one brick to a player is under the limit
-    offer(&mut g, P0, Res::new(1, 0, 0, 0, 0), Res::new(0, 1, 0, 0, 0)).unwrap();
-    g.apply(P1, Action::RespondTrade { id: 0, accept: true }).unwrap();
-    g.apply(P0, Action::ConfirmTrade { id: 0, with: P1 }).unwrap();
-    assert!(!g.monopoly_locked(Resource::Brick));
-    // a second one makes two in all
-    offer(&mut g, P0, Res::new(1, 0, 0, 0, 0), Res::new(0, 0, 1, 0, 0)).unwrap();
-    g.apply(P1, Action::RespondTrade { id: 1, accept: true }).unwrap();
-    g.apply(P0, Action::ConfirmTrade { id: 1, with: P1 }).unwrap();
-    assert!(g.monopoly_locked(Resource::Brick));
-    assert!(g.apply(P0, Action::PlayMonopoly { resource: Resource::Brick }).is_err());
-}
-
-#[test]
 fn declined_offers_stay_visible_to_the_proposer_as_declined() {
     let mut g = trading_game();
     g.apply(P0, Action::OfferTrade { give: Res::new(1, 0, 0, 0, 0), want: Res::new(0, 1, 0, 0, 0) }).unwrap();

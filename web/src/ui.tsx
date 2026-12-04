@@ -38,6 +38,7 @@ import {
   Res,
   RES_IDX,
   RES_NAMES,
+  SettingSpec,
   Settings,
   SPEED_ROLL_SECS,
   TIMER_MODES,
@@ -540,7 +541,7 @@ export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settin
   );
 }
 
-export function InfoDialog({ v, onClose, onCosts }: { v: GameView; onClose: () => void; onCosts?: () => void }) {
+export function InfoDialog({ v, specs, onClose, onCosts }: { v: GameView; specs: SettingSpec[]; onClose: () => void; onCosts?: () => void }) {
   const holder = (id: number | null) => (id === null ? 'Nobody' : v.players[id].name);
   const timerMode = TIMER_MODES.find((m) => m.id === v.timer_mode);
   return (
@@ -590,9 +591,9 @@ export function InfoDialog({ v, onClose, onCosts }: { v: GameView; onClose: () =
       </div>
       <details className="rules-list">
         <summary>
-          Game rules{changedCount(v.settings) > 0 ? ` (${changedCount(v.settings)} changed from standard)` : ' (standard)'}
+          Game rules{changedCount(v.settings, specs) > 0 ? ` (${changedCount(v.settings, specs)} changed from standard)` : ' (standard)'}
         </summary>
-        {settingsRows(v.settings).map((r) => (
+        {settingsRows(v.settings, specs).map((r) => (
           <div key={r.label} className={'cost-row' + (r.changed ? ' changed' : '')}>
             <span>{r.label}</span>
             <b>{r.value}</b>
