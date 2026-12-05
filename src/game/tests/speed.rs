@@ -84,9 +84,9 @@ fn contested_spot(g: &mut Game, a: PlayerId, b: PlayerId) -> usize {
     let v = (0..g.buildings.len())
         .find(|&v| g.settlement_free(v) && g.board.vertices[v].edges.len() >= 2)
         .expect("a free corner with two sides");
-    let e = g.board.vertices[v].edges.clone();
-    g.roads[e[0]] = Some(a);
-    g.roads[e[1]] = Some(b);
+    let e = g.board.vertices[v].edges;
+    g.roads[e.at(0)] = Some(a);
+    g.roads[e.at(1)] = Some(b);
     v
 }
 

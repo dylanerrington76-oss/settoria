@@ -9,6 +9,7 @@ import '@fontsource/open-sans/latin-800.css';
 import './style.css';
 import './mobile.css';
 import './rooms.css';
+import './home.css';
 
 initTheme();
 

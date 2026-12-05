@@ -141,7 +141,7 @@ impl Game {
                 if self.setup_idx / self.n == self.settings.starting_settlements as usize - 1 {
                     // Each player's last starting settlement: collect one card per adjacent hex. A volcano or
                     // a gold field makes nothing by itself, so it gives a free card of the player's choice instead.
-                    let hexes = self.board.vertices[v].hexes.clone();
+                    let hexes = self.board.vertices[v].hexes;
                     for h in hexes {
                         if let Some(r) = self.board.hexes[h].terrain.resource() {
                             if self.bank[r] > 0 {

@@ -18,3 +18,30 @@
   border: 1px dashed var(--line); border-radius: 8px; background: var(--veil);
   -webkit-user-select: all; user-select: all;
 }
+
+/* The lobbies page (src/Lobbies.tsx): the list of open lobbies and the create button under it. */
+.room-entry.lobbies { width: min(480px, 100%); }
+.room-entry.lobbies > .panel.narrow { width: 100%; }
+.lobbies .panel h2 { margin: 0 0 4px; }
+.lobbies label { margin-top: 0; }
+.lobby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: min(44vh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+.lobby-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 9px 12px;
+  color: var(--ink); text-decoration: none; background: var(--veil); border: 1px solid var(--line); border-radius: 8px;
+  transition: filter 0.12s, transform 0.08s, border-color 0.12s;
+}
+.lobby-row:hover { border-color: #2a87ad; filter: brightness(1.04); }
+.lobby-row:active { transform: translateY(1px); }
+.lobby-code { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 20px; letter-spacing: 0.16em; }
+.lobby-info { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.lobby-host, .lobby-map { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-host { font-weight: 700; }
+.lobby-map { font-size: 13px; }
+.lobby-seats { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 13px; white-space: nowrap; }
+.lobby-dots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 96px; }
+.lobby-dots .chip { width: 12px; height: 12px; border-radius: 50%; border-width: 1.5px; }
+.lobby-empty { margin: 4px 0 0; }
+.create-room { width: 100%; padding: 12px 14px; font-size: 17px; }
+.create-form { display: flex; flex-direction: column; gap: 10px; }
+.create-form label:first-child { margin-top: 0; }
+@media (max-width: 420px) { .lobby-dots { display: none; } }

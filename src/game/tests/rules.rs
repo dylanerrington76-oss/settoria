@@ -42,9 +42,9 @@ fn not_your_turn_is_rejected() {
 fn distance_rule_enforced() {
     let mut g = Game::new(names(2));
     g.apply(P0, Action::BuildSettlement { vertex: 0 }).unwrap();
-    let e = g.board.vertices[0].edges[0];
+    let e = g.board.vertices[0].edges.at(0);
     g.apply(P0, Action::BuildRoad { edge: e }).unwrap();
-    let nb = g.board.vertices[0].neighbors[0];
+    let nb = g.board.vertices[0].neighbors.at(0);
     assert!(g.apply(P1, Action::BuildSettlement { vertex: nb }).is_err());
 }
 
@@ -137,7 +137,7 @@ fn robber_blocks_production() {
                 g.board.vertices[v]
                     .hexes
                     .iter()
-                    .all(|&o| o == h || g.board.hexes[o].number != g.board.hexes[h].number)
+                    .all(|o| o == h || g.board.hexes[o].number != g.board.hexes[h].number)
             })
             .expect("some corner always qualifies");
         g.buildings[v] = Some(Building { owner: P0, city: true });

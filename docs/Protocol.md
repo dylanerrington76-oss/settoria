@@ -242,6 +242,13 @@ A game opens with `map_chosen`, unless it is the Standard map.
 grey them out before the socket is open. A room that isn't open is answered `404` with `{"issues":[...]}`. With no `room`
 it answers `{"taken":[]}` (nothing is taken before a room is picked), which is also what the container's health check asks.
 
+**`GET /api/rooms`** returns `{"rooms":[...]}`, the lobbies that are open to join, newest first, for the start page (`/play`)
+to list. A room is listed while its game hasn't started and it has a free seat; once its game starts, or it fills or
+closes, it drops off the list. Each entry is `{"code","host","players","max_players","map","colors"}`: the room's code, the
+name of the person in seat 0, how many seats are filled (computer players included) and how many there can be, the name of
+the map the host has chosen so far, and the color of each seat in seat order. With no open room the answer is `{"rooms":[]}`.
+There is no way to hide a room from this list.
+
 ### Adding a map (HTTP)
 
 `POST /api/maps?room=ABCD` with the map's JSON as the body (at most 256 KB) and the host's seat token for that room, the
@@ -271,7 +278,7 @@ status:
 Uploaded maps are kept in memory only. See [Maps](Maps.md#putting-your-maps-in-the-lobby).
 
 Anything else is served from `STATIC_DIR` (default `web/dist`), and unknown paths get `index.html`, so the browser's
-routes (`/map-editor`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
+routes (`/play`, `/map-editor`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
 
 ## Patches
 

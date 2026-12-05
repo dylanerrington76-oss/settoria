@@ -23,9 +23,10 @@ The server prints two addresses:
     This computer:  http://localhost:3000
     Other devices:  http://192.168.x.x:3000   <- share this one
 
-Everyone opens the address in a browser. One person enters a name, picks a color and presses **Create a room**, which
-gives the room a four-letter code (and a link, `/r/ABCD`, to send round); the others open that link, or type the code
-under "Or join a room with its code", then pick a name and color and take a seat. The person who created the room is the
+Everyone opens the address in a browser and presses **Play**. The lobbies page lists every lobby that is open and hasn't
+started: click one to join it. A friend's room can also be joined by typing its four-letter code at the top of the page, or
+by opening its link (`/r/ABCD`). To host, press **Create a room** under the list, enter a name and pick a color; the room
+gets a code and a link to send round. Whoever joins picks a name and color and takes a seat. The person who created the room is the
 host. Several rooms can play at the same time, and a room closes when the last person leaves it. The host picks the
 **map** and the **turn timer**, can change any of the **game rules**, adds **bots** if people are short, and presses
 **Start**. Maps meant for another number of players than are seated are greyed out, so 5 to 8 players

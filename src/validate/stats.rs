@@ -27,7 +27,7 @@ pub(super) fn gather(def: &MapDef, geo: &Geometry, room: usize) -> MapStats {
 /// joins one of each), which is what makes the answer exact and quick (see `bipartite`). `None` only if the
 /// graph somehow isn't bipartite, which can't happen for hexes.
 pub(super) fn settlement_room(geo: &Geometry) -> Option<usize> {
-    let corners: Vec<Vec<usize>> = geo.vertices.iter().map(|v| v.neighbors.clone()).collect();
+    let corners: Vec<Vec<usize>> = geo.vertices.iter().map(|v| v.neighbors.to_vec()).collect();
     max_independent_set_size(&corners)
 }
 
@@ -57,7 +57,7 @@ pub(super) fn starting_room(def: &MapDef, geo: &Geometry) -> Option<usize> {
     let mut corners: Vec<Vec<usize>> = vec![vec![]; left];
     for (v, vertex) in geo.vertices.iter().enumerate() {
         if !blocked[v] {
-            corners[at[v]] = vertex.neighbors.iter().filter(|&&w| !blocked[w]).map(|&w| at[w]).collect();
+            corners[at[v]] = vertex.neighbors.iter().filter(|&w| !blocked[w]).map(|w| at[w]).collect();
         }
     }
     max_independent_set_size(&corners)

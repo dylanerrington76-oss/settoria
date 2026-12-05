@@ -306,7 +306,7 @@ fn starting_settlements_snake_draft_one_road_each() {
             for p in PlayerId::range(n) {
                 let last = placed.iter().filter(|x| x.0 == p).last().unwrap().1;
                 let mut want = Res::ZERO;
-                for &h in &g.board.vertices[last].hexes {
+                for h in &g.board.vertices[last].hexes {
                     if let Some(r) = g.board.hexes[h].terrain.resource() {
                         want[r] += 1;
                     }
@@ -325,7 +325,7 @@ fn friendly_robber_protects_low_scoring_players() {
     g.current = P0;
     let (_, v) = some_hex_vertex(&g);
     g.buildings[v] = Some(Building { owner: P1, city: false });
-    let touching: Vec<usize> = g.board.vertices[v].hexes.clone();
+    let touching: Vec<usize> = g.board.vertices[v].hexes.to_vec();
     let allowed = g.robber_hexes(P0);
     for &h in &touching {
         assert!(!allowed.contains(&h), "hex {h} touches a 1-point player");
@@ -363,7 +363,7 @@ fn friendly_robber_protection_follows_the_starting_settlements() {
     g.phase = Phase::MoveRobber;
     g.current = P0;
     let (_, v) = some_hex_vertex(&g);
-    let touching: Vec<usize> = g.board.vertices[v].hexes.clone();
+    let touching: Vec<usize> = g.board.vertices[v].hexes.to_vec();
     let blocked = touching.iter().copied().find(|&h| h != g.robber).unwrap();
     for owner in [P1, P2] {
         g.buildings[v] = Some(Building { owner, city: false });
@@ -412,8 +412,8 @@ fn timed_out_robber_respects_friendly_robber() {
         g.current = P0;
         g.sync_clock(t0);
         assert!(g.tick(t0 + secs(100)));
-        let touching = g.board.vertices[v].hexes.clone();
-        assert!(!touching.contains(&g.robber), "auto-placed robber on a protected hex");
+        let touching = g.board.vertices[v].hexes;
+        assert!(!touching.contains(g.robber), "auto-placed robber on a protected hex");
     }
 }
 

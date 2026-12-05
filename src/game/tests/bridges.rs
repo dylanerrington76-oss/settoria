@@ -119,7 +119,7 @@ fn a_bridge_extends_longest_road() {
     let (mut g, _, b, e) = bridge_game(true);
     deal(&mut g, P0, COST_BRIDGE);
     // a land road leaving the far corner, then the bridge to it: 2 long
-    let far = g.board.vertices[b].edges.iter().copied().find(|&x| !g.board.edges[x].bridge).unwrap();
+    let far = g.board.vertices[b].edges.iter().find(|&x| !g.board.edges[x].bridge).unwrap();
     g.roads[far] = Some(P0);
     g.players[P0].roads_left -= 1;
     assert_eq!(g.longest_road(P0), 1);

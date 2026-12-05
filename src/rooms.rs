@@ -107,6 +107,12 @@ impl<R: Table> Rooms<R> {
         self.locked().get(code).cloned()
     }
 
+    /// Every room that is open, with its code, in no particular order. The list is locked only while it is copied (not
+    /// while the rooms are looked at), so a caller that goes on to lock the rooms one by one never holds up the list.
+    pub fn snapshot(&self) -> Vec<(RoomCode, Arc<Mutex<R>>)> {
+        self.locked().iter().map(|(code, room)| (code.clone(), Arc::clone(room))).collect()
+    }
+
     /// How many rooms are open.
     #[cfg(test)]
     pub fn len(&self) -> usize {

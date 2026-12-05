@@ -83,7 +83,7 @@ fn harbour_warnings(def: &MapDef, geo: &Geometry, stats: &MapStats) -> Vec<MapWa
     let mut shared: Vec<usize> = at_corner.into_iter().filter(|&(_, c)| c >= 2).map(|(v, _)| v).collect();
     shared.sort();
     for v in shared {
-        warnings.push(MapWarning::HarboursShareCorner { near: geo.coords[geo.vertices[v].hexes[0]] });
+        warnings.push(MapWarning::HarboursShareCorner { near: geo.coords[geo.vertices[v].hexes.at(0)] });
     }
     warnings
 }

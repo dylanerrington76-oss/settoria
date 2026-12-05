@@ -365,6 +365,8 @@ struct Room {
     /// Set when the room has been taken off the list of rooms (`Table::close`). Whoever still holds it, such as a
     /// connection that looked it up a moment before, is told so instead of being seated at a table nobody can find.
     closed: bool,
+    /// When the room was opened, so the list of open lobbies (`GET /api/rooms`) can put the newest first.
+    opened: Instant,
 }
 
 impl Room {
@@ -379,6 +381,7 @@ impl Room {
             maps,
             bots: bot::Driver::new(Instant::now(), &mut rand::thread_rng()),
             closed: false,
+            opened: Instant::now(),
         }
     }
 }
@@ -799,6 +802,27 @@ struct LobbyInfo {
     taken: Vec<&'static str>,
 }
 
+/// One lobby that is open to join, as `GET /api/rooms` lists it.
+#[derive(Serialize)]
+struct OpenRoom {
+    code: String,
+    /// The name of the person in seat 0, the host.
+    host: String,
+    /// Seats filled, computer players included.
+    players: usize,
+    max_players: usize,
+    /// The name of the map the host has chosen so far.
+    map: String,
+    /// The color of each seat, in seat order.
+    colors: Vec<&'static str>,
+}
+
+/// The answer to `GET /api/rooms`.
+#[derive(Serialize)]
+struct OpenRooms {
+    rooms: Vec<OpenRoom>,
+}
+
 /// Which room an HTTP request or a WebSocket is about: `?room=ABCD`.
 #[derive(Deserialize, Default)]
 struct RoomQuery {
@@ -866,6 +890,28 @@ async fn lobby_info(State(app): State<AppState>, Query(query): Query<RoomQuery>)
     let Some((_, room)) = app.room(code) else { return no_such_room() };
     let taken: Vec<&'static str> = room.lock().unwrap().seats.iter().map(|s| s.color).collect();
     Json(LobbyInfo { taken }).into_response()
+}
+
+/// `GET /api/rooms`: the lobbies a person could sit down in, newest first. A room is listed while its game hasn't started
+/// and it has a free seat; one that is full, playing or closing is left out. Each room is locked on its own and only
+/// for as long as it takes to read it, so listing never holds up a game.
+async fn open_rooms(State(app): State<AppState>) -> Response {
+    let mut open: Vec<(Instant, OpenRoom)> = Vec::new();
+    for (code, room) in app.rooms.snapshot() {
+        let (opened, host, colors, map_id, maps) = {
+            let table = room.lock().unwrap();
+            if table.closed || table.game.is_some() || table.seats.len() >= MAX_PLAYERS {
+                continue;
+            }
+            let host = table.seats.iter().next().map(|s| s.name.clone()).unwrap_or_default();
+            let colors: Vec<&'static str> = table.seats.iter().map(|s| s.color).collect();
+            (table.opened, host, colors, table.map.clone(), table.maps.clone())
+        };
+        let map = maps::info(&maps, &map_id).map(|m| m.name).unwrap_or(map_id);
+        open.push((opened, OpenRoom { code: code.as_str().to_string(), host, players: colors.len(), max_players: MAX_PLAYERS, map, colors }));
+    }
+    open.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.code.cmp(&b.1.code)));
+    Json(OpenRooms { rooms: open.into_iter().map(|(_, room)| room).collect() }).into_response()
 }
 
 /// The most bytes `POST /api/maps` reads: the size of the biggest map file the server accepts anywhere.
@@ -1103,6 +1149,7 @@ fn router(app: AppState, static_dir: &str) -> Router {
     Router::new()
         .route("/ws", get(ws_handler))
         .route("/api/lobby", get(lobby_info))
+        .route("/api/rooms", get(open_rooms))
         // A map is small, so this route takes far less than axum's 2 MB default.
         .route("/api/maps", post(upload_map).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
         .nest_service("/assets", assets)
@@ -2633,6 +2680,32 @@ mod tests {
         // and the token that is the host's in A means nothing to B
         let (status, _) = post_map(&room_b, bearer(&token), GOOD_MAP).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_open_lobbies_are_listed_until_their_game_starts() {
+        let app = app();
+        let (status, body) = answer(open_rooms(State(app.clone())).await).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "rooms": [] })), "no room is open yet");
+        let (mut ada, code_a, room_a) = open(&app, "Ada");
+        std::thread::sleep(Duration::from_millis(5)); // so the two rooms have different opening times
+        let (_bo, code_b, _room_b) = open(&app, "Bo");
+        let (status, body) = answer(open_rooms(State(app.clone())).await).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed: Vec<&str> = body["rooms"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap()).collect();
+        assert_eq!(listed, [code_b.as_str(), code_a.as_str()], "the newest room is first: {body}");
+        let first = &body["rooms"][0];
+        assert_eq!((first["host"].as_str(), first["players"].as_u64(), first["max_players"].as_u64()), (Some("Bo"), Some(1), Some(12)));
+        assert_eq!(first["map"], "Standard");
+        assert_eq!(first["colors"].as_array().map(Vec::len), Some(1));
+
+        // a game that starts takes its room off the list
+        ada.say_in(&room_a, json!({ "type": "add_bot" }));
+        ada.say_in(&room_a, json!({ "type": "start" }));
+        assert!(room_a.lock().unwrap().game.is_some());
+        let (_, body) = answer(open_rooms(State(app.clone())).await).await;
+        let listed: Vec<&str> = body["rooms"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap()).collect();
+        assert_eq!(listed, [code_b.as_str()]);
     }
 
     #[tokio::test]

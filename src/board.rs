@@ -88,9 +88,9 @@ pub struct Hex {
     pub r: i32,
     /// Where the hex is drawn. The rules never read this and the browser is not sent it (it works the same
     /// numbers out from `q` and `r`); the tests check the browser's against these.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub x: f64,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub y: f64,
     pub terrain: Terrain,
     pub number: Option<u8>,
@@ -100,13 +100,85 @@ pub struct Hex {
     pub vertices: [usize; 6],
 }
 
+/// Fixed-capacity inline list of board indices (`u16`), avoiding per-vertex heap allocations.
+/// `MAX_HEXES = 500` keeps all hex, vertex, and edge indices well within `u16`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InlineIndices<const N: usize> {
+    items: [u16; N],
+    len: u8,
+}
+
+impl<const N: usize> Default for InlineIndices<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> InlineIndices<N> {
+    pub const fn new() -> Self {
+        Self { items: [0; N], len: 0 }
+    }
+
+    pub fn push(&mut self, value: usize) {
+        let idx = self.len as usize;
+        assert!(idx < N, "vertex adjacency exceeded inline capacity {N}");
+        self.items[idx] = u16::try_from(value).expect("board index fits in u16");
+        self.len += 1;
+    }
+
+    pub fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn at(&self, index: usize) -> usize {
+        usize::from(self.items[..self.len as usize][index])
+    }
+
+    pub fn iter(&self) -> std::iter::Map<std::iter::Copied<std::slice::Iter<'_, u16>>, fn(u16) -> usize> {
+        self.items[..self.len as usize].iter().copied().map(usize::from)
+    }
+
+    pub fn contains(&self, value: usize) -> bool {
+        u16::try_from(value).map_or(false, |v| self.items[..self.len as usize].contains(&v))
+    }
+
+    pub fn to_vec(&self) -> Vec<usize> {
+        self.iter().collect()
+    }
+}
+
+impl<'a, const N: usize> IntoIterator for &'a InlineIndices<N> {
+    type Item = usize;
+    type IntoIter = std::iter::Map<std::iter::Copied<std::slice::Iter<'a, u16>>, fn(u16) -> usize>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<const N: usize> IntoIterator for InlineIndices<N> {
+    type Item = usize;
+    type IntoIter = std::iter::Map<std::iter::Take<std::array::IntoIter<u16, N>>, fn(u16) -> usize>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter().take(self.len as usize).map(usize::from)
+    }
+}
+
 #[derive(Clone)]
 pub struct Vertex {
+    #[cfg(test)]
     pub x: f64,
+    #[cfg(test)]
     pub y: f64,
-    pub hexes: Vec<usize>,
-    pub neighbors: Vec<usize>,
-    pub edges: Vec<usize>,
+    pub hexes: InlineIndices<3>,
+    pub neighbors: InlineIndices<3>,
+    pub edges: InlineIndices<6>,
 }
 
 #[derive(Clone)]
@@ -571,11 +643,14 @@ pub(crate) struct Geometry {
     pub coords: Vec<(i32, i32)>,
     /// Index into `coords` of the hex at each position.
     pub at: HashMap<(i32, i32), usize>,
-    /// Where each hex's centre is.
+    /// Where each hex's centre is (only kept for tests).
+    #[cfg(test)]
     pub centres: Vec<(f64, f64)>,
     /// Each hex's six corners, clockwise from the upper right.
     pub hex_vertices: Vec<[usize; 6]>,
     pub vertices: Vec<Vertex>,
+    /// Corner drawing coordinates, used only by `add_bridge_sites` and dropped after board generation.
+    pub vertex_coords: Vec<(f64, f64)>,
     pub edges: Vec<Edge>,
     pub edge_ids: HashMap<(usize, usize), usize>,
     /// How many hexes border each edge: 1 = coast, 2 = inland.
@@ -589,9 +664,11 @@ impl Geometry {
         let sqrt3 = 3f64.sqrt();
         let mut vertex_ids: HashMap<(i64, i64), usize> = HashMap::new();
         let mut vertices: Vec<Vertex> = Vec::new();
+        let mut vertex_coords: Vec<(f64, f64)> = Vec::new();
         let mut edge_ids: HashMap<(usize, usize), usize> = HashMap::new();
         let mut edges: Vec<Edge> = Vec::new();
         let mut edge_hex_count: Vec<u8> = Vec::new();
+        #[cfg(test)]
         let mut centres: Vec<(f64, f64)> = Vec::new();
         let mut hex_vertices: Vec<[usize; 6]> = Vec::new();
 
@@ -603,12 +680,15 @@ impl Geometry {
                 let ang = (60.0 * i as f64 - 30.0).to_radians();
                 let (x, y) = (cx + ang.cos(), cy + ang.sin());
                 let id = *vertex_ids.entry(key(x, y)).or_insert_with(|| {
+                    vertex_coords.push((x, y));
                     vertices.push(Vertex {
+                        #[cfg(test)]
                         x,
+                        #[cfg(test)]
                         y,
-                        hexes: vec![],
-                        neighbors: vec![],
-                        edges: vec![],
+                        hexes: InlineIndices::new(),
+                        neighbors: InlineIndices::new(),
+                        edges: InlineIndices::new(),
                     });
                     vertices.len() - 1
                 });
@@ -625,6 +705,7 @@ impl Geometry {
                 });
                 edge_hex_count[eid] += 1;
             }
+            #[cfg(test)]
             centres.push((cx, cy));
             hex_vertices.push(corner_ids);
         }
@@ -634,7 +715,18 @@ impl Geometry {
             vertices[e.a].neighbors.push(e.b);
             vertices[e.b].neighbors.push(e.a);
         }
-        Geometry { coords, at, centres, hex_vertices, vertices, edges, edge_ids, edge_hex_count }
+        Geometry {
+            coords,
+            at,
+            #[cfg(test)]
+            centres,
+            hex_vertices,
+            vertices,
+            vertex_coords,
+            edges,
+            edge_ids,
+            edge_hex_count,
+        }
     }
 }
 
@@ -655,7 +747,7 @@ pub(crate) fn coast_rings(geo: &Geometry) -> Vec<Vec<usize>> {
         seen[start] = true;
         let mut ring = vec![start];
         let mut at = geo.edges[start].b;
-        while let Some(next) = geo.vertices[at].edges.iter().copied().find(|&e| geo.edge_hex_count[e] == 1 && !seen[e]) {
+        while let Some(next) = geo.vertices[at].edges.iter().find(|&e| geo.edge_hex_count[e] == 1 && !seen[e]) {
             seen[next] = true;
             ring.push(next);
             at = geo.edges[next].other(at);
@@ -742,12 +834,12 @@ fn place_ports<R: Rng>(def: &MapDef, geo: &Geometry, rng: &mut R) -> Result<Vec<
 /// looks at land only.
 ///
 /// This runs after the harbours are placed, which use the geometry without these edges.
-fn add_bridge_sites(vertices: &mut [Vertex], edges: &mut Vec<Edge>) {
+fn add_bridge_sites(vertices: &mut [Vertex], vertex_coords: &[(f64, f64)], edges: &mut Vec<Edge>) {
     let known: std::collections::HashSet<(usize, usize)> = edges.iter().map(|e| (e.a, e.b)).collect();
     let mut sites = vec![];
     for a in 0..vertices.len() {
         for b in a + 1..vertices.len() {
-            let (dx, dy) = (vertices[a].x - vertices[b].x, vertices[a].y - vertices[b].y);
+            let (dx, dy) = (vertex_coords[a].0 - vertex_coords[b].0, vertex_coords[a].1 - vertex_coords[b].1);
             // Hex sides are 1 long; the next distance between corners of the lattice is sqrt(3).
             if (dx.abs() < 1.2 && dy.abs() < 1.2) && ((dx * dx + dy * dy).sqrt() - 1.0).abs() < 0.01 && !known.contains(&(a, b)) {
                 sites.push((a, b));
@@ -805,7 +897,9 @@ impl Board {
             .map(|i| Hex {
                 q: geo.coords[i].0,
                 r: geo.coords[i].1,
+                #[cfg(test)]
                 x: geo.centres[i].0,
+                #[cfg(test)]
                 y: geo.centres[i].1,
                 terrain: terrains[i],
                 number: numbers[i],
@@ -813,8 +907,8 @@ impl Board {
                 vertices: geo.hex_vertices[i],
             })
             .collect();
-        let (mut vertices, mut edges) = (geo.vertices, geo.edges);
-        add_bridge_sites(&mut vertices, &mut edges);
+        let (mut vertices, vertex_coords, mut edges) = (geo.vertices, geo.vertex_coords, geo.edges);
+        add_bridge_sites(&mut vertices, &vertex_coords, &mut edges);
         Ok(Board { map: map.to_string(), style: def.style, hexes, vertices, edges, ports, desert })
     }
 
@@ -1513,9 +1607,9 @@ mod tests {
             assert!(!b.edges[..land].iter().any(|l| (l.a, l.b) == (e.a, e.b)), "a site is not a land edge");
             let (va, vb) = (&b.vertices[e.a], &b.vertices[e.b]);
             assert!((((va.x - vb.x).powi(2) + (va.y - vb.y).powi(2)).sqrt() - 1.0).abs() < 0.01, "one hex side long");
-            assert!(va.edges.contains(&i) && vb.edges.contains(&i), "the corners know the site");
+            assert!(va.edges.contains(i) && vb.edges.contains(i), "the corners know the site");
             // a bridge is not a land connection: the distance rule ignores it
-            assert!(!va.neighbors.contains(&e.b) && !vb.neighbors.contains(&e.a));
+            assert!(!va.neighbors.contains(e.b) && !vb.neighbors.contains(e.a));
         }
     }
 

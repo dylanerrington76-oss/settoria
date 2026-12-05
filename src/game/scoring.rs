@@ -12,7 +12,7 @@ impl Game {
             if self.board.vertices[v]
                 .edges
                 .iter()
-                .any(|&e| self.roads[e] == Some(p))
+                .any(|e| self.roads[e] == Some(p))
             {
                 best = best.max(self.road_dfs(p, v, &mut used, 0, false));
             }
@@ -49,7 +49,7 @@ impl Game {
             }
         }
         let mut best = len;
-        for &e in &self.board.vertices[v].edges {
+        for e in &self.board.vertices[v].edges {
             if self.roads[e] == Some(p) && !used[e] {
                 used[e] = true;
                 let next = self.board.edges[e].other(v);

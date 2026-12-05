@@ -214,7 +214,7 @@ fn a_bridge_turns_over_mist_too() {
         .filter(|(_, e)| e.bridge)
         .find_map(|(i, e)| {
             let beside_a = &probe.board.vertices[e.a].hexes;
-            let far = probe.board.vertices[e.b].hexes.iter().copied().find(|h| !beside_a.contains(h) && *h != robber)?;
+            let far = probe.board.vertices[e.b].hexes.iter().find(|&h| !beside_a.contains(h) && h != robber)?;
             Some((i, e.a, far))
         })
         .expect("Earth has a bridge site whose far end touches a hex of its own");
@@ -275,7 +275,7 @@ fn two_gold_hexes_turned_over_by_one_road_are_two_picks() {
     let mut g = mist_game(&[1, 3]);
     set(&mut g, 1, Terrain::Gold, Some(5));
     set(&mut g, 3, Terrain::Gold, Some(9));
-    let touches = |v: usize, h: usize| g.board.vertices[v].hexes.contains(&h);
+    let touches = |v: usize, h: usize| g.board.vertices[v].hexes.contains(h);
     let e = g
         .board
         .edges
