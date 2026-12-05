@@ -187,7 +187,7 @@ fn hex_value_with(g: &Game, hex: usize, pip: i32) -> i32 {
 
 /// Production at a corner, in score units: what a settlement there yields, and what a city there yields extra.
 fn spot_production_with(g: &Game, v: usize, pip: i32) -> i32 {
-    g.board.vertices[v].hexes.iter().map(|&h| hex_value_with(g, h, pip)).sum()
+    g.board.vertices[v].hexes.iter().map(|h| hex_value_with(g, h, pip)).sum()
 }
 
 #[cfg(test)]
@@ -269,7 +269,7 @@ impl<'a> Mind<'a> {
         let mut produced = ByResource::splat(false);
         for (v, b) in g.buildings.iter().enumerate() {
             if matches!(b, Some(b) if b.owner == me) {
-                for &h in &g.board.vertices[v].hexes {
+                for h in &g.board.vertices[v].hexes {
                     if let Some(r) = g.board.hexes[h].terrain.resource() {
                         produced[r] = true;
                     }
@@ -290,7 +290,7 @@ impl<'a> Mind<'a> {
     /// Whether `v` already belongs to `me`'s network: their building, or a road of theirs ends there.
     fn touches_me(&self, v: usize) -> bool {
         let g = self.g;
-        matches!(g.buildings[v], Some(b) if b.owner == self.me) || g.board.vertices[v].edges.iter().any(|&e| g.roads[e] == Some(self.me))
+        matches!(g.buildings[v], Some(b) if b.owner == self.me) || g.board.vertices[v].edges.iter().any(|e| g.roads[e] == Some(self.me))
     }
 
     /// What a settlement at `v` is worth beyond its points: production, resources the bot lacks, a harbour it can use.
@@ -298,7 +298,7 @@ impl<'a> Mind<'a> {
         let g = self.g;
         let mut score = spot_production_with(g, v, self.w.pip);
         let mut here = ByResource::splat(false);
-        for &h in g.board.vertices[v].hexes.iter().filter(|&&h| !g.hex_hidden(h)) {
+        for h in g.board.vertices[v].hexes.iter().filter(|&h| !g.hex_hidden(h)) {
             if let Some(r) = g.board.hexes[h].terrain.resource() {
                 if !self.produced[r] && !here[r] {
                     score += self.w.new_resource_bonus;
@@ -341,7 +341,7 @@ impl<'a> Mind<'a> {
                     }
                     // A road can't run on through a building (an opponent's blocks it), or over a road.
                     if depth < lookahead && g.buildings[v].is_none() {
-                        for &ed in &g.board.vertices[v].edges {
+                        for ed in &g.board.vertices[v].edges {
                             let step = &g.board.edges[ed];
                             if ed == edge || g.roads[ed].is_some() || (step.bridge && !g.settings.bridges) {
                                 continue;
@@ -912,18 +912,18 @@ mod tests {
     /// A corner with three producing hexes around it.
     fn solid(g: &Game, v: usize) -> bool {
         let hexes = &g.board.vertices[v].hexes;
-        hexes.len() == 3 && hexes.iter().all(|&h| g.board.hexes[h].terrain.resource().is_some())
+        hexes.len() == 3 && hexes.iter().all(|h| g.board.hexes[h].terrain.resource().is_some())
     }
 
     fn set_numbers(g: &mut Game, v: usize, numbers: [u8; 3]) {
-        let hexes = g.board.vertices[v].hexes.clone();
+        let hexes = g.board.vertices[v].hexes;
         for (h, n) in hexes.into_iter().zip(numbers) {
             g.board.hexes[h].number = Some(n);
         }
     }
 
     fn edge_between(g: &Game, a: usize, b: usize) -> usize {
-        *g.board.vertices[a].edges.iter().find(|&&e| g.board.edges[e].other(a) == b).expect("neighbours share an edge")
+        g.board.vertices[a].edges.iter().find(|&e| g.board.edges[e].other(a) == b).expect("neighbours share an edge")
     }
 
     /// Two producing hexes that share no corner.
@@ -951,9 +951,9 @@ mod tests {
             if !solid(g, v) {
                 continue;
             }
-            for &a in &g.board.vertices[v].neighbors {
-                for &b in &g.board.vertices[a].neighbors {
-                    if b != v && solid(g, b) && !g.board.vertices[v].neighbors.contains(&b) {
+            for a in &g.board.vertices[v].neighbors {
+                for b in &g.board.vertices[a].neighbors {
+                    if b != v && solid(g, b) && !g.board.vertices[v].neighbors.contains(b) {
                         g.buildings[v] = Some(Building { owner: P0, city: false });
                         if roads {
                             let (e1, e2) = (edge_between(g, v, a), edge_between(g, a, b));
@@ -1040,7 +1040,7 @@ mod tests {
             pair.expect("two corners with no hex in common")
         };
         let set = |g: &mut Game, v: usize, terrain: [Terrain; 3]| {
-            for (h, t) in g.board.vertices[v].hexes.clone().into_iter().zip(terrain) {
+            for (h, t) in g.board.vertices[v].hexes.into_iter().zip(terrain) {
                 g.board.hexes[h].terrain = t;
             }
         };
@@ -1056,7 +1056,7 @@ mod tests {
 
         // A harbour only counts for much if it matches what the bot gets there.
         let base = score(&g, s2);
-        let next = g.board.vertices[s2].neighbors[0];
+        let next = g.board.vertices[s2].neighbors.at(0);
         for (resource, bonus) in [(Some(Resource::Brick), HARBOUR_MATCH_BONUS), (Some(Resource::Ore), 0), (None, HARBOUR_ANY_BONUS)] {
             g.board.ports = vec![Port { a: s2, b: next, resource }];
             assert_eq!(score(&g, s2), base + bonus, "harbour {resource:?}");
@@ -1130,7 +1130,7 @@ mod tests {
         // A city on the 8, with nothing else paying beside it and nobody else on it: it names an 8, as two dice
         // that the rules accept.
         let corner = g.board.hexes[hex].vertices[0];
-        for h in g.board.vertices[corner].hexes.clone() {
+        for h in g.board.vertices[corner].hexes {
             if h != hex {
                 g.board.hexes[h].number = None;
             }
@@ -1149,7 +1149,7 @@ mod tests {
         let mut g = Game::new(names(2));
         flat(&mut g);
         g.board.hexes[hex].number = Some(8);
-        for h in g.board.vertices[corner].hexes.clone() {
+        for h in g.board.vertices[corner].hexes {
             if h != hex {
                 g.board.hexes[h].number = None;
             }

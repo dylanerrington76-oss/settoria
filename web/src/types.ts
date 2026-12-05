@@ -132,6 +132,20 @@ export interface MapInfo {
   recommended_settings?: Settings;
 }
 
+/** One lobby that is open to join, from `GET /api/rooms` (`OpenRoom` in src/main.rs). */
+export interface OpenRoom {
+  code: string;
+  /** The name of whoever sits in seat 0. */
+  host: string;
+  /** Seats filled, computer players included. */
+  players: number;
+  max_players: number;
+  /** The name of the map the host has chosen so far. */
+  map: string;
+  /** The color of each seat, in seat order. */
+  colors: string[];
+}
+
 /**
  * The rules of one game, chosen by the host in the lobby. Field names mirror `Settings` in src/game/settings.rs, which
  * is what actually enforces the rules. The defaults, ranges and labels of the numbers are not repeated here: the server

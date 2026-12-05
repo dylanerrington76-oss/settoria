@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.05]
+- new lobbies page at `/play`: enter a room code at the top, see the open lobbies that haven't started (with host, map and how full they are) and join one with a click, and create a room of your own under the list
+
+### [v2026.12.04]
+- new home page with buttons for Play, the map editor, the changelog, more maps and the source. The game's create-or-join page is now at `/play`
+
 ### [v2026.12.02]
 - several games at once: create a room to get a four-letter code and a link to share, and friends join with it. Each room is its own table with its own host, and closes when the last person leaves
 

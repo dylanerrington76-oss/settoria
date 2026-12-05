@@ -18,7 +18,7 @@ fn a_setup_road_replaces_the_kept_lengths() {
     let p = g.current;
     g.apply(p, Action::BuildSettlement { vertex: 0 }).unwrap();
     assert_eq!(g.longest_roads()[p], 0, "kept now");
-    let edge = g.board.vertices[0].edges[0];
+    let edge = g.board.vertices[0].edges.at(0);
     g.apply(p, Action::BuildRoad { edge }).unwrap();
     assert_eq!(g.longest_roads()[p], 1);
     assert_eq!(g.longest_roads(), fresh(&g));
@@ -43,9 +43,9 @@ fn the_award_check_leaves_the_lengths_for_the_broadcast_to_reuse() {
 fn lava_destroying_a_settlement_replaces_the_kept_lengths() {
     let mut g = volcano_game(2);
     let v = build_on_volcano(&mut g, 0, P1, false);
-    let edges = g.board.vertices[v].edges.clone();
-    g.roads[edges[0]] = Some(P0);
-    g.roads[edges[1]] = Some(P0);
+    let edges = g.board.vertices[v].edges;
+    g.roads[edges.at(0)] = Some(P0);
+    g.roads[edges.at(1)] = Some(P0);
     assert_eq!(g.longest_roads()[P0], 1, "P1's settlement cuts the road in two");
     g.erupt_with(0, 1);
     assert_eq!(g.buildings[v], None);

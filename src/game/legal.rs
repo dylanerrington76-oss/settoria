@@ -14,7 +14,7 @@ impl Game {
             && self.board.vertices[v]
                 .neighbors
                 .iter()
-                .all(|&n| self.buildings[n].is_none())
+                .all(|n| self.buildings[n].is_none())
     }
 
     /// Where a starting settlement may go: a free corner that no hex under mist touches. (Later settlements need no
@@ -28,7 +28,7 @@ impl Game {
             && self.board.vertices[v]
                 .edges
                 .iter()
-                .any(|&e| self.roads[e] == Some(p))
+                .any(|e| self.roads[e] == Some(p))
     }
 
     /// Edge is empty and touches one of `p`'s buildings or roads
@@ -46,7 +46,7 @@ impl Game {
                     if self.board.vertices[v]
                         .edges
                         .iter()
-                        .any(|&o| o != e && self.roads[o] == Some(p))
+                        .any(|o| o != e && self.roads[o] == Some(p))
                     {
                         return true;
                     }
@@ -91,7 +91,6 @@ impl Game {
                     l.roads = self.board.vertices[v]
                         .edges
                         .iter()
-                        .copied()
                         .filter(|&e| self.roads[e].is_none() && !self.board.edges[e].bridge)
                         .collect();
                 } else {

@@ -51,7 +51,7 @@ pub(super) fn line_of_roads(g: &mut Game, p: PlayerId, count: usize) -> Vec<usiz
         if used.len() == count {
             return true;
         }
-        for &e in &g.board.vertices[v].edges {
+        for e in &g.board.vertices[v].edges {
             if used.contains(&e) {
                 continue;
             }

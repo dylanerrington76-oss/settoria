@@ -23,7 +23,7 @@ fn a_last_starting_settlement_beside_a_volcano_picks_one_free_card_then_places_i
     let mut g = volcano_setup_game(2, 1); // the one starting settlement is the last one
     let p = g.current;
     let v = g.board.hexes[0].vertices[0];
-    let beside_volcano = g.board.vertices[v].hexes.iter().filter(|&&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
+    let beside_volcano = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
     assert_eq!(g.volcano_picks, vec![(p, 1)]);
@@ -79,7 +79,7 @@ fn a_last_starting_settlement_picks_once_for_every_volcano_it_touches() {
     let mut g = Game::try_with_def(names(2), colors, TimerMode::Normal, settings, "two", &def).unwrap();
     let p = g.current;
     let v = (0..g.buildings.len())
-        .find(|&v| g.board.vertices[v].hexes.contains(&0) && g.board.vertices[v].hexes.contains(&1))
+        .find(|&v| g.board.vertices[v].hexes.contains(0) && g.board.vertices[v].hexes.contains(1))
         .expect("the two volcanoes share a corner");
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
@@ -317,7 +317,7 @@ fn a_city_is_still_reduced_when_the_owner_has_all_their_settlements_out_and_must
     let city = build_on_volcano(&mut g, 2, P0, true);
     // P0 has every other settlement piece on the board too
     let elsewhere: Vec<usize> = (0..g.buildings.len())
-        .filter(|&v| g.buildings[v].is_none() && g.board.vertices[v].hexes.iter().all(|&h| h != 0))
+        .filter(|&v| g.buildings[v].is_none() && g.board.vertices[v].hexes.iter().all(|h| h != 0))
         .collect();
     let mut placed = vec![];
     for v in elsewhere {
@@ -386,7 +386,7 @@ fn destroying_a_settlement_can_free_a_longest_road() {
     let mut g = volcano_game(2);
     let v = build_on_volcano(&mut g, 0, P1, false);
     // P0 roads on both sides of P1's settlement are cut by it
-    let edges: Vec<usize> = g.board.vertices[v].edges.clone();
+    let edges: Vec<usize> = g.board.vertices[v].edges.to_vec();
     assert!(edges.len() >= 2);
     g.roads[edges[0]] = Some(P0);
     g.roads[edges[1]] = Some(P0);

@@ -36,7 +36,7 @@ impl Game {
 
     /// Whether any hex round corner `v` is still face down.
     pub fn touches_mist(&self, v: usize) -> bool {
-        self.board.vertices[v].hexes.iter().any(|&h| self.hex_hidden(h))
+        self.board.vertices[v].hexes.iter().any(|h| self.hex_hidden(h))
     }
 
     /// The hexes that began under mist and have been turned over, as `(hex, terrain, number)` in hex order. This is
@@ -60,7 +60,7 @@ impl Game {
         let ends = [self.board.edges[edge].a, self.board.edges[edge].b];
         let mut lifted: Vec<usize> = vec![];
         for v in ends {
-            for &h in &self.board.vertices[v].hexes {
+            for h in &self.board.vertices[v].hexes {
                 if self.hex_hidden(h) && !lifted.contains(&h) {
                     lifted.push(h);
                 }

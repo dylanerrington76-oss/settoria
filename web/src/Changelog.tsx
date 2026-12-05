@@ -48,13 +48,13 @@ function Divider() {
   );
 }
 
-export default function Changelog({ onBack }: { onBack: () => void }) {
+export default function Changelog({ onBack, backLabel = 'Back to lobby' }: { onBack: () => void; /** The back link's text: "Home" when the page was opened from the home page. */ backLabel?: string }) {
   return (
     <div className="changelog">
       {/* The picture sits behind the scrolling text and never moves. */}
       <div className="changelog-bg" aria-hidden="true" />
       <a className="changelog-back" href="/" onClick={linkClick(onBack)}>
-        <span aria-hidden="true">←</span> Back to lobby
+        <span aria-hidden="true">←</span> {backLabel}
       </a>
       <main className="changelog-scroll" tabIndex={0} aria-label="Changelog">
         <div className="changelog-inner">

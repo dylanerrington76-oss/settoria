@@ -156,7 +156,7 @@ fn a_last_starting_settlement_beside_gold_picks_one_free_card_then_places_its_ro
     let mut g = gold_setup_game(2, 1);
     let p = g.current;
     let v = g.board.hexes[0].vertices[0];
-    let beside_producing = g.board.vertices[v].hexes.iter().filter(|&&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
+    let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
     assert_eq!(g.volcano_picks, vec![(p, 1)]);
