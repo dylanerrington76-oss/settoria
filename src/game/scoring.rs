@@ -2,10 +2,34 @@
 
 use crate::log_event::LogEvent;
 use crate::types::{DevCard, PerPlayer, PlayerId};
-use super::{Game, Phase, VpBreakdown};
+use super::{road_treewidth, Game, Phase, VpBreakdown};
+
+/// A game with at least this many road pieces per player (`Settings::max_roads`) finds the longest road with the
+/// treewidth search (`road_treewidth.rs`). With fewer, a player's roads are too few for a plain search of every trail
+/// to be slow, and it is used (`Game::longest_road_dfs`).
+pub const TREEWIDTH_MIN_ROADS: u8 = 40;
 
 impl Game {
+    /// Whether this game's `max_roads` is big enough for `longest_road` to use the treewidth search.
+    pub fn uses_treewidth_search(&self) -> bool {
+        self.settings.max_roads >= TREEWIDTH_MIN_ROADS
+    }
+
+    /// The length of `p`'s longest road. Both searches give the same answer; which one runs depends on the
+    /// game's `max_roads` (see `TREEWIDTH_MIN_ROADS`).
     pub fn longest_road(&self, p: PlayerId) -> usize {
+        if self.uses_treewidth_search() {
+            // `None` means the roads are too tangled for the treewidth search to take on: the plain one still can.
+            if let Some(len) = self.longest_road_treewidth(p) {
+                return len;
+            }
+        }
+        self.longest_road_dfs(p)
+    }
+
+    /// `longest_road` by trying every trail from every corner of `p`'s roads. Quick for a few roads, exponential
+    /// for many.
+    pub(super) fn longest_road_dfs(&self, p: PlayerId) -> usize {
         let mut used = vec![false; self.roads.len()];
         let mut best = 0;
         for v in 0..self.board.vertices.len() {
@@ -20,8 +44,19 @@ impl Game {
         best
     }
 
-    /// `longest_road` for every player. The search enumerates every trail in a road network, so it
-    /// is the costly part of a view. The result is kept until the roads or buildings change, so the
+    /// `longest_road` by dynamic programming over a tree decomposition of `p`'s roads, which stays fast however many
+    /// roads there are as long as they aren't badly tangled. An opponent's settlement or city on a corner stops a
+    /// road that arrives there, as in the plain search. `None` if the roads are too tangled for it.
+    pub(super) fn longest_road_treewidth(&self, p: PlayerId) -> Option<usize> {
+        let roads: Vec<(usize, usize)> = (0..self.roads.len())
+            .filter(|&e| self.roads[e] == Some(p))
+            .map(|e| (self.board.edges[e].a, self.board.edges[e].b))
+            .collect();
+        road_treewidth::longest_trail(&roads, &|v| matches!(self.buildings[v], Some(b) if b.owner != p))
+    }
+
+    /// `longest_road` for every player. The search is the costly part of a view (the plain one enumerates every trail
+    /// in a road network). The result is kept until the roads or buildings change, so the
     /// award check and the broadcast that follows it share one search.
     pub fn longest_roads(&self) -> PerPlayer<usize> {
         if let Some(lens) = &*self.road_lens.borrow() {

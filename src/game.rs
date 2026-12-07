@@ -17,6 +17,7 @@
 //! | `mist.rs` | mist: hexes that start face down, and the free card a road earns by turning one over |
 //! | `trade.rs` | harbours, bank trades, offers between players |
 //! | `scoring.rs` | points, Longest Road, Largest Army, winning |
+//! | `road_treewidth.rs` | the Longest Road search for games with many road pieces (`TREEWIDTH_MIN_ROADS` or more), by dynamic programming over a tree decomposition |
 //! | `clock.rs`, `timeout.rs` | the countdowns, and the move played for a player who ran out of time |
 //! | `player.rs` | colours, a player's hand and pieces, their stats |
 //! | `view.rs` | `Game::view` and the types a client is sent |
@@ -31,6 +32,7 @@ mod dev_cards;
 mod legal;
 mod mist;
 mod player;
+mod road_treewidth;
 mod robber;
 mod scoring;
 mod settings;

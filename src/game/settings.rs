@@ -135,8 +135,8 @@ settings! {
             about: "Fewest Knights that can hold the award."
         }
         max_roads {
-            label: "Max roads", default: 15, min: 10, max: 50, group: "Pieces and supply",
-            about: "Road pieces per player (bridges use them too)."
+            label: "Max roads", default: 15, min: 10, max: 99, group: "Pieces and supply",
+            about: "Road pieces per player inculding bridges."
         }
         max_settlements {
             label: "Max settlements", default: 5, min: 1, max: 25, group: "Pieces and supply",

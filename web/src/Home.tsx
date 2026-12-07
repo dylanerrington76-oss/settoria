@@ -17,12 +17,8 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
-const PlayIcon = () => (
-  <Icon>
-    <path d="M10 8.2v7.6l6-3.8z" fill="currentColor" />
-  </Icon>
-);
-// a hex tile, the shape the maps are made of
+const PlayIcon = () => <span className="home-icon play-icon-photo" aria-hidden="true" />;
+
 const MapEditorIcon = () => (
   <Icon>
     <path d="M12 6.6 16.7 9.3v5.4L12 17.4 7.3 14.7V9.3z" />
