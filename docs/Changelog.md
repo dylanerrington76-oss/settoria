@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ### [v2026.12.05]
+- Longest Road is now worked out much faster in games with 40 or more road pieces per player (the Max roads setting), however tangled the roads are. Games with fewer road pieces work as before
 - new lobbies page at `/play`: enter a room code at the top, see the open lobbies that haven't started (with host, map and how full they are) and join one with a click, and create a room of your own under the list
 
 ### [v2026.12.04]

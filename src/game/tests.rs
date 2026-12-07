@@ -4,6 +4,7 @@ mod alchemist;
 mod bridges;
 mod gold;
 mod log;
+mod longest_road;
 mod maps;
 mod mist;
 mod random_play;

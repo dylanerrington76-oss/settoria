@@ -84,6 +84,13 @@ pub(super) fn line_of_roads(g: &mut Game, p: PlayerId, count: usize) -> Vec<usiz
 pub(super) fn invariants(g: &Game) {
     // The kept longest roads never go stale: they are what a fresh search finds, whatever just happened.
     assert_eq!(g.longest_roads(), PerPlayer::from_fn(g.n, |p| g.longest_road(p)), "stale longest roads");
+    // In a game that uses the treewidth search, the plain search must find the same road. (Only there: running both
+    // searches after every move of every game would slow the random games down several times over.)
+    if g.uses_treewidth_search() {
+        for p in PlayerId::range(g.n) {
+            assert_eq!(g.longest_road_treewidth(p), Some(g.longest_road_dfs(p)), "the longest road searches differ for {p:?}");
+        }
+    }
     for r in Resource::ALL {
         let held: u32 = g.players.iter().map(|p| p.hand[r] as u32).sum();
         assert_eq!(held + g.bank[r] as u32, g.settings.resource_max as u32, "{} not conserved", r.name());
