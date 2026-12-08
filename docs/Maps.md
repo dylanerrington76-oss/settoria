@@ -46,7 +46,7 @@ a map of your own. `examples/maps/archipelago.json` is a small example written t
 **From a folder.** When the server starts it reads every `*.json` file directly inside `MAPS_DIR` (default `maps/`).
 Folders under it are not searched (so `maps/builtin/` is not loaded twice), and files starting with `.` are ignored.
 For each file it checks the size (256 KB at most), parses it and validates it exactly as [`validate`](#checking-a-map-validate)
-does, then adds it to the lobby. Files are read in name order, up to 100 of them, so the same folder gives the same ids
+does, then adds it to the lobby. Files are read in name order, up to 10 of them, so the same folder gives the same ids
 every time. Restart the server to pick up a new file; with Docker, `./maps` is mounted read-only, so use
 `docker compose restart settoria`.
 

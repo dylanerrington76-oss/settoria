@@ -241,6 +241,52 @@ fn unplaced_road_building_roads_are_placed_when_time_runs_out() {
 }
 
 #[test]
+fn road_building_played_before_rolling_ends_the_turn_when_time_runs_out() {
+    let t0 = Instant::now();
+    let mut g = timed(2, TimerMode::VeryFast, t0);
+    let mut rng = rand::thread_rng();
+    run_setup(&mut g, &mut rng);
+    let p = g.current;
+    g.phase = Phase::Roll;
+    g.rolled = false;
+    g.sync_clock(t0);
+    g.players[p].dev[DevCard::RoadBuilding] = 1;
+    g.apply_at(p, Action::PlayRoadBuilding, t0 + secs(1)).unwrap();
+    assert_eq!(g.phase, Phase::RoadBuilding);
+    assert_eq!(g.clock.unwrap().kind, ClockKind::Turn);
+    let roads_before = g.roads.iter().flatten().count();
+    assert!(g.tick(t0 + secs(40)));
+    assert_eq!(g.roads.iter().flatten().count(), roads_before + 2, "the free roads are placed");
+    assert_ne!(g.current, p, "the turn passes");
+    assert!(!g.rolled && g.dice.is_none(), "nothing is left of the old turn's roll");
+    assert_eq!(g.phase, Phase::Roll);
+    let c = g.clock.unwrap();
+    assert_eq!((c.player, c.kind, c.total), (g.current, ClockKind::Roll, secs(10)));
+    assert_eq!(g.turn_left, secs(30), "the next player starts with a full turn clock");
+    assert!((left(&g, t0 + secs(40)) - 10.0).abs() < 0.01);
+}
+
+#[test]
+fn a_spent_turn_clock_in_the_roll_phase_ends_the_turn_at_the_next_tick() {
+    // What a free pick for a hex turned over by a pre-roll Road Building road leaves behind: back in `Roll`
+    // with nothing left on the turn clock.
+    let t0 = Instant::now();
+    let mut g = timed(3, TimerMode::VeryFast, t0);
+    g.phase = Phase::Roll;
+    g.current = P1;
+    g.rolled = false;
+    g.turn_left = secs(0);
+    g.sync_clock(t0);
+    assert_eq!(g.clock.unwrap().kind, ClockKind::Turn, "no roll window for a turn that has no time left");
+    assert!(g.tick(t0));
+    assert_ne!(g.current, P1, "the turn passes");
+    assert_eq!(g.phase, Phase::Roll);
+    let c = g.clock.unwrap();
+    assert_eq!((c.player, c.kind), (g.current, ClockKind::Roll));
+    assert_eq!(g.turn_left, secs(30));
+}
+
+#[test]
 fn bonuses_add_10s_but_never_exceed_the_mode_start() {
     let t0 = Instant::now();
     let mut rng = rand::thread_rng();

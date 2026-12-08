@@ -88,7 +88,8 @@ enum Control {
     AddBot,
     /// Host only, before the game starts: take the bot in seat `seat` away again.
     RemoveBot { seat: usize },
-    /// After a game ends: return everyone to the lobby for a new game.
+    /// After a game ends: the sender leaves the game-over screen for the lobby. Nobody else is moved: each person stays
+    /// at the finished game until they send this themselves (or leave).
     Reset,
 }
 
@@ -191,6 +192,10 @@ struct Seat {
     /// A computer player (`bot.rs`). It has no connection (`tx` is `None`) and its token is never given to anyone,
     /// but it is not "away": the game plays it itself (see `Room::tick_at`).
     bot: bool,
+    /// Once the game is over: `Some(n)` if this person has left the game-over screen for the lobby, `n` being how many
+    /// people had done so before them (so the first to come back is the host of the lobby, see `Room::host`). `None` while
+    /// they are still looking at the results, and always `None` outside a finished game.
+    returned: Option<usize>,
 }
 
 /// What a seat that asks for patches has been sent, so the next message can be the difference.
@@ -464,34 +469,123 @@ impl Room {
         }
     }
 
+    /// Whether a game has been played at this table and is over, but is still held for the people who haven't left its
+    /// results screen yet.
+    fn game_over(&self) -> bool {
+        matches!(&self.game, Some(g) if g.phase == Phase::GameOver)
+    }
+
+    /// Whether this seat is shown the lobby (rather than the game). With no game everyone is. After a game, a person is
+    /// only once they have left its results screen (`Control::Reset`); the bots always are. While a game is being played
+    /// nobody is.
+    fn in_lobby(&self, i: PlayerId) -> bool {
+        match &self.game {
+            None => true,
+            Some(_) if !self.game_over() => false,
+            Some(_) => self.seats[i].bot || self.seats[i].returned.is_some(),
+        }
+    }
+
+    /// The seats listed in the lobby, in the order it lists them. With no game that is every seat. After a game it is
+    /// the bots and the people who have come back and are still connected: the people in the order they came back, then
+    /// the bots. (Seats keep their places in the game until the last person has come back, so nobody is moved or
+    /// dropped before then: see `finish_game`.)
+    fn lobby_order(&self) -> Vec<PlayerId> {
+        let mut order: Vec<PlayerId> = self
+            .seats
+            .entries()
+            .filter(|(_, s)| self.game.is_none() || s.bot || (s.returned.is_some() && s.tx.is_some()))
+            .map(|(i, _)| i)
+            .collect();
+        if self.game.is_some() {
+            order.sort_by_key(|&i| (self.seats[i].bot, self.seats[i].returned));
+        }
+        order
+    }
+
+    /// The host: seat 0, except at a finished game, where it is the first person who came back to the lobby.
+    fn host(&self) -> PlayerId {
+        if self.game.is_some() && !self.game_over() {
+            return HOST;
+        }
+        self.lobby_order().first().copied().unwrap_or(HOST)
+    }
+
+    /// Whether `me` may do something only the host does in the lobby (`what` finishes "Only the host can ..."), and
+    /// the reason if not.
+    fn host_job(&self, me: PlayerId, what: &str) -> Result<(), String> {
+        if self.game.is_some() && !self.game_over() {
+            // A game is being played: as ever, a guest is told it is the host's job and the host that it is too late.
+            return Err(if me != HOST { format!("Only the host can {what}") } else { "The game has already started".into() });
+        }
+        if !self.in_lobby(me) {
+            return Err("Go back to the lobby first".into());
+        }
+        if me != self.host() {
+            return Err(format!("Only the host can {what}"));
+        }
+        Ok(())
+    }
+
+    /// Whether everyone who is still connected has left the results screen of the finished game.
+    fn all_back(&self) -> bool {
+        self.seats.iter().all(|s| s.bot || s.tx.is_none() || s.returned.is_some())
+    }
+
+    /// The last person has left the results screen (or the last one still there has gone): the game is forgotten and the
+    /// table is the lobby for everyone. People who left during the game lose their seats; the bots stay for the next
+    /// one. The people keep the order they came back in, so the host is still the one the lobby already had.
+    fn finish_game(&mut self) {
+        self.game = None;
+        let mut all = Vec::new();
+        while !self.seats.is_empty() {
+            all.push(self.seats.remove(HOST));
+        }
+        all.retain(|s| s.tx.is_some() || s.bot);
+        all.sort_by_key(|s| (s.bot, s.returned)); // stable: people in the order they came back, then the bots
+        for mut seat in all {
+            seat.returned = None;
+            self.seats.push(seat);
+        }
+    }
+
     /// Send the lobby to these seats (see `update_lobby` for what a seat is sent).
     fn send_lobby(&mut self, ids: &[PlayerId]) {
-        let players: Vec<LobbyPlayer> = self
-            .seats
+        let order = self.lobby_order();
+        let players: Vec<LobbyPlayer> = order
             .iter()
-            .map(|s| LobbyPlayer { name: s.name.clone(), color: s.color.to_string(), connected: s.tx.is_some() || s.bot, bot: s.bot })
+            .map(|&i| {
+                let s = &self.seats[i];
+                LobbyPlayer { name: s.name.clone(), color: s.color.to_string(), connected: s.tx.is_some() || s.bot, bot: s.bot }
+            })
             .collect();
         for &i in ids {
+            // A seat that isn't listed (it hasn't come back yet) is sent the game, not this.
+            let Some(you) = order.iter().position(|&o| o == i) else { continue };
             let seat = &mut self.seats[i];
             // Whatever game comes next starts with a whole view, board and all.
             seat.synced = None;
-            let view = LobbyView { you: i, players: &players, timer: self.timer, settings: self.settings, map: &self.map, setting_specs: NUM_SETTINGS };
+            let view = LobbyView { you: PlayerId::new(you), players: &players, timer: self.timer, settings: self.settings, map: &self.map, setting_specs: NUM_SETTINGS };
             update_lobby(seat, view);
         }
     }
 
     /// Tell everyone how the table stands: the lobby, or the game (see `update_seat` and `update_lobby` for what a
-    /// seat is sent).
+    /// seat is sent). After a game, those who have come back are sent the lobby and the rest still the finished game.
     fn broadcast(&mut self) {
         let ids: Vec<PlayerId> = self.seats.entries().map(|(i, _)| i).collect();
         if self.game.is_none() {
             return self.send_lobby(&ids);
         }
+        let (lobby_ids, game_ids): (Vec<PlayerId>, Vec<PlayerId>) = ids.into_iter().partition(|&i| self.in_lobby(i));
+        if !lobby_ids.is_empty() {
+            self.send_lobby(&lobby_ids);
+        }
         let Some(g) = &self.game else { return };
         let connected = self.connected();
         // Longest road is the same in every seat's view and costly to compute, so do it once here.
         let road_lens = g.longest_roads();
-        for i in ids {
+        for i in game_ids {
             // Whatever lobby comes next starts with a whole message.
             self.seats[i].lobby = None;
             update_seat(&mut self.seats[i], g.view(i, &connected, &road_lens));
@@ -501,7 +595,7 @@ impl Room {
     /// Send one seat everything it holds again, and no one else anything: the whole view in a game, the maps and the
     /// whole lobby in the lobby.
     fn resend(&mut self, me: PlayerId) {
-        if self.game.is_none() {
+        if self.in_lobby(me) {
             if let Some(tx) = self.seats[me].tx.clone() {
                 self.send_maps(&tx);
             }
@@ -582,6 +676,7 @@ impl Room {
                     synced: None,
                     lobby: None,
                     bot: false,
+                    returned: None,
                 });
                 send(tx, &ServerMsg::Welcome { token: &t });
                 self.send_maps(tx);
@@ -599,11 +694,16 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can start the game");
+                if let Err(e) = self.host_job(me, "start the game") {
+                    return error(tx, e);
                 }
                 if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                    // The last game is held until everyone has left its results screen; a new one waits for them.
+                    let waiting: Vec<&str> = self.seats.iter().filter(|s| !s.bot && s.tx.is_some() && s.returned.is_none()).map(|s| s.name.as_str()).collect();
+                    if !waiting.is_empty() {
+                        return error(tx, format!("Waiting for {} to leave the results screen", waiting.join(", ")));
+                    }
+                    self.finish_game();
                 }
                 if self.seats.len() < 2 {
                     return error(tx, "You need at least 2 players");
@@ -633,11 +733,8 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can change the timer");
-                }
-                if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                if let Err(e) = self.host_job(me, "change the timer") {
+                    return error(tx, e);
                 }
                 self.timer = mode;
                 self.broadcast();
@@ -646,11 +743,8 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can change the map");
-                }
-                if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                if let Err(e) = self.host_job(me, "change the map") {
+                    return error(tx, e);
                 }
                 if maps::find(&self.maps, &map).is_none() {
                     // Say what was asked for, but not all of an enormous id.
@@ -664,11 +758,11 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can add a bot");
+                if let Err(e) = self.host_job(me, "add a bot") {
+                    return error(tx, e);
                 }
                 if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                    return error(tx, "Seats can't change until everyone has left the results screen");
                 }
                 // Bots sit at the same table as everyone, so they count toward the limit.
                 if self.seats.len() >= MAX_PLAYERS {
@@ -682,18 +776,18 @@ impl Room {
                 let t: String = (0..16)
                     .map(|_| char::from_digit(rand::thread_rng().gen_range(0..16), 16).unwrap())
                     .collect();
-                self.seats.push(Seat { name, color, token: t, tx: None, delta: false, synced: None, lobby: None, bot: true });
+                self.seats.push(Seat { name, color, token: t, tx: None, delta: false, synced: None, lobby: None, bot: true, returned: None });
                 self.broadcast();
             }
             ClientMsg::Control(Control::RemoveBot { seat }) => {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can remove a bot");
+                if let Err(e) = self.host_job(me, "remove a bot") {
+                    return error(tx, e);
                 }
                 if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                    return error(tx, "Seats can't change until everyone has left the results screen");
                 }
                 let at = PlayerId::new(seat);
                 if !self.seats.get(at).map_or(false, |s| s.bot) {
@@ -706,11 +800,8 @@ impl Room {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
-                if me != HOST {
-                    return error(tx, "Only the host can change the game settings");
-                }
-                if self.game.is_some() {
-                    return error(tx, "The game has already started");
+                if let Err(e) = self.host_job(me, "change the game settings") {
+                    return error(tx, e);
                 }
                 if let Err(e) = settings.validate() {
                     // Tell everyone the real values again so the host's form snaps back. A seat that is sent patches
@@ -724,14 +815,23 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Control(Control::Reset) => {
-                let finished = matches!(&self.game, Some(g) if g.phase == Phase::GameOver);
-                if !finished {
+                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
+                    return error(tx, "Join the table first");
+                };
+                if !self.game_over() {
                     return error(tx, "The game isn't over yet");
                 }
-                self.game = None;
-                // People who left during the game lose their seats; the bots stay for the next one.
-                self.seats.retain(|s| s.tx.is_some() || s.bot);
-                self.humans_first();
+                // Only the sender goes to the lobby; everyone else stays at the results until they choose to leave too.
+                // (Asking twice changes nothing.)
+                if self.seats[me].returned.is_none() {
+                    let came_back = self.seats.iter().filter(|s| s.returned.is_some()).count();
+                    self.seats[me].returned = Some(came_back);
+                    // Sent a whole lobby, whatever it held before.
+                    self.seats[me].lobby = None;
+                    if self.all_back() {
+                        self.finish_game();
+                    }
+                }
                 self.broadcast();
             }
             ClientMsg::Action(action) => {
@@ -789,6 +889,10 @@ impl Room {
             self.settings = Settings::default();
             self.map = builtin::DEFAULT_MAP.to_string();
         } else {
+            // The last person still at the results screen may be the one who went.
+            if self.game_over() && self.all_back() {
+                self.finish_game();
+            }
             // If the host was the one to go, the next person is host now (see `humans_first`).
             self.humans_first();
             self.broadcast();
@@ -1625,13 +1729,131 @@ mod tests {
         c[0].say(&mut room, json!({ "type": "set_map", "map": "earth" }));
         c[0].say(&mut room, json!({ "type": "start" }));
         assert!(room.game.is_some());
-        // end the game the way a finished one looks, then ask for a rematch
+        // end the game the way a finished one looks, then both go back to the lobby for a rematch
         room.game.as_mut().unwrap().phase = Phase::GameOver;
         c[0].heard();
         c[0].say(&mut room, json!({ "type": "reset" }));
+        c[1].say(&mut room, json!({ "type": "reset" }));
         assert!(room.game.is_none());
         let lobby = c[1].latest("lobby").unwrap();
         assert_eq!(lobby["map"], "earth");
+    }
+
+    /// Ada (host), Bo and Cy at a finished game.
+    fn finished_game_of_three() -> (Room, Vec<Client>) {
+        let (mut room, mut c) = table(&["Ada", "Bo", "Cy"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        assert!(room.game.is_some(), "{:?}", c[0].errors());
+        room.game.as_mut().unwrap().phase = Phase::GameOver;
+        room.broadcast();
+        for client in &mut c {
+            client.heard();
+        }
+        (room, c)
+    }
+
+    #[test]
+    fn going_back_to_the_lobby_moves_only_the_one_who_asked() {
+        let (mut room, mut c) = finished_game_of_three();
+        c[1].say(&mut room, json!({ "type": "reset" }));
+        let heard = c[1].heard();
+        assert!(heard.iter().all(|m| m["type"] != "error"), "{heard:?}");
+        assert!(room.game.is_some(), "the game is kept for those still at the results");
+        let lobby = heard.iter().rev().find(|m| m["type"] == "lobby").expect("Bo is in the lobby").clone();
+        assert_eq!((lobby["you"].as_u64(), lobby_names(&lobby)), (Some(0), vec!["Bo".to_string()]));
+        assert!(c[0].latest("lobby").is_none(), "Ada is not moved");
+        assert!(c[2].latest("lobby").is_none(), "Cy is not moved");
+        assert!(room.seats.iter().all(|s| s.tx.is_some()), "nobody loses a seat");
+
+        // Asking again changes nothing.
+        c[1].say(&mut room, json!({ "type": "reset" }));
+        assert!(c[1].errors().is_empty());
+        assert!(room.game.is_some());
+
+        // Ada comes back and joins Bo, who is host because he came first.
+        c[0].say(&mut room, json!({ "type": "reset" }));
+        let lobby = c[0].latest("lobby").expect("Ada is in the lobby");
+        assert_eq!((lobby["you"].as_u64(), lobby_names(&lobby)), (Some(1), vec!["Bo".to_string(), "Ada".to_string()]));
+        let lobby = c[1].latest("lobby").expect("Bo sees Ada arrive");
+        assert_eq!(lobby_names(&lobby), ["Bo", "Ada"]);
+        assert!(c[2].latest("lobby").is_none());
+
+        // Cy is the last: now the table is a lobby for all three, in the order they came back.
+        c[2].say(&mut room, json!({ "type": "reset" }));
+        assert!(room.game.is_none());
+        assert_eq!(seat_names(&room), ["Bo", "Ada", "Cy"]);
+        for (client, you) in c.iter_mut().zip([1, 0, 2]) {
+            let lobby = client.latest("lobby").expect("everyone is in the lobby");
+            assert_eq!((lobby["you"].as_u64(), lobby_names(&lobby)), (Some(you), vec!["Bo".to_string(), "Ada".to_string(), "Cy".to_string()]));
+        }
+    }
+
+    #[test]
+    fn those_at_the_results_stay_there_while_others_use_the_lobby() {
+        let (mut room, mut c) = finished_game_of_three();
+        c[1].say(&mut room, json!({ "type": "reset" }));
+        c[0].heard();
+        c[2].heard();
+
+        // Bo is host of the lobby and can change what it holds; Ada and Cy still hear only of the game.
+        c[1].say(&mut room, json!({ "type": "set_map", "map": "earth" }));
+        assert!(c[1].errors().is_empty());
+        assert_eq!(room.map, "earth");
+        assert!(c[0].latest("lobby").is_none() && c[2].latest("lobby").is_none());
+
+        // Someone still at the results can't do the host's things, and a new game waits for them.
+        c[0].say(&mut room, json!({ "type": "set_map", "map": "standard" }));
+        assert!(c[0].errors()[0].contains("lobby"));
+        assert_eq!(room.map, "earth");
+        c[1].say(&mut room, json!({ "type": "start" }));
+        let errors = c[1].errors();
+        assert!(errors.len() == 1 && errors[0].contains("Ada") && errors[0].contains("Cy"), "{errors:?}");
+        assert!(room.game_over());
+
+        // Seats can't change while the game is held.
+        c[1].say(&mut room, json!({ "type": "add_bot" }));
+        assert_eq!(c[1].errors().len(), 1);
+        assert_eq!(room.seats.len(), 3);
+    }
+
+    #[test]
+    fn the_table_becomes_a_lobby_when_the_last_one_still_at_the_results_leaves() {
+        let (mut room, mut c) = finished_game_of_three();
+        c[0].say(&mut room, json!({ "type": "reset" }));
+        c[1].say(&mut room, json!({ "type": "reset" }));
+        assert!(room.game.is_some());
+        // Cy closes the page instead of going back.
+        room.disconnect(c[2].token.as_deref().unwrap(), &c[2].tx);
+        assert!(room.game.is_none());
+        assert_eq!(seat_names(&room), ["Ada", "Bo"]);
+        let lobby = c[1].latest("lobby").expect("Bo is told");
+        assert_eq!(lobby_names(&lobby), ["Ada", "Bo"]);
+    }
+
+    #[test]
+    fn a_host_who_goes_back_first_hosts_the_next_game_and_can_start_it_once_all_are_back() {
+        let (mut room, mut c) = finished_game_of_three();
+        c[2].say(&mut room, json!({ "type": "reset" }));
+        c[0].say(&mut room, json!({ "type": "reset" }));
+        c[1].say(&mut room, json!({ "type": "reset" }));
+        assert!(room.game.is_none());
+        // Cy came back first, so Cy is the host now.
+        c[0].say(&mut room, json!({ "type": "start" }));
+        assert!(c[0].errors()[0].contains("Only the host"));
+        c[2].say(&mut room, json!({ "type": "start" }));
+        assert!(c[2].errors().is_empty());
+        assert!(room.game.is_some());
+        assert!(!room.game_over());
+    }
+
+    #[test]
+    fn a_game_that_is_not_over_cannot_be_left() {
+        let (mut room, mut c) = table(&["Ada", "Bo"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        c[0].heard();
+        c[0].say(&mut room, json!({ "type": "reset" }));
+        assert!(c[0].errors()[0].contains("isn't over"));
+        assert!(room.game.is_some());
     }
 
     #[test]

@@ -213,6 +213,8 @@ export interface MobileTableProps {
   overlays: ReactNode;
   /** The turn countdown. */
   clock: ReactNode;
+  /** Speed mode, table open: the countdown and the next robber as two hexagons. Replaces the status pill and the clock. */
+  speedHud?: ReactNode;
   /** The buttons of the action row (`ActBtn`s). */
   actions: ReactNode;
   hand: ReactNode;
@@ -230,7 +232,7 @@ export interface MobileTableProps {
   zoomEdge: ZoomEdge;
 }
 
-export function MobileTable({ v, status, board, overlays, clock, actions, hand, discard, dice, showDice, canRoll, onRoll, onSettings, onInfo, onZoomIn, onZoomOut, zoomEdge }: MobileTableProps) {
+export function MobileTable({ v, status, board, overlays, clock, speedHud, actions, hand, discard, dice, showDice, canRoll, onRoll, onSettings, onInfo, onZoomIn, onZoomOut, zoomEdge }: MobileTableProps) {
   const [piecesOpen, setPiecesOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   // The page itself must not scroll or bounce under the game, and the sea should show where the page ends.
@@ -314,6 +316,12 @@ export function MobileTable({ v, status, board, overlays, clock, actions, hand, 
               </span>
             </button>
           )}
+          {speedHud ? (
+            <div className="status speed" aria-live="polite" title={status}>
+              <span className="sr-only">{status}</span>
+              {speedHud}
+            </div>
+          ) : (
           <div className="status" aria-live="polite" title={status}>
             <span className="sr-only">{status}</span>
             {canRoll ? (
@@ -329,6 +337,7 @@ export function MobileTable({ v, status, board, overlays, clock, actions, hand, 
             )}
             {clock}
           </div>
+          )}
         </div>
         <button className={'m-logbtn' + (logOpen ? ' on' : '')} aria-label="Game log" aria-expanded={logOpen} title="Game log" onClick={() => setLogOpen(!logOpen)}>
           <LogIcon />

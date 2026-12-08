@@ -424,6 +424,13 @@ html.m-lock body {
   display: flex;
   gap: 4px;
 }
+/* Speed mode: the two hexagons instead of the pill and the clock */
+.m-table .m-hud .status.speed {
+  display: block;
+}
+.m-table .m-hud .shud {
+  --shud-w: 64px;
+}
 .m-table .m-hud .pill {
   height: 36px;
   padding: 0 8px 0 5px;

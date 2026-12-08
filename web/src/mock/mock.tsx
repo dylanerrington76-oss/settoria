@@ -1,5 +1,5 @@
 // Dev-only harness: renders the game screen from fixture states, no server needed.
-// Open /mock.html?s=setup|roll|discard|main|steal  (used by scripts/shoot.mjs).
+// Open /mock.html?s=setup|roll|discard|main|steal|speed  (used by scripts/shoot.mjs).
 // ?s=lobby shows the lobby with the game-rules panel (?host=0 to view it as a guest;
 // edits work locally, as the server would echo them back).
 import '@fontsource/open-sans/latin-400.css';
@@ -73,6 +73,11 @@ if (name === 'lobby') {
   q.get('c')?.split(',').forEach((idx, i) => {
     if (view.players[i] && PALETTE[+idx]) view.players[i].color = PALETTE[+idx].hex;
   });
+  // ?next=0..3 makes that player the next robber placer in Speed mode (?s=speed); ?name=GLaDOS renames that player
+  const next = q.get('next');
+  if (next !== null && view.players[+next]) view.current = +next;
+  const nick = q.get('name');
+  if (nick) view.players[view.current].name = nick;
   createRoot(document.getElementById('root')!).render(
     <GameScreen v={view} specs={SETTING_SPECS} send={(m) => console.log('send', JSON.stringify(m))} clockOverride={clock ? +clock : c} />,
   );

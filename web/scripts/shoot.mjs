@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
-const STATES = ['setup', 'roll', 'discard', 'main', 'steal'];
+const STATES = ['setup', 'roll', 'discard', 'main', 'steal', 'speed'];
 const [only, w = '1510', h = '862'] = process.argv.slice(2);
 const chrome =
   process.env.CHROME_PATH ??

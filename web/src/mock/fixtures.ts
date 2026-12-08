@@ -224,6 +224,19 @@ export function fixture(name: string): { view: GameView; clock?: number } {
         : { kind: 'turn', player: 0, remaining_ms: 83_000, total_ms: 120_000 };
     return { view: v, clock: name === 'steal' ? 11 : 83 };
   }
+  if (name === 'speed') {
+    // Speed mode, open table: the countdown to the next server roll and who places the robber on the next 7 (?s=speed).
+    v.phase = 'main';
+    v.rolled = true;
+    v.dice = [6, 4];
+    v.settings = { ...STANDARD, speed: true };
+    v.current = 1;
+    v.hand = [3, 4, 1, 2, 2];
+    v.vp_you = 3;
+    v.players = [pv(0, 12, 2, 3, [11, 3, 4], 1, 12), pv(1, 5, 3, 2, [13, 3, 4], 0, 9), pv(2, 6, 2, 1, [14, 3, 4], 0, 10), pv(3, 3, 2, 2, [13, 3, 4], 2, 6)];
+    v.timer = { kind: 'auto_roll', player: 1, remaining_ms: 8_000, total_ms: 10_000 };
+    return { view: v, clock: 8 };
+  }
   if (name === 'over') {
     // A finished game: the end screen with the dice-roll chart (?s=over).
     v.phase = 'game_over';
