@@ -89,7 +89,7 @@ show, from the `remaining_ms` in the last message.
 | `volcano_pick` | the player whose free pick it is | `volcano` |
 | `main` | the current player to build, trade, play cards or end the turn | `turn` |
 | `road_building` | the two free roads of a Road Building card | `turn` |
-| `game_over` | `reset` | none |
+| `game_over` | `reset`, from each person in turn (each goes to the lobby alone; the game is dropped after the last) | none |
 
 The usual path is `setup` → (`roll` → `main`)\*, where `roll` may detour through `discard` → `move_robber` → `steal` after a
 7, and `main` through `volcano_pick` right after production when a volcano or gold number came up. A Knight sends either

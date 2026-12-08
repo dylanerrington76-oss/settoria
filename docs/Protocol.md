@@ -72,10 +72,12 @@ There are two kinds of message: **room messages** (joining and the lobby) and **
 | `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Johnny 5 and Bishop, never one a person or another bot at the table already has. Refused when 12 seats are taken, bots included. |
 | `{"type":"remove_bot","seat"}` | host, lobby | `seat` is the bot's index in the lobby's `players`; refused if that seat is not a bot. |
 | `{"type":"start"}` | host, lobby | Starts the game. Refused with fewer than 2 seats, when the map doesn't take that many players, when the starting settlements won't fit, or when the map can't be dealt. |
-| `{"type":"reset"}` | anyone, game over | Returns everyone to the lobby for a new game. People who left during the game lose their seats; the bots stay. |
+| `{"type":"reset"}` | anyone, game over | The sender leaves the game-over screen for the lobby, and only the sender: everyone else stays at the results until they send this themselves (or leave). The lobby lists the people who have come back, in the order they did, then the bots, and the first to come back is its host; the others hear nothing of it. The finished game is kept, and seats don't change, until the last person still connected has come back (or left); then the table is a lobby for everyone, in that order. People who left during the game lose their seats then; the bots stay. Sending it again does nothing. |
 
 Every host-only message is refused with an `error` for anyone else, and the lobby messages are refused once the game has
-started.
+started. After a game, someone who hasn't yet come back to the lobby (see `reset`) is refused them too, and `start`,
+`add_bot` and `remove_bot` are refused for the host until everyone has: `start` with the names of those still at the
+results.
 
 ### Game actions
 

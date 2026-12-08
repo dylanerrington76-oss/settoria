@@ -296,6 +296,27 @@ button.pill:hover:not(:disabled) { filter: brightness(1.04); }
 .pill.timer .timer-value { font-weight: 600; }
 .pill.timer .timer-label { font-size: 9px; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); margin-bottom: 1px; }
 .pill.timer.labelled .timer-value { font-size: 16px; line-height: 1.1; }
+/* The compact status chip over the map (desktop; named turn-chip because .chip is the colour swatch): player-colour strip, tiny label over a bold line, and the countdown. */
+.turn-chip {
+  height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 10px; max-width: 260px; min-width: 0;
+  background: var(--cream); border: 0; border-radius: 6px; color: var(--ink); font: inherit; text-align: left;
+  box-shadow: 0 0 0 1px var(--ring), 0 2px 6px rgba(0, 30, 60, 0.35); transition: background-color 0.2s, color 0.2s;
+}
+button.turn-chip { cursor: pointer; }
+button.turn-chip:hover { filter: brightness(1.04); }
+button.turn-chip:focus-visible { outline: 3px solid #ffd84a; outline-offset: 1px; }
+.turn-chip-bar { flex: none; width: 4px; height: 24px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.turn-chip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.turn-chip-label { font-size: 9px; line-height: 1; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-chip-main { font-size: 13px; line-height: 1.1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-chip-time { flex: none; min-width: 2.5em; margin-left: 4px; text-align: right; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.turn-chip-time.idle { color: var(--mute); font-weight: 400; }
+.turn-chip.urgent { background: var(--bad-bg); color: #fff; }
+.turn-chip.urgent .turn-chip-label { color: rgba(255, 255, 255, 0.85); }
+@media (prefers-reduced-motion: no-preference) {
+  .turn-chip.urgent { animation: timer-pulse 1s ease-in-out infinite; }
+}
+
 /* under 10 seconds left */
 .pill.timer.urgent { background: var(--bad-bg); color: #fff; }
 .pill.timer.urgent .timer-label { color: rgba(255, 255, 255, 0.85); }
@@ -303,6 +324,27 @@ button.pill:hover:not(:disabled) { filter: brightness(1.04); }
   .pill.timer.urgent { animation: timer-pulse 1s ease-in-out infinite; }
 }
 @keyframes timer-pulse { 50% { filter: brightness(1.18); } }
+
+/* Speed mode's status: two pointy-top hexagons side by side, the seconds to the next roll and who places the robber on the next 7.
+   --shud-w is the width of one hexagon; it is 1.1547 times as tall. Everything inside is sized from it. */
+.hud .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.shud { --shud-w: 88px; display: flex; align-items: center; gap: calc(var(--shud-w) * 0.08); filter: drop-shadow(0 2px 4px rgba(0, 30, 60, 0.4)); }
+.shud-hex {
+  width: var(--shud-w); aspect-ratio: 1 / 1.1547; flex: none; box-sizing: border-box;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1;
+}
+.shud-time { background: #fff; color: #17202f; transition: background-color 0.2s, color 0.2s; }
+.shud-num { font-size: calc(var(--shud-w) * 0.56); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.shud-next { color: #1c1306; padding: 0 calc(var(--shud-w) * 0.06); gap: calc(var(--shud-w) * 0.035); }
+.shud-next:not(.dark-ink) { color: #fff; }
+.shud-person { width: calc(var(--shud-w) * 0.3); height: calc(var(--shud-w) * 0.3); fill: currentColor; flex: none; }
+.shud-name { max-width: 100%; font-size: calc(var(--shud-w) * 0.19); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0.1em 0; }
+.shud-sub { font-size: calc(var(--shud-w) * 0.165); font-weight: 600; }
+.shud-time.urgent { background: var(--bad-bg); color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  .shud-time.urgent { animation: timer-pulse 1s ease-in-out infinite; }
+}
 
 .handwrap { grid-column: 1; grid-row: 1; position: relative; min-width: 0; }
 .handbar { height: 80px; background: var(--cream); border-radius: 5px; box-shadow: 0 0 0 1px var(--ring); padding: 0 12px; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; }

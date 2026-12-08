@@ -85,6 +85,10 @@ impl Game {
             } else {
                 ClockKind::SetupSettlement
             }),
+            // A turn clock that has already run out (Road Building played before the roll, then a free pick for
+            // a hex the road turned over, brings the turn back here with nothing left) keeps running instead of
+            // handing the player a roll window and then a Main phase that expires at once: the next tick ends the turn.
+            Phase::Roll if self.turn_left.is_zero() => Some(ClockKind::Turn),
             Phase::Roll => Some(ClockKind::Roll),
             Phase::Discard => Some(ClockKind::Discard),
             Phase::MoveRobber => Some(ClockKind::Robber),

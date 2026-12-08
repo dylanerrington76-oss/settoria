@@ -43,6 +43,7 @@ import {
   DEV_ALCHEMIST,
   GameView,
   LobbyPlayer,
+  luminance,
   CLOCK_LABELS,
   CLOCK_TITLES,
   MapInfo,
@@ -603,43 +604,156 @@ function statusFor(v: GameView): string {
   }
 }
 
+/**
+ * The same status as `statusFor`, split for the compact chip on the map: a tiny `label` line (what is going on) over a bold
+ * `main` line (who, or what you have to do). When it is someone else's move the main line is their name; when it is yours it
+ * is the instruction. An empty label means the chip shows one line.
+ */
+function statusParts(v: GameView): { label: string; main: string } {
+  const cur = v.players[v.current]?.name ?? '';
+  const mine = v.current === v.you;
+  switch (v.phase) {
+    case 'setup': {
+      const what = v.setup_needs === 'road' ? 'Road' : 'Settlement';
+      return mine ? { label: 'Setup', main: `Place ${what}` } : { label: `Place ${what}`, main: cur };
+    }
+    case 'roll':
+      return mine ? { label: 'Your turn', main: 'Roll Dice' } : { label: 'Rolling', main: cur };
+    case 'discard':
+      return { label: 'Discard', main: v.discards.some((d) => d[0] === v.you) ? 'Select Cards' : 'Waiting for discards' };
+    case 'move_robber':
+      return mine ? { label: 'Your turn', main: 'Move the Robber' } : { label: 'Moving the robber', main: cur };
+    case 'steal':
+      return mine ? { label: 'Your turn', main: 'Select Player to Rob' } : { label: 'Choosing who to rob', main: cur };
+    case 'volcano_pick': {
+      const gold = v.volcano && seenTerrain(v.board, v.revealed, v.volcano.hex) === 'gold';
+      return v.volcano?.player === v.you
+        ? { label: gold ? 'Gold field' : 'Volcano', main: 'Pick a Free Resource' }
+        : { label: `Picking from the ${gold ? 'gold field' : 'volcano'}`, main: v.players[v.volcano?.player ?? v.current]?.name ?? cur };
+    }
+    case 'main':
+      return { label: v.settings.speed ? 'Next robber' : 'Turn', main: mine ? 'You' : cur };
+    case 'road_building':
+      return mine
+        ? { label: 'Free roads', main: `Place ${v.road_building_left}` }
+        : { label: 'Placing roads', main: cur };
+    case 'game_over':
+      return { label: '', main: 'Game Over' };
+  }
+}
+
 /** Whole seconds shown on the clock (rounded up, so 00:00 only appears when time is really up). */
 const shownSecs = (ms: number): number => Math.ceil(Math.max(0, ms) / 1000);
 const fmt = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+/** The same, without the leading zero (0:08), for the compact chip. */
+const fmtShort = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
- * The countdown beside the status pill. The server owns the clock: each game view says how
- * much time was left when it was built, and this counts down from the moment the view arrived.
- * Turns red under 10 seconds. It lives in its own component so the 10 Hz repaint doesn't
- * re-render the board.
+ * The server owns the clock: each game view says how much time was left when it was built, and this counts down from the
+ * moment the view arrived (10 repaints a second). Returns null when no timer runs and nothing overrides it. It turns urgent
+ * under 10 seconds. The countdown to the next roll is short (10 seconds, or a little more with a variable roll timer), so
+ * it only turns urgent for the last 5. Only the clock components call this, so the repaint doesn't re-render the board.
  */
-function TurnClock({ timer, override }: { timer: TimerView | null; override?: number }) {
+function useClock(timer: TimerView | null, override?: number) {
   const [, tick] = useState(0);
   const anchor = useMemo(() => ({ at: performance.now(), ms: timer?.remaining_ms ?? 0 }), [timer]);
   useEffect(() => {
     const t = window.setInterval(() => tick((n) => n + 1), 100);
     return () => window.clearInterval(t);
   }, []);
-  if (!timer && override === undefined) {
+  if (!timer && override === undefined) return null;
+  const ms = override !== undefined ? override * 1000 : Math.max(0, anchor.ms - (performance.now() - anchor.at));
+  const secs = shownSecs(ms);
+  return {
+    secs,
+    urgent: secs < (timer?.kind === 'auto_roll' ? 5 : 10),
+    label: timer ? CLOCK_LABELS[timer.kind] : '',
+    title: timer ? CLOCK_TITLES[timer.kind] : 'Time left on this turn',
+  };
+}
+
+/** The countdown beside the status pill (the phone layout's clock). */
+function TurnClock({ timer, override }: { timer: TimerView | null; override?: number }) {
+  const clock = useClock(timer, override);
+  if (!clock) {
     return (
       <div className="pill timer" title="No timer running">
         --:--
       </div>
     );
   }
-  const ms = override !== undefined ? override * 1000 : Math.max(0, anchor.ms - (performance.now() - anchor.at));
-  const label = timer ? CLOCK_LABELS[timer.kind] : '';
-  const secs = shownSecs(ms);
-  // The countdown to the next roll is short (10 seconds, or a little more with a variable roll timer), so it only turns red for the last 5.
-  const urgent = secs < (timer?.kind === 'auto_roll' ? 5 : 10);
   return (
-    <div
-      className={'pill timer' + (urgent ? ' urgent' : '') + (label ? ' labelled' : '')}
-      title={timer ? CLOCK_TITLES[timer.kind] : 'Time left on this turn'}
-      role="timer"
-    >
-      {label && <span className="timer-label">{label}</span>}
-      <span className="timer-value">{fmt(secs)}</span>
+    <div className={'pill timer' + (clock.urgent ? ' urgent' : '') + (clock.label ? ' labelled' : '')} title={clock.title} role="timer">
+      {clock.label && <span className="timer-label">{clock.label}</span>}
+      <span className="timer-value">{fmt(clock.secs)}</span>
+    </div>
+  );
+}
+
+/**
+ * The compact status chip over the map: a strip in the colour of the player to move, a tiny label over a bold line (see
+ * `statusParts`) and the countdown. It replaces the separate status pill and clock box. When it is your turn to roll, the
+ * whole chip is the roll button. What the countdown is for (the old "Next roll" caption) stays in its tooltip.
+ */
+function TurnChip({ label, main, color, timer, override, onRoll }: { label: string; main: string; color: string | null; timer: TimerView | null; override?: number; onRoll?: () => void }) {
+  const clock = useClock(timer, override);
+  const body = (
+    <>
+      {color && <span className="turn-chip-bar" style={{ background: color }} />}
+      <span className="turn-chip-text">
+        {label && <span className="turn-chip-label">{label}</span>}
+        <span className="turn-chip-main">{main}</span>
+      </span>
+      {clock ? (
+        <span className="turn-chip-time" role="timer" title={clock.title} aria-label={`${clock.label || 'Time left'}: ${fmtShort(clock.secs)}`}>
+          {fmtShort(clock.secs)}
+        </span>
+      ) : (
+        <span className="turn-chip-time idle" title="No timer running">
+          --:--
+        </span>
+      )}
+    </>
+  );
+  const cls = 'turn-chip' + (clock?.urgent ? ' urgent' : '');
+  return onRoll ? (
+    <button className={cls} onClick={onRoll} aria-live="polite">
+      {body}
+    </button>
+  ) : (
+    <div className={cls} aria-live="polite">
+      {body}
+    </div>
+  );
+}
+
+/**
+ * Speed mode's replacement for the chip, drawn as two hexagons side by side: the seconds to the next roll (white, red when
+ * it is nearly time) and who places the robber on the next 7, in their colour. Only the number is shown for the countdown;
+ * what it is for stays in the tooltip and the screen-reader label. `name` is "You" when it is you.
+ */
+function SpeedHud({ name, color, timer, override }: { name: string; color: string; timer: TimerView | null; override?: number }) {
+  const clock = useClock(timer, override);
+  // Dark lettering on light colours (yellow, white, khaki...), white on dark ones.
+  const dark = luminance(color) > 0.18; // where black and white lettering read equally well
+  return (
+    <div className="shud">
+      <div
+        className={'shud-hex shud-time' + (clock?.urgent ? ' urgent' : '')}
+        role="timer"
+        title={clock?.title ?? 'The dice are not rolling right now'}
+        aria-label={clock ? `${clock.secs} seconds to the next roll` : 'No roll countdown running'}
+      >
+        <span className="shud-num">{clock ? clock.secs : '–'}</span>
+      </div>
+      <div className={'shud-hex shud-next' + (dark ? ' dark-ink' : '')} style={{ background: color }} title={`${name} ${name === 'You' ? 'place' : 'places'} the robber on the next 7`}>
+        <svg className="shud-person" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="7.2" r="4.6" />
+          <path d="M3 22v-1.4C3 16.2 6.8 13.6 12 13.6s9 2.6 9 7V22z" />
+        </svg>
+        <span className="shud-name">{name}</span>
+        <span className="shud-sub">on 7</span>
+      </div>
     </div>
   );
 }
@@ -731,6 +845,11 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
   };
 
   const canRoll = mine && v.phase === 'roll';
+  // Speed mode with the table open: the countdown and the next robber as two hexagons (see SpeedHud) instead of the chip.
+  const speedHud =
+    speed && v.phase === 'main' ? (
+      <SpeedHud name={mine ? 'You' : v.players[v.current].name} color={v.players[v.current].color} timer={v.timer} override={clockOverride} />
+    ) : null;
   const showDice = v.phase !== 'setup';
   const die = v.dice ?? [1, 1];
   const toggleFull = () => {
@@ -960,6 +1079,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
             </>
           }
           clock={<TurnClock timer={v.timer} override={clockOverride} />}
+          speedHud={speedHud}
           actions={actionEls}
           hand={handEl}
           discard={discardEl}
@@ -1022,20 +1142,24 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
                 </span>
               </button>
             )}
-            <div className="status">
-              {canRoll ? (
-                <button className="pill" onClick={() => act({ type: 'roll' })} aria-live="polite">
-                  <Avatar color={v.players[v.current].color} self size={34} />
-                  <span>{statusFor(v)}</span>
-                </button>
-              ) : (
-                <div className="pill" aria-live="polite">
-                  {v.phase !== 'game_over' && <Avatar color={v.players[v.current].color} self size={34} />}
-                  <span>{statusFor(v)}</span>
-                </div>
-              )}
-              <TurnClock timer={v.timer} override={clockOverride} />
-            </div>
+            {speedHud ? (
+              <>
+                <span className="sr-only" aria-live="polite">
+                  {statusFor(v)}
+                </span>
+                {speedHud}
+              </>
+            ) : (
+              <div className="status">
+                <TurnChip
+                  {...statusParts(v)}
+                  color={v.phase === 'game_over' ? null : v.players[v.current].color}
+                  timer={v.timer}
+                  override={clockOverride}
+                  onRoll={canRoll ? () => act({ type: 'roll' }) : undefined}
+                />
+              </div>
+            )}
           </div>
         </main>
 

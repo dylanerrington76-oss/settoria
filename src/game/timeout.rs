@@ -91,9 +91,13 @@ impl Game {
                     }
                 }
                 // (A road may have turned over a gold field or volcano whose free pick is still to be made. The pick
-                // comes first, back to the turn after it; the turn's clock has run out, so the next tick ends it.)
+                // comes first, back to the turn after it; the turn's clock has run out, so the next tick ends it:
+                // `sync_clock` keeps a spent turn clock running, also when the pick leads back to `Phase::Roll`.)
                 if self.phase != Phase::VolcanoPick {
-                    self.phase = if self.phase == Phase::RoadBuilding { Phase::Main } else { self.phase };
+                    // The turn is over, whatever phase it was left in: placing the free roads goes on to
+                    // `resume_phase()`, which is `Phase::Roll` when Road Building was played before rolling, and
+                    // `do_end_turn` only accepts `Phase::Main`. The roll that never happened is forfeited.
+                    self.phase = Phase::Main;
                     self.road_building_left = 0;
                     let _ = self.do_end_turn();
                 }
