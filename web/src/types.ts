@@ -27,8 +27,7 @@ export const COST_ROAD: Res = [1, 1, 0, 0, 0];
 export const COST_SETTLEMENT: Res = [1, 1, 0, 1, 1];
 export const COST_CITY: Res = [0, 0, 3, 2, 0];
 export const COST_DEV: Res = [0, 0, 1, 1, 1];
-/** A bridge: 1 brick, 1 lumber and 1 ore (COST_BRIDGE in src/game.rs). */
-export const COST_BRIDGE: Res = [1, 1, 1, 0, 0];
+export const COST_BRIDGE: Res = [0, 1, 0, 0, 1];
 
 /** How many players one table seats (MIN_PLAYERS and MAX_PLAYERS in src/map_def.rs). */
 export const MIN_PLAYERS = 2;
@@ -369,6 +368,8 @@ export interface VpBreakdown {
 export interface PlayerStats {
   /** Resource cards received because of dice rolls, volcano picks included. */
   dice_income: number;
+  /** `dice_income` split by resource, in RES_NAMES order (brick, lumber, ore, grain, wool). The five add up to `dice_income`. */
+  dice_by_resource: number[];
   /** Development cards bought from the deck. */
   dev_cards_bought: number;
   /** Completed player-to-player trades (bank trades are not counted). */

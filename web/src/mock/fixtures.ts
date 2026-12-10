@@ -251,6 +251,8 @@ export function fixture(name: string): { view: GameView; clock?: number } {
       [34, 3, 6, 3, 1, 4, 5, 2.4], [27, 2, 4, 1, 2, 0, 8, -1.3], [22, 1, 5, 0, 1, 6, 2, -3.8], [18, 0, 2, 2, 2, 2, 4, 0],
       // dice income, dev cards bought, trades, robber+, robber-, dice-, blocked, luck
     ];
+    // dice income by resource (brick, lumber, ore, grain, wool); each row adds up to the player's dice income
+    const byResource: number[][] = [[6, 9, 5, 8, 6], [4, 3, 11, 7, 2], [0, 12, 6, 0, 4], [5, 0, 0, 13, 0]];
     v.players = [pv(0, 5, 10, 4, [9, 1, 2], 3), pv(1, 5, 8, 2, [11, 2, 3]), pv(2, 6, 7, 1, [12, 2, 3]), pv(3, 3, 6, 2, [12, 3, 3])].map((p, i) => {
       const [settlements, cities, dev_cards, largest_army, longest_road] = parts[i];
       const [dice_income, dev_cards_bought, trades, robber_gained, robber_lost, dice_discarded, blocked, luck] = stats[i];
@@ -259,7 +261,7 @@ export function fixture(name: string): { view: GameView; clock?: number } {
         dice_income,
         vp_total: p.vp,
         vp_breakdown: { settlements, cities, dev_cards, largest_army, longest_road },
-        stats: { dice_income, dev_cards_bought, trades, robber_gained, robber_lost, dice_discarded, blocked, luck },
+        stats: { dice_income, dice_by_resource: byResource[i], dev_cards_bought, trades, robber_gained, robber_lost, dice_discarded, blocked, luck },
       };
     });
     return { view: v };

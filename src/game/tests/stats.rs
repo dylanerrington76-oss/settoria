@@ -1,7 +1,7 @@
 //! The end-of-game stats and what is public while the game is on.
 
 use crate::game::{Action, Building, Game, Phase, PlayerStats};
-use crate::types::{DevCard, Res, Resource};
+use crate::types::{ByResource, DevCard, Res, Resource};
 use super::support::{all_connected, build_on_volcano, names, P0, P1, P2, trading_game, volcano_game};
 
 #[test]
@@ -43,6 +43,37 @@ fn volcano_picks_count_as_dice_income() {
     }
     assert_eq!(g.players[P0].stats.dice_income, 1);
     assert_eq!(g.players[P1].stats.dice_income, 2);
+    // ...and are filed under the resource that was picked
+    assert_eq!(g.players[P0].stats.dice_by_resource, ByResource([0, 0, 0, 1, 0]));
+    assert_eq!(g.players[P1].stats.dice_by_resource, ByResource([0, 0, 0, 2, 0]));
+}
+
+#[test]
+fn dice_income_is_split_by_resource_and_adds_up_to_the_total() {
+    let mut g = Game::new(names(2));
+    let h = (0..g.board.hexes.len())
+        .find(|&h| g.board.hexes[h].number.is_some() && g.board.hexes[h].terrain.resource().is_some())
+        .expect("a producing hex");
+    let res = g.board.hexes[h].terrain.resource().unwrap();
+    let roll = g.board.hexes[h].number.unwrap();
+    let v = g.board.hexes[h].vertices[0];
+    g.buildings[v] = Some(Building { owner: P0, city: true });
+    g.distribute(roll);
+    let by = g.players[P0].stats.dice_by_resource;
+    assert!(by[res] >= 2, "a city pays two cards of the hex's resource");
+    assert_eq!(by.0.iter().sum::<u32>(), g.players[P0].stats.dice_income);
+    // every card of income is in the hand too (nothing else has been added to it)
+    for r in Resource::ALL {
+        assert_eq!(by[r], u32::from(g.players[P0].hand[r]));
+    }
+    assert_eq!(g.players[P1].stats.dice_by_resource, ByResource([0; 5]));
+    // cards that are not from a roll are not counted by resource either
+    g.players[P0].hand = Res::new(4, 0, 0, 0, 0);
+    let before = g.players[P0].stats.dice_by_resource;
+    g.phase = Phase::Main;
+    g.current = P0;
+    g.apply(P0, Action::BankTrade { give: Resource::Brick, get: Resource::Ore }).unwrap();
+    assert_eq!(g.players[P0].stats.dice_by_resource, before);
 }
 
 #[test]
@@ -85,6 +116,7 @@ fn stats_are_revealed_only_when_the_game_is_over() {
     let mut g = Game::new(names(2));
     g.players[P0].stats = PlayerStats {
         dice_income: 7,
+        dice_by_resource: ByResource([1, 2, 0, 3, 1]),
         dev_cards_bought: 2,
         trades: 3,
         robber_gained: 4,
@@ -102,14 +134,14 @@ fn stats_are_revealed_only_when_the_game_is_over() {
     assert_eq!(
         json["players"][0]["stats"],
         serde_json::json!({
-            "dice_income": 7, "dev_cards_bought": 2, "trades": 3,
+            "dice_income": 7, "dice_by_resource": [1, 2, 0, 3, 1], "dev_cards_bought": 2, "trades": 3,
             "robber_gained": 4, "robber_lost": 1, "dice_discarded": 6, "blocked": 5, "luck": 1.5,
         })
     );
     assert_eq!(
         json["players"][1]["stats"],
         serde_json::json!({
-            "dice_income": 0, "dev_cards_bought": 0, "trades": 0,
+            "dice_income": 0, "dice_by_resource": [0, 0, 0, 0, 0], "dev_cards_bought": 0, "trades": 0,
             "robber_gained": 0, "robber_lost": 0, "dice_discarded": 0, "blocked": 0, "luck": -0.14,
         })
     );

@@ -7,8 +7,7 @@ use super::{Building, Game, Phase};
 pub const COST_ROAD: Res = Res::new(1, 1, 0, 0, 0);
 pub const COST_SETTLEMENT: Res = Res::new(1, 1, 0, 1, 1);
 pub const COST_CITY: Res = Res::new(0, 0, 3, 2, 0);
-/// A bridge: 1 brick, 1 lumber and 1 ore.
-pub const COST_BRIDGE: Res = Res::new(1, 1, 1, 0, 0);
+pub const COST_BRIDGE: Res = Res::new(0, 1, 0, 0, 1);
 
 impl Game {
     /// Put one of `p`'s road pieces on `edge`. Callers have already checked the placement is legal and

@@ -153,14 +153,19 @@ impl Game {
         }
     }
 
-    /// Dice income: `cards` received by `p` because of the roll that was just made (production, or free picks at
-    /// a volcano or gold field). It counts for the Dice income stat, and for Luck when the roll counts for it.
-    pub(super) fn add_dice_income(&mut self, p: PlayerId, cards: u32) {
+    /// Dice income: the `cards` received by `p` because of the roll that was just made (production, or free picks at
+    /// a volcano or gold field). It counts for the Dice income stat (in total and by resource), and for Luck when
+    /// the roll counts for it.
+    pub(super) fn add_dice_income(&mut self, p: PlayerId, cards: &Res) {
         let counts = self.luck_counts;
         let stats = &mut self.players[p].stats;
-        stats.dice_income += cards;
+        let total = cards.total();
+        stats.dice_income += total;
+        for r in Resource::ALL {
+            stats.dice_by_resource[r] += u32::from(cards[r]);
+        }
         if counts {
-            stats.luck_36ths += 36 * cards as i32;
+            stats.luck_36ths += 36 * total as i32;
         }
     }
 
@@ -212,7 +217,7 @@ impl Game {
                 self.bank[r] -= received[p][r];
             }
             self.players[p].stats.blocked += blocked[p];
-            self.add_dice_income(p, received[p].total());
+            self.add_dice_income(p, &received[p]);
             if received[p].total() > 0 {
                 self.log(LogEvent::Collected { player: p, cards: received[p] });
             }

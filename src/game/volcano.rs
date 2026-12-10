@@ -4,7 +4,7 @@
 //! flows afterwards (see `Game::advance_volcano`) and that its log events are `GoldPicked` and `GoldBlocked`.
 
 use crate::log_event::{LavaEffect, LogEvent};
-use crate::types::{PlayerId, Resource};
+use crate::types::{PlayerId, Res, Resource};
 use rand::Rng;
 use serde::Serialize;
 use super::{Building, Game, Phase};
@@ -153,7 +153,9 @@ impl Game {
         if !self.setup_pick && self.mist_pick.is_none() {
             // (a starting card is not dice income, like the cards a last starting settlement collects; nor is
             // the card for turning over a hex)
-            self.add_dice_income(p, 1);
+            let mut card = Res::ZERO;
+            card[r] = 1;
+            self.add_dice_income(p, &card);
         }
         self.volcano_picks[0].1 -= 1;
         if self.volcano_picks[0].1 == 0 {

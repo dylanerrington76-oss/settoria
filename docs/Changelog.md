@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.10]
+- new Resources tab on the game-over screen: a bar chart of how many cards of each resource the dice produced for the whole table, and a pie chart of each player's own mix of resources
+
 ### [v2026.12.08]
 - up to 15 players per game (it was 12): three more colors (teal, pink and brown), the bank and development deck grow for 13 to 15 players, and Earth, USA, Europe and Maritime Southeast Asia now seat up to 15
 - new bot named TARS
