@@ -1,4 +1,4 @@
-import { DragEvent, FormEvent, ReactNode, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, FormEvent, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ActionIcon, Avatar, Chevron, DieFace, ToolIcon } from './art';
 import Board from './Board';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
@@ -8,7 +8,7 @@ import { IdentityFields, useIdentity } from './JoinFields';
 import Lobbies from './Lobbies';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
-import { seenBoard, seenTerrain } from './mist';
+import { seenTerrain } from './mist';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
 import { GameSettingsPanel, settingsDifferences } from './GameSettings';
 import {
@@ -23,7 +23,6 @@ import {
   DiscardPanel,
   AlchemistDialog,
   VolcanoBar,
-  RulesDialog,
   SettingsDialog,
   TradeBanners,
   TradeModal,
@@ -31,6 +30,7 @@ import {
 import { loadSeat } from './roomStore';
 import { useRoute } from './route';
 import { useGame } from './useGame';
+import { useCountdown, shownSecs } from './useCountdown';
 import { useLegal } from './useLegal';
 import {
   colorName,
@@ -77,7 +77,7 @@ const PageLoading = () => (
 
 type Send = (msg: object) => void;
 type BuildMode = 'road' | 'bridge' | 'settlement' | 'city' | null;
-type Dialog = null | 'trade' | 'plenty' | 'monopoly' | 'alchemist' | 'rules' | 'info' | 'settings';
+type Dialog = null | 'trade' | 'plenty' | 'monopoly' | 'alchemist' | 'info' | 'settings';
 
 export default function App() {
   const { home, changelog, editor, origin, room, go, goRoom } = useRoute();
@@ -642,28 +642,21 @@ function statusParts(v: GameView): { label: string; main: string } {
   }
 }
 
-/** Whole seconds shown on the clock (rounded up, so 00:00 only appears when time is really up). */
-const shownSecs = (ms: number): number => Math.ceil(Math.max(0, ms) / 1000);
 const fmt = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 /** The same, without the leading zero (0:08), for the compact chip. */
 const fmtShort = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
  * The server owns the clock: each game view says how much time was left when it was built, and this counts down from the
- * moment the view arrived (10 repaints a second). Returns null when no timer runs and nothing overrides it. It turns urgent
- * under 10 seconds. The countdown to the next roll is short (10 seconds, or a little more with a variable roll timer), so
- * it only turns urgent for the last 5. Only the clock components call this, so the repaint doesn't re-render the board.
+ * moment the view arrived (see `useCountdown`: it repaints once a second, as the shown second changes, and not at all
+ * while no timer runs). Returns null when no timer runs and nothing overrides it. It turns urgent under 10 seconds. The
+ * countdown to the next roll is short (10 seconds, or a little more with a variable roll timer), so it only turns urgent
+ * for the last 5. Only the clock components call this, so the repaint doesn't re-render the board.
  */
 function useClock(timer: TimerView | null, override?: number) {
-  const [, tick] = useState(0);
-  const anchor = useMemo(() => ({ at: performance.now(), ms: timer?.remaining_ms ?? 0 }), [timer]);
-  useEffect(() => {
-    const t = window.setInterval(() => tick((n) => n + 1), 100);
-    return () => window.clearInterval(t);
-  }, []);
+  const counted = useCountdown(timer, override !== undefined);
   if (!timer && override === undefined) return null;
-  const ms = override !== undefined ? override * 1000 : Math.max(0, anchor.ms - (performance.now() - anchor.at));
-  const secs = shownSecs(ms);
+  const secs = override !== undefined ? shownSecs(override * 1000) : counted ?? 0;
   return {
     secs,
     urgent: secs < (timer?.kind === 'auto_roll' ? 5 : 10),
@@ -845,6 +838,14 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
   };
 
   const canRoll = mine && v.phase === 'roll';
+  // The pill in the log's header: whose turn it is (nobody has one in Speed mode), or who won.
+  const logTurn = (() => {
+    const who = v.phase === 'game_over' ? v.winner : speed ? null : v.current;
+    const p = who === null ? undefined : v.players[who];
+    if (!p) return null;
+    if (v.phase === 'game_over') return { color: p.color, text: who === v.you ? 'You won' : `${p.name} won` };
+    return { color: p.color, text: who === v.you ? 'Your turn' : `${p.name}\u2019s turn` };
+  })();
   // Speed mode with the table open: the countdown and the next robber as two hexagons (see SpeedHud) instead of the chip.
   const speedHud =
     speed && v.phase === 'main' ? (
@@ -897,7 +898,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
   const stealEl =
     mine && v.phase === 'steal' ? (
       <div className="steal-bar">
-        <span>Steal a random card from</span>
+        <span>Steal a card from</span>
         {v.steal_candidates.map((id) => (
           <button key={id} onClick={() => act({ type: 'steal', victim: id })}>
             <Avatar color={v.players[id].color} size={22} /> {v.players[id].name}
@@ -1049,9 +1050,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
           }}
         />
       )}
-      {dialog === 'rules' && <RulesDialog settings={v.settings} volcano={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'volcano')} gold={seenBoard(v.board, v.revealed).hexes.some((h) => h.terrain === 'gold')} mist={v.board.hexes.some((h) => h.terrain === 'mist')} onClose={() => setDialog(null)} />}
-      {/* The phone layout has no book icon, so its info dialog carries a button to the building costs. */}
-      {dialog === 'info' && <InfoDialog v={v} specs={specs} onClose={() => setDialog(null)} onCosts={phone ? () => setDialog('rules') : undefined} />}
+      {dialog === 'info' && <InfoDialog v={v} specs={specs} onClose={() => setDialog(null)} />}
       {dialog === 'settings' && <SettingsDialog pips={pips} onPips={setPips} onFullscreen={toggleFull} onClose={() => setDialog(null)} />}
       {v.phase === 'game_over' && (
         <>
@@ -1104,7 +1103,6 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
         <main className="stage">
           <nav className="tools" aria-label="Game menu">
             {tool('gear', 'Settings', () => setDialog('settings'))}
-            {tool('book', 'Building costs', () => setDialog('rules'))}
             {tool('expand', 'Full screen', toggleFull)}
             {tool('info', 'Game info', () => setDialog('info'))}
             {tool('plus', 'Zoom in', zoomIn, zoomEdge === 'max')}
@@ -1130,7 +1128,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
 
           {volcanoEl}
 
-          {/* The dice, the status box and the clock float over the bottom right of the map, like the tool buttons at the top left. */}
+          {/* The dice, the status box and the clock float over the bottom right of the map */}
           <div className="hud">
             {showDice && (
               <button className={'dice' + (canRoll ? ' ready' : '')} disabled={!canRoll} onClick={() => act({ type: 'roll' })} aria-label={canRoll ? 'Roll dice' : 'Last roll'}>
@@ -1174,13 +1172,21 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
       </div>
 
       <aside id="game-rail" className={'rail' + (v.players.length > 5 ? ' crowded' : '')}>
-        <section className={'logpanel' + (logOpen ? '' : ' closed')}>
-          <Log lines={v.log} v={v} />
+        <section className={'logunit' + (logOpen ? '' : ' closed')}>
+          <button className="logbar" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
+            <span>Log</span>
+            {logTurn && (
+              <span className="logturn">
+                <i className="logturn-dot" style={{ background: logTurn.color }} />
+                <span className="logturn-text">{logTurn.text}</span>
+              </span>
+            )}
+            <Chevron dir={logOpen ? 'up' : 'down'} />
+          </button>
+          <div className="logpanel">
+            <Log lines={v.log} v={v} />
+          </div>
         </section>
-        <button className="logbar" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
-          <span>Log</span>
-          <Chevron dir={logOpen ? 'up' : 'down'} />
-        </button>
         <BankRow v={v} />
         <ul className="plist">
           {v.players

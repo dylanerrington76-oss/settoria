@@ -52,11 +52,13 @@ fn invalid_settings_are_rejected() {
     // too many starting settlements for the board
     let five = with(|s| s.starting_settlements = 5);
     assert!(five.check_players(4).is_ok());
-    assert!(with(|s| { s.starting_settlements = 5; s.max_settlements = 6 }).check_players(13).is_err());
+    assert!(with(|s| { s.starting_settlements = 5; s.max_settlements = 6 }).check_players(16).is_err());
     assert!(Settings::default().check_players(4).is_ok());
-    // twelve players with the most starting settlements each is what the limit is sized for
-    assert!(five.check_players(12).is_ok());
-    assert!(Settings::default().check_players(12).is_ok());
+    // fifteen players with the most starting settlements each is what the limit is sized for
+    assert!(five.check_players(15).is_ok());
+    assert!(Settings::default().check_players(15).is_ok());
+    assert!(with(|s| s.starting_settlements = 4).check_players(15).is_ok());
+    assert!(five.check_players(16).is_err(), "a sixteenth player with 5 settlements each is over the limit");
 }
 
 #[test]
@@ -65,7 +67,7 @@ fn the_bank_and_deck_grow_with_the_table_unless_the_host_chose_otherwise() {
     for n in 2..=4 {
         assert_eq!(d.scaled_for(n), d, "{n} players play the standard rules");
     }
-    for (n, bank, deck) in [(5, 24, 34), (6, 24, 34), (7, 30, 44), (8, 30, 44), (9, 36, 54), (10, 36, 54), (11, 42, 60), (12, 42, 60)] {
+    for (n, bank, deck) in [(5, 24, 34), (6, 24, 34), (7, 30, 44), (8, 30, 44), (9, 36, 54), (10, 36, 54), (11, 42, 60), (12, 42, 60), (13, 48, 66), (14, 48, 66), (15, 54, 72)] {
         let s = d.scaled_for(n);
         assert_eq!((s.resource_max, s.dev_cards), (bank, deck), "{n} players");
         assert_eq!(Settings { resource_max: d.resource_max, dev_cards: d.dev_cards, ..s }, d, "nothing else changes");
@@ -80,9 +82,9 @@ fn the_bank_and_deck_grow_with_the_table_unless_the_host_chose_otherwise() {
 }
 
 #[test]
-fn up_to_twelve_players_can_play_on_the_big_maps() {
+fn up_to_fifteen_players_can_play_on_the_big_maps() {
     let mut rng = rand::thread_rng();
-    for n in 5..=12usize {
+    for n in 5..=15usize {
         for map in ["earth", "usa"] {
             let colors = PALETTE.iter().take(n).map(|c| c.to_string()).collect();
             let mut g = Game::with_options(names(n), colors, TimerMode::VeryFast, Settings::default(), map);
@@ -94,6 +96,20 @@ fn up_to_twelve_players_can_play_on_the_big_maps() {
             play_random(&mut g, &mut rng);
             invariants(&g);
         }
+    }
+}
+
+#[test]
+fn fifteen_players_with_five_starting_settlements_each_get_through_setup() {
+    let mut rng = rand::thread_rng();
+    let settings = Settings { starting_settlements: 5, ..Settings::default() };
+    assert_eq!(settings.check_players(15), Ok(()));
+    for map in ["earth", "usa"] {
+        let colors = PALETTE.iter().take(15).map(|c| c.to_string()).collect();
+        let mut g = Game::with_options(names(15), colors, TimerMode::VeryFast, settings, map);
+        assert_eq!(g.n, 15, "{map}");
+        play_random(&mut g, &mut rng);
+        invariants(&g);
     }
 }
 

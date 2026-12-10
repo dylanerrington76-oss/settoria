@@ -32,7 +32,7 @@ export const COST_BRIDGE: Res = [1, 1, 1, 0, 0];
 
 /** How many players one table seats (MIN_PLAYERS and MAX_PLAYERS in src/map_def.rs). */
 export const MIN_PLAYERS = 2;
-export const MAX_PLAYERS = 12;
+export const MAX_PLAYERS = 15;
 
 /** Colours a player can pick when joining. Hex values must match PALETTE in src/game.rs. */
 export const PALETTE = [
@@ -48,6 +48,9 @@ export const PALETTE = [
   { name: 'Black', hex: '#000000' },
   { name: 'Maroon', hex: '#500000' },
   { name: 'Khaki', hex: '#C8C372' },
+  { name: 'Teal', hex: '#00857C' },
+  { name: 'Pink', hex: '#F277B6' },
+  { name: 'Navy', hex: '#002855' },
 ] as const;
 
 export const colorName = (hex: string): string =>

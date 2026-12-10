@@ -1,4 +1,4 @@
-import { createContext, CSSProperties, Fragment, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, CSSProperties, Fragment, ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import {
   Avatar,
   BankIcon,
@@ -15,6 +15,8 @@ import {
   RoadLenIcon,
   RES_ORDER,
 } from './art';
+import { seenBoard } from './mist';
+import { useCountdown } from './useCountdown';
 import {
   bump,
   COST_BRIDGE,
@@ -434,7 +436,8 @@ export function AlchemistDialog({ onClose, onPick }: { onClose: () => void; onPi
 /** "1 point", "2 points". */
 const pts = (n: number): string => `${n} point${n === 1 ? '' : 's'}`;
 
-export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settings: Settings; volcano?: boolean; gold?: boolean; mist?: boolean; onClose: () => void }) {
+/** What things cost, and the rules worth remembering during a game. They sit in the Game info dialog, under the bank. */
+function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settings; volcano?: boolean; gold?: boolean; mist?: boolean }) {
   const row = (label: ReactNode, cost: Res) => (
     <div className="cost-row">
       <span>{label}</span>
@@ -442,14 +445,16 @@ export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settin
     </div>
   );
   return (
-    <Modal title="Building costs" onClose={onClose}>
+    <>
+      <h3>Building costs</h3>
       {row('Road', COST_ROAD)}
       {settings.bridges && row('Bridge', COST_BRIDGE)}
       {row('Settlement', COST_SETTLEMENT)}
       {row('City', COST_CITY)}
       {row('Development card', COST_DEV)}
-      <h3>Reminders</h3>
-      <ul className="tips">
+      <details className="rules-list reminders">
+        <summary>Reminders</summary>
+        <ul className="tips">
         <li>
           A settlement is worth {pts(settings.settlement_points)}, a city {pts(settings.city_points)}.
           {settings.longest_road_points === settings.largest_army_points
@@ -531,17 +536,14 @@ export function RulesDialog({ settings, volcano, gold, mist, onClose }: { settin
         ) : (
           <li>The first player to reach {settings.points_to_win} points on their own turn wins.</li>
         )}
-      </ul>
-      <div className="modal-actions">
-        <button className="primary" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </Modal>
+        </ul>
+      </details>
+    </>
   );
 }
 
-export function InfoDialog({ v, specs, onClose, onCosts }: { v: GameView; specs: SettingSpec[]; onClose: () => void; onCosts?: () => void }) {
+export function InfoDialog({ v, specs, onClose }: { v: GameView; specs: SettingSpec[]; onClose: () => void }) {
+  const seen = seenBoard(v.board, v.revealed);
   const holder = (id: number | null) => (id === null ? 'Nobody' : v.players[id].name);
   const timerMode = TIMER_MODES.find((m) => m.id === v.timer_mode);
   return (
@@ -585,10 +587,12 @@ export function InfoDialog({ v, specs, onClose, onCosts }: { v: GameView; specs:
         <span>Development cards left</span>
         <b>{v.deck_left}</b>
       </div>
-      <div className="cost-row">
-        <span>Bank</span>
-        <Bundle r={v.bank} />
-      </div>
+      <CostsAndReminders
+        settings={v.settings}
+        volcano={seen.hexes.some((h) => h.terrain === 'volcano')}
+        gold={seen.hexes.some((h) => h.terrain === 'gold')}
+        mist={v.board.hexes.some((h) => h.terrain === 'mist')}
+      />
       <details className="rules-list">
         <summary>
           Game rules{changedCount(v.settings, specs) > 0 ? ` (${changedCount(v.settings, specs)} changed from standard)` : ' (standard)'}
@@ -612,7 +616,6 @@ export function InfoDialog({ v, specs, onClose, onCosts }: { v: GameView; specs:
         </span>
       </div>
       <div className="modal-actions">
-        {onCosts && <button onClick={onCosts}>Building costs</button>}
         <button className="primary" onClick={onClose}>
           Close
         </button>
@@ -779,19 +782,12 @@ export function WinBar({ v, id, className }: { v: GameView; id: number; classNam
 
 /**
  * The small marker on the row of the player whose turn it is: a yellow pill with a dot and, for the player on the
- * clock, the live countdown. It keeps its own timer so the 4 Hz repaint only touches this pill.
+ * clock, the live countdown. It keeps its own timer so the once-a-second repaint only touches this pill.
  */
 function TurnPill({ v, id, robberNext }: { v: GameView; id: number; robberNext?: boolean }) {
   // In Speed mode the marked player isn't on a turn clock: they are the one who places the robber on the next 7.
   const timer = !robberNext && v.timer && v.timer.player === id ? v.timer : null;
-  const [, tick] = useState(0);
-  const anchor = useMemo(() => ({ at: performance.now(), ms: timer?.remaining_ms ?? 0 }), [timer]);
-  useEffect(() => {
-    if (!timer) return;
-    const t = window.setInterval(() => tick((n) => n + 1), 250);
-    return () => window.clearInterval(t);
-  }, [timer]);
-  const secs = timer ? Math.ceil(Math.max(0, anchor.ms - (performance.now() - anchor.at)) / 1000) : null;
+  const secs = useCountdown(timer);
   const text = robberNext ? 'Robber next' : secs === null ? 'Turn' : `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
   return (
     <span

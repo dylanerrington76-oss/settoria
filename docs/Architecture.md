@@ -204,6 +204,6 @@ it in `src/validate/`, mirror it in `mapModel.ts`, and document it in [Maps](Map
   page while alone at the table loses it).
 - Anyone who can reach the server can open a room, and a room code is not a password: whoever has the code can take a free seat.
 - No accounts and no encryption: a seat is held by a random token, and the server is meant for a trusted local network.
-- Up to 12 seats (`MAX_PLAYERS`), and no spectators: a new player is refused once a game has started.
+- Up to 15 seats (`MAX_PLAYERS`), and no spectators: a new player is refused once a game has started.
 - At most 100 maps are read from the maps folder and 10 uploaded between restarts, each at most 256 KB, 500 hexes.
 - Bots never propose trades and decline every offer.

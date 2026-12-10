@@ -285,6 +285,22 @@ mod tests {
     }
 
     #[test]
+    fn the_big_built_in_maps_seat_fifteen_players_even_with_the_most_starting_settlements() {
+        let r = MapRegistry::with_builtins();
+        let most = crate::game::Settings { starting_settlements: 5, ..crate::game::Settings::default() };
+        for id in ["earth", "usa", "europe", "maritime southeast asia"] {
+            let entry = r.get(id).expect("listed");
+            assert_eq!((entry.def.players.min, entry.def.players.max), (2, 15), "{id}");
+            let report = validate(&entry.def, &most);
+            assert!(report.errors.is_empty(), "{id}: {:?}", report.errors);
+        }
+        // the small boards stay what they were
+        for id in ["standard", "texas"] {
+            assert_eq!((r.get(id).unwrap().def.players.min, r.get(id).unwrap().def.players.max), (2, 4), "{id}");
+        }
+    }
+
+    #[test]
     fn maps_are_found_by_id() {
         let maps = shared_with_builtins();
         assert_eq!(find(&maps, "earth").unwrap().hexes.len(), 81);
@@ -497,7 +513,7 @@ mod tests {
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "id": "earth", "name": "Earth", "author": "", "hexes": 81, "players_min": 2, "players_max": 12, "builtin": true })
+            serde_json::json!({ "id": "earth", "name": "Earth", "author": "", "hexes": 81, "players_min": 2, "players_max": 15, "builtin": true })
         );
         assert!(json.get("recommended_settings").is_none(), "no suggestion, no key");
     }

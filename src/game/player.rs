@@ -3,8 +3,8 @@
 use crate::types::{DevHand, Res};
 use serde::Serialize;
 
-/// Colours a player may choose when joining, as `#RRGGBB` (names live in the client).
-pub const PALETTE: [&str; 12] = [
+/// Colours a player may choose when joining.
+pub const PALETTE: [&str; 15] = [
     "#FE5100", // orange
     "#613393", // purple
     "#FFCD00", // gold
@@ -17,6 +17,9 @@ pub const PALETTE: [&str; 12] = [
     "#000000", // black
     "#500000", // maroon
     "#C8C372", // khaki
+    "#00857C", // teal
+    "#F277B6", // pink
+    "#002855", // navy
 ];
 
 /// The palette entry matching `c` (case-insensitive), in its canonical spelling.

@@ -276,19 +276,26 @@ const DEAL_RESTARTS: usize = 3;
 /// Swaps tried per token on each deal before starting that deal over.
 const DEAL_SWAPS_PER_TOKEN: usize = 25;
 
-/// Deal `tokens` out at random, one to each of `cells` (indices into `coords`), so that no two touching
+/// Deal `tokens` out at random, one to each of `cells` (indices into `adj`), so that no two touching
 /// hexes clash (see `tokens_clash`) - counting the `fixed` tokens written into the map as well. (Fixed
 /// tokens that clash with each other are the map's own fault; `validate::check_content` reports those.)
 /// Returns a token per hex: the fixed ones, the dealt ones, and `None` for everything else.
-/// With `spread` off the deal is simply shuffled.
+/// With `spread` off the deal is simply shuffled. `adj` is the map's `hex_adjacency`.
 ///
 /// Starts from a random deal and swaps tokens around the clashing hexes until none are left
 /// (random reshuffling alone would almost never succeed on a board as big as Earth), starting
 /// again from a fresh deal if a run gets stuck. It gives up after `DEAL_RESTARTS` deals: a map whose
 /// pool can't be spread out is an error, not an endless loop.
+///
+/// The clashes are counted once per deal and then kept up to date as tokens move, not counted again for
+/// every question. For each waiting hex and each number `x` that is in play, `near` holds how many of the
+/// hex's neighbours (the dealt ones and the fixed ones) hold a number that clashes with an `x`. Whether a
+/// hex clashes is then one lookup, what a swap would leave is two lookups, and a swap that is made touches
+/// only the counts of the neighbours of the two hexes. The deals are exactly the ones that counting from
+/// scratch would make.
 fn deal_tokens<R: Rng>(
     rng: &mut R,
-    coords: &[(i32, i32)],
+    adj: &[HexNeighbors],
     fixed: &[Option<u8>],
     cells: &[usize],
     tokens: &[u8],
@@ -310,48 +317,85 @@ fn deal_tokens<R: Rng>(
         return Ok(numbers);
     }
 
-    // touching[k]: which of `cells` (by position) touch cells[k]; pinned[k]: the fixed tokens around it.
-    let touching: Vec<Vec<usize>> = (0..m)
-        .map(|k| {
-            (0..m)
-                .filter(|&j| j != k && hex_distance(coords[cells[k]], coords[cells[j]]) == 1)
-                .collect()
-        })
-        .collect();
-    let pinned: Vec<Vec<u8>> = (0..m)
-        .map(|k| {
-            (0..coords.len())
-                .filter(|&h| hex_distance(coords[cells[k]], coords[h]) == 1)
-                .filter_map(|h| fixed[h])
-                .collect()
-        })
-        .collect();
-    // How many neighbours of position `k` clash with the token it currently holds.
-    let clashes = |dealt: &[u8], k: usize| {
-        touching[k].iter().filter(|&&j| tokens_clash(dealt[k], dealt[j])).count()
-            + pinned[k].iter().filter(|&&f| tokens_clash(dealt[k], f)).count()
-    };
+    // The numbers in play (dealt or fixed), each given a small index `slot[number]`, and which pairs clash.
+    let mut values: Vec<u8> = tokens.iter().copied().chain(fixed.iter().flatten().copied()).collect();
+    values.sort_unstable();
+    values.dedup();
+    let nv = values.len();
+    let mut slot = [0usize; 256];
+    for (i, &v) in values.iter().enumerate() {
+        slot[v as usize] = i;
+    }
+    let clash: Vec<u8> = (0..nv * nv).map(|i| tokens_clash(values[i / nv], values[i % nv]) as u8).collect();
+
+    // touching[k]: which of `cells` (by position) touch cells[k]. pinned[k * nv + x]: how many of the fixed
+    // tokens round cells[k] clash with an `x` (they never move).
+    const NOT_WAITING: usize = usize::MAX;
+    let mut position = vec![NOT_WAITING; fixed.len()];
+    for (k, &cell) in cells.iter().enumerate() {
+        position[cell] = k;
+    }
+    let mut touching: Vec<Vec<usize>> = Vec::with_capacity(m);
+    let mut pinned = vec![0u8; m * nv];
+    for (k, &cell) in cells.iter().enumerate() {
+        let mut beside = Vec::with_capacity(6);
+        for g in adj[cell].iter() {
+            if let Some(f) = fixed[g] {
+                for x in 0..nv {
+                    pinned[k * nv + x] += clash[x * nv + slot[f as usize]];
+                }
+            }
+            if position[g] != NOT_WAITING {
+                beside.push(position[g]);
+            }
+        }
+        touching.push(beside);
+    }
+
+    let mut near = vec![0u8; m * nv];
+    let mut beside_k = vec![false; m]; // scratch: the positions that touch the hex being moved
+    let mut bad: Vec<usize> = Vec::with_capacity(m);
+    let mut best: Vec<usize> = Vec::with_capacity(m);
 
     for _ in 0..DEAL_RESTARTS {
         dealt.shuffle(rng);
+        near.copy_from_slice(&pinned);
+        for (k, beside) in touching.iter().enumerate() {
+            for &j in beside {
+                for x in 0..nv {
+                    near[k * nv + x] += clash[x * nv + slot[dealt[j] as usize]];
+                }
+            }
+        }
         for _ in 0..DEAL_SWAPS_PER_TOKEN * m {
-            let bad: Vec<usize> = (0..m).filter(|&k| clashes(&dealt, k) > 0).collect();
+            // Positions whose token clashes with a neighbour's.
+            bad.clear();
+            bad.extend((0..m).filter(|&k| near[k * nv + slot[dealt[k] as usize]] > 0));
             if bad.is_empty() {
                 place(&dealt);
                 return Ok(numbers);
             }
             let k = bad[rng.gen_range(0..bad.len())];
+            let a = slot[dealt[k] as usize];
+            for &q in &touching[k] {
+                beside_k[q] = true;
+            }
             // Swap with the hex that leaves the fewest clashes, or now and then a random one to
             // shake loose from a dead end.
-            let mut best: Vec<usize> = vec![];
+            best.clear();
             let mut best_score = usize::MAX;
             for j in 0..m {
                 if j == k || dealt[j] == dealt[k] {
                     continue; // swapping equal tokens changes nothing
                 }
-                dealt.swap(k, j);
-                let score = clashes(&dealt, k) + clashes(&dealt, j);
-                dealt.swap(k, j);
+                // Clashes at k and at j after swapping them: k would hold j's number and j k's.
+                let b = slot[dealt[j] as usize];
+                let mut score = near[k * nv + b] as usize + near[j * nv + a] as usize;
+                if beside_k[j] {
+                    // They touch, so each of the two counts above took the other's old number for a neighbour
+                    // (and an equal number always clashes: 1 each); after the swap it is the other number.
+                    score = score + 2 * clash[a * nv + b] as usize - 2;
+                }
                 if score < best_score {
                     best_score = score;
                     best.clear();
@@ -359,6 +403,9 @@ fn deal_tokens<R: Rng>(
                 if score == best_score {
                     best.push(j);
                 }
+            }
+            for &q in &touching[k] {
+                beside_k[q] = false;
             }
             if best.is_empty() {
                 break; // every token is the same number: nothing to swap
@@ -368,6 +415,21 @@ fn deal_tokens<R: Rng>(
             } else {
                 best[rng.gen_range(0..best.len())]
             };
+            let b = slot[dealt[j] as usize];
+            if j != k && a != b {
+                // k now holds b where it held a, so each of its neighbours has one more clash with every
+                // number that clashes with b and one fewer with every number that clashes with a; j the other way round.
+                for &q in &touching[k] {
+                    for x in 0..nv {
+                        near[q * nv + x] = near[q * nv + x] + clash[x * nv + b] - clash[x * nv + a];
+                    }
+                }
+                for &q in &touching[j] {
+                    for x in 0..nv {
+                        near[q * nv + x] = near[q * nv + x] + clash[x * nv + a] - clash[x * nv + b];
+                    }
+                }
+            }
             dealt.swap(k, j);
         }
     }
@@ -392,14 +454,15 @@ const TOKEN_TIERS: [[u8; 2]; 5] = [[6, 8], [5, 9], [4, 10], [3, 11], [2, 12]];
 /// Shuffles tried when placing priority hexes (volcanoes and gold) from the terrain pool.
 const PRIORITY_TRIES: usize = 50;
 
-/// Whether a hex touching `h` holds a number in `numbers` that clashes with `token`.
-fn touches_clashing(coords: &[(i32, i32)], numbers: &[Option<u8>], h: usize, token: u8) -> bool {
-    (0..coords.len()).any(|g| g != h && hex_distance(coords[h], coords[g]) == 1 && numbers[g].map_or(false, |nb| tokens_clash(token, nb)))
+/// Whether a hex touching `h` holds a number in `numbers` that clashes with `token`. `adj` is the map's
+/// `hex_adjacency`, so this looks at the (at most six) neighbours and not at every hex on the board.
+fn touches_clashing(adj: &[HexNeighbors], numbers: &[Option<u8>], h: usize, token: u8) -> bool {
+    adj[h].iter().any(|g| numbers[g].map_or(false, |nb| tokens_clash(token, nb)))
 }
 
-/// Whether a hex touching `h` holds a 6 or 8 in `numbers`.
-fn touches_hot(coords: &[(i32, i32)], numbers: &[Option<u8>], h: usize) -> bool {
-    (0..coords.len()).any(|g| g != h && hex_distance(coords[h], coords[g]) == 1 && is_hot(numbers[g]))
+/// Whether a hex touching `h` holds a 6 or 8 in `numbers` (`adj` as for `touches_clashing`).
+fn touches_hot(adj: &[HexNeighbors], numbers: &[Option<u8>], h: usize) -> bool {
+    adj[h].iter().any(|g| is_hot(numbers[g]))
 }
 
 /// Take the best available token out of `left` for a priority hex (`hex`: gold or volcano).
@@ -409,7 +472,7 @@ fn touches_hot(coords: &[(i32, i32)], numbers: &[Option<u8>], h: usize) -> bool 
 fn take_best_token(
     left: &mut std::collections::BTreeMap<u8, u32>,
     next_in_tier: &mut [usize; 5],
-    coords: &[(i32, i32)],
+    adj: &[HexNeighbors],
     fixed: &[Option<u8>],
     hex: usize,
     spread: bool,
@@ -422,7 +485,7 @@ fn take_best_token(
             if left.get(&token).copied().unwrap_or(0) == 0 {
                 continue;
             }
-            if spread && touches_clashing(coords, fixed, hex, token) {
+            if spread && touches_clashing(adj, fixed, hex, token) {
                 continue;
             }
             if let Some(c) = left.get_mut(&token) {
@@ -444,7 +507,7 @@ fn take_best_token(
 /// hexes so adjacent priority hexes are still allowed (they will fall back to 5/9, etc.).
 fn pick_priority_spots<R: Rng>(
     rng: &mut R,
-    coords: &[(i32, i32)],
+    adj: &[HexNeighbors],
     fixed: &[Option<u8>],
     terrains: &[Option<Terrain>],
     wanted: usize,
@@ -453,7 +516,7 @@ fn pick_priority_spots<R: Rng>(
     if wanted == 0 {
         return vec![];
     }
-    let candidates: Vec<usize> = (0..coords.len()).filter(|&i| terrains[i].is_none()).collect();
+    let candidates: Vec<usize> = (0..adj.len()).filter(|&i| terrains[i].is_none()).collect();
     let mut best_chosen: Vec<usize> = vec![];
     let mut best_hot_count = 0usize;
 
@@ -470,7 +533,7 @@ fn pick_priority_spots<R: Rng>(
             }
             let can_hold_hot = match fixed[i] {
                 Some(v) => is_hot(Some(v)),
-                None => !spread || !touches_hot(coords, &numbers, i),
+                None => !spread || !touches_hot(adj, &numbers, i),
             };
             if can_hold_hot {
                 if fixed[i].is_none() {
@@ -512,7 +575,7 @@ fn pick_priority_spots<R: Rng>(
 /// What can still go wrong is the luck of the deal (`TokenPlacementFailed`). The pool-size checks are
 /// repeated here as a guard anyway, because a pool is expanded into a list and a huge count in a hostile
 /// file would be a huge list.
-fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Result<Layout, MapError> {
+fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors], rng: &mut R) -> Result<Layout, MapError> {
     let n = def.hexes.len();
 
     // --- terrain -----------------------------------------------------------
@@ -568,7 +631,7 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
         .flat_map(|t| std::iter::repeat(t).take(def.terrain_pool.get(&t).copied().unwrap_or(0) as usize))
         .collect();
     priority_bag.shuffle(rng);
-    let priority_spots = pick_priority_spots(rng, coords, &fixed, &terrains, priority_bag.len(), spread);
+    let priority_spots = pick_priority_spots(rng, adj, &fixed, &terrains, priority_bag.len(), spread);
     for (spot, terrain) in priority_spots.into_iter().zip(priority_bag) {
         terrains[spot] = Some(terrain);
     }
@@ -603,7 +666,7 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
         let mut next_in_tier = [0usize; 5];
         priority_cells.shuffle(rng);
         for &i in &priority_cells {
-            if let Some(tok) = take_best_token(&mut left, &mut next_in_tier, coords, &attempt_fixed, i, spread) {
+            if let Some(tok) = take_best_token(&mut left, &mut next_in_tier, adj, &attempt_fixed, i, spread) {
                 attempt_fixed[i] = Some(tok);
             }
         }
@@ -612,7 +675,7 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
         if tokens.len() != cells.len() {
             return Err(MapError::Internal("the token pool and the hexes waiting for one disagree"));
         }
-        match deal_tokens(rng, coords, &attempt_fixed, &cells, &tokens, spread) {
+        match deal_tokens(rng, adj, &attempt_fixed, &cells, &tokens, spread) {
             Ok(numbers) => return Ok(Layout { terrains, numbers }),
             Err(e) => last_err = e,
         }
@@ -625,7 +688,8 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], rng: &mut R) -> Resu
 /// Only for a map that has passed `validate::check_content`.
 pub(crate) fn dry_deal<R: Rng>(def: &MapDef, rng: &mut R) -> Result<(), MapError> {
     let coords: Vec<(i32, i32)> = def.hexes.iter().map(|h| (h.q, h.r)).collect();
-    deal_layout(def, &coords, rng).map(|_| ())
+    let at: HashMap<(i32, i32), usize> = coords.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+    deal_layout(def, &coords, &hex_adjacency(&coords, &at), rng).map(|_| ())
 }
 
 // ----------------------------------------------------------------------
@@ -636,6 +700,36 @@ pub(crate) fn dry_deal<R: Rng>(def: &MapDef, rng: &mut R) -> Result<(), MapError
 /// across side `i` (0 east, 1 south-east, 2 south-west, 3 west, 4 north-west, 5 north-east).
 pub(crate) const NEIGHBOR_STEPS: [(i32, i32); 6] = [(1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)];
 
+/// The hexes that touch one hex (at most six), as indices into the map's `coords`, in ascending order.
+pub(crate) type HexNeighbors = InlineIndices<6>;
+
+/// For each hex, the hexes that touch it, worked out once from `at` (where each hex is -> its index): six
+/// lookups per hex, so the whole board costs O(n). Asking `hex_distance` of a hex against every other one
+/// (what the dealing and the content checks used to do, for every hex they looked at) costs O(n) for each
+/// hex and O(n^2) for the board. Ascending order keeps what is reported, and the order it is reported in,
+/// the same as a scan over all the hexes would give.
+pub(crate) fn hex_adjacency(coords: &[(i32, i32)], at: &HashMap<(i32, i32), usize>) -> Vec<HexNeighbors> {
+    coords
+        .iter()
+        .map(|&(q, r)| {
+            let mut found = [0usize; 6];
+            let mut len = 0;
+            for (dq, dr) in NEIGHBOR_STEPS {
+                if let Some(&o) = at.get(&(q + dq, r + dr)) {
+                    found[len] = o;
+                    len += 1;
+                }
+            }
+            found[..len].sort_unstable();
+            let mut touching = HexNeighbors::new();
+            for &o in &found[..len] {
+                touching.push(o);
+            }
+            touching
+        })
+        .collect()
+}
+
 /// The corners (vertices) and sides (edges) of a set of hexes, numbered in order of first appearance.
 /// It depends only on where the hexes are, not on their terrain or tokens, so `validate` can build it
 /// without dealing anything.
@@ -643,6 +737,8 @@ pub(crate) struct Geometry {
     pub coords: Vec<(i32, i32)>,
     /// Index into `coords` of the hex at each position.
     pub at: HashMap<(i32, i32), usize>,
+    /// The hexes that touch each hex, worked out once from `at` (see `hex_adjacency`).
+    pub hex_neighbors: Vec<HexNeighbors>,
     /// Where each hex's centre is (only kept for tests).
     #[cfg(test)]
     pub centres: Vec<(f64, f64)>,
@@ -661,6 +757,7 @@ impl Geometry {
     /// `coords` must be distinct and within `MAX_COORD` (see `validate::check_hexes`).
     pub fn build(coords: Vec<(i32, i32)>) -> Geometry {
         let at: HashMap<(i32, i32), usize> = coords.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+        let hex_neighbors = hex_adjacency(&coords, &at);
         let sqrt3 = 3f64.sqrt();
         let mut vertex_ids: HashMap<(i64, i64), usize> = HashMap::new();
         let mut vertices: Vec<Vertex> = Vec::new();
@@ -718,6 +815,7 @@ impl Geometry {
         Geometry {
             coords,
             at,
+            hex_neighbors,
             #[cfg(test)]
             centres,
             hex_vertices,
@@ -834,17 +932,31 @@ fn place_ports<R: Rng>(def: &MapDef, geo: &Geometry, rng: &mut R) -> Result<Vec<
 /// looks at land only.
 ///
 /// This runs after the harbours are placed, which use the geometry without these edges.
+///
+/// Every corner of every hex sits on one lattice (the one `legal.ts` and `boardGeometry.ts` number the corners
+/// by): a corner is at `(lx * sqrt(3) / 2, ly / 2)` for whole numbers `lx` and `ly`, and a step of one hex side
+/// is one of six lattice offsets. So the corners one side away from a corner are found by looking up six
+/// lattice points, and the search takes O(corners) where comparing every pair of corners took O(corners^2).
+/// The sites come out in the order that comparing the pairs gave: by lower corner, then by higher.
 fn add_bridge_sites(vertices: &mut [Vertex], vertex_coords: &[(f64, f64)], edges: &mut Vec<Edge>) {
-    let known: std::collections::HashSet<(usize, usize)> = edges.iter().map(|e| (e.a, e.b)).collect();
+    /// The lattice offsets of the six corner-to-corner steps of one hex side (the angles 30 + 60 i degrees).
+    const SIDE_STEPS: [(i32, i32); 6] = [(1, -1), (1, 1), (0, 2), (-1, 1), (-1, -1), (0, -2)];
+    let lattice = |(x, y): (f64, f64)| ((x * 2.0 / 3f64.sqrt()).round() as i32, (y * 2.0).round() as i32);
+    let corner_at: HashMap<(i32, i32), usize> = vertex_coords.iter().enumerate().map(|(i, &c)| (lattice(c), i)).collect();
     let mut sites = vec![];
     for a in 0..vertices.len() {
-        for b in a + 1..vertices.len() {
-            let (dx, dy) = (vertex_coords[a].0 - vertex_coords[b].0, vertex_coords[a].1 - vertex_coords[b].1);
-            // Hex sides are 1 long; the next distance between corners of the lattice is sqrt(3).
-            if (dx.abs() < 1.2 && dy.abs() < 1.2) && ((dx * dx + dy * dy).sqrt() - 1.0).abs() < 0.01 && !known.contains(&(a, b)) {
-                sites.push((a, b));
+        let (ax, ay) = lattice(vertex_coords[a]);
+        let first = sites.len();
+        for (dx, dy) in SIDE_STEPS {
+            // Each pair is found from both of its corners; keep it from the lower one. A land edge between
+            // them is what makes them neighbours.
+            if let Some(&b) = corner_at.get(&(ax + dx, ay + dy)) {
+                if b > a && !vertices[a].neighbors.contains(b) {
+                    sites.push((a, b));
+                }
             }
         }
+        sites[first..].sort_unstable();
     }
     for (a, b) in sites {
         let id = edges.len();
@@ -881,7 +993,7 @@ impl Board {
             return Err(e);
         }
 
-        let Layout { terrains, numbers } = deal_layout(def, &geo.coords, rng)?;
+        let Layout { terrains, numbers } = deal_layout(def, &geo.coords, &geo.hex_neighbors, rng)?;
         let ports = place_ports(def, &geo, rng)?;
         let desert = match def.robber_start {
             Some(HexRef { q, r }) => *geo.at.get(&(q, r)).ok_or(MapError::RobberStartMissing { q, r })?,
@@ -1333,7 +1445,7 @@ mod tests {
         d.hexes[2] = d.hexes[1].clone();
         assert_eq!(err(&d), MapError::DuplicateHex { q: 1, r: 0 });
 
-        for (min, max) in [(1, 4), (2, 13), (4, 2), (0, 0)] {
+        for (min, max) in [(1, 4), (2, 16), (4, 2), (0, 0)] {
             let mut d = flower();
             d.players = PlayerRange { min, max };
             assert_eq!(err(&d), MapError::BadPlayerRange { min, max });
@@ -1610,6 +1722,190 @@ mod tests {
             assert!(va.edges.contains(i) && vb.edges.contains(i), "the corners know the site");
             // a bridge is not a land connection: the distance rule ignores it
             assert!(!va.neighbors.contains(e.b) && !vb.neighbors.contains(e.a));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // The quick searches give what the slow, obvious ones gave
+    // ------------------------------------------------------------------
+
+    /// Every built-in map's hex positions, and the hexes of one more map that has channels and a lake.
+    fn all_coords() -> Vec<Vec<(i32, i32)>> {
+        crate::builtin::BUILTIN_MAPS
+            .iter()
+            .map(|&(id, _)| crate::builtin::builtin(id).unwrap().hexes.iter().map(|h| (h.q, h.r)).collect())
+            .collect()
+    }
+
+    #[test]
+    fn hex_adjacency_is_the_hexes_one_step_away_in_ascending_order() {
+        for coords in all_coords() {
+            let geo = Geometry::build(coords.clone());
+            assert_eq!(geo.hex_neighbors.len(), coords.len());
+            for (h, touching) in geo.hex_neighbors.iter().enumerate() {
+                let slow: Vec<usize> = (0..coords.len()).filter(|&g| g != h && hex_distance(coords[h], coords[g]) == 1).collect();
+                assert_eq!(touching.to_vec(), slow, "hex {h} at {:?}", coords[h]);
+            }
+        }
+    }
+
+    /// The search for bridge sites that compares every pair of corners (what `add_bridge_sites` used to be).
+    fn bridge_sites_by_comparing_every_pair(vertices: &[Vertex], vertex_coords: &[(f64, f64)], edges: &[Edge]) -> Vec<(usize, usize)> {
+        let known: std::collections::HashSet<(usize, usize)> = edges.iter().map(|e| (e.a, e.b)).collect();
+        let mut sites = vec![];
+        for a in 0..vertices.len() {
+            for b in a + 1..vertices.len() {
+                let (dx, dy) = (vertex_coords[a].0 - vertex_coords[b].0, vertex_coords[a].1 - vertex_coords[b].1);
+                if (dx.abs() < 1.2 && dy.abs() < 1.2) && ((dx * dx + dy * dy).sqrt() - 1.0).abs() < 0.01 && !known.contains(&(a, b)) {
+                    sites.push((a, b));
+                }
+            }
+        }
+        sites
+    }
+
+    #[test]
+    fn bridge_sites_are_the_pairs_one_side_apart_that_no_land_edge_joins() {
+        let mut total = 0;
+        for coords in all_coords() {
+            let geo = Geometry::build(coords);
+            let slow = bridge_sites_by_comparing_every_pair(&geo.vertices, &geo.vertex_coords, &geo.edges);
+            let (mut vertices, mut edges) = (geo.vertices.clone(), geo.edges.clone());
+            let land = edges.len();
+            add_bridge_sites(&mut vertices, &geo.vertex_coords, &mut edges);
+            let quick: Vec<(usize, usize)> = edges[land..].iter().map(|e| (e.a, e.b)).collect();
+            assert_eq!(quick, slow, "the same sites in the same order");
+            total += slow.len();
+        }
+        assert!(total > 0, "some built-in map has a channel, or this checks nothing");
+        // A lone hex has none; two hexes with one empty hex between them are two corners apart, not one side.
+        let geo = Geometry::build(vec![(0, 0), (2, 0)]);
+        let (mut vertices, mut edges) = (geo.vertices.clone(), geo.edges.clone());
+        let land = edges.len();
+        add_bridge_sites(&mut vertices, &geo.vertex_coords, &mut edges);
+        assert_eq!(edges[land..].iter().map(|e| (e.a, e.b)).collect::<Vec<_>>(), bridge_sites_by_comparing_every_pair(&geo.vertices, &geo.vertex_coords, &geo.edges));
+    }
+
+    /// `deal_tokens` as it was: every question about clashes counted again from the tokens as they lie.
+    /// The deals of the version that keeps the counts must be the same ones, for the same random numbers.
+    fn deal_tokens_counting_afresh<R: Rng>(
+        rng: &mut R,
+        coords: &[(i32, i32)],
+        fixed: &[Option<u8>],
+        cells: &[usize],
+        tokens: &[u8],
+    ) -> Result<Vec<Option<u8>>, MapError> {
+        let m = cells.len();
+        let mut numbers: Vec<Option<u8>> = fixed.to_vec();
+        let mut dealt = tokens.to_vec();
+        let touching: Vec<Vec<usize>> = (0..m)
+            .map(|k| (0..m).filter(|&j| j != k && hex_distance(coords[cells[k]], coords[cells[j]]) == 1).collect())
+            .collect();
+        let pinned: Vec<Vec<u8>> = (0..m)
+            .map(|k| (0..coords.len()).filter(|&h| hex_distance(coords[cells[k]], coords[h]) == 1).filter_map(|h| fixed[h]).collect())
+            .collect();
+        let clashes = |dealt: &[u8], k: usize| {
+            touching[k].iter().filter(|&&j| tokens_clash(dealt[k], dealt[j])).count()
+                + pinned[k].iter().filter(|&&f| tokens_clash(dealt[k], f)).count()
+        };
+        for _ in 0..DEAL_RESTARTS {
+            dealt.shuffle(rng);
+            for _ in 0..DEAL_SWAPS_PER_TOKEN * m {
+                let bad: Vec<usize> = (0..m).filter(|&k| clashes(&dealt, k) > 0).collect();
+                if bad.is_empty() {
+                    for (&cell, &token) in cells.iter().zip(&dealt) {
+                        numbers[cell] = Some(token);
+                    }
+                    return Ok(numbers);
+                }
+                let k = bad[rng.gen_range(0..bad.len())];
+                let mut best: Vec<usize> = vec![];
+                let mut best_score = usize::MAX;
+                for j in 0..m {
+                    if j == k || dealt[j] == dealt[k] {
+                        continue;
+                    }
+                    dealt.swap(k, j);
+                    let score = clashes(&dealt, k) + clashes(&dealt, j);
+                    dealt.swap(k, j);
+                    if score < best_score {
+                        best_score = score;
+                        best.clear();
+                    }
+                    if score == best_score {
+                        best.push(j);
+                    }
+                }
+                if best.is_empty() {
+                    break;
+                }
+                let j = if rng.gen_range(0..10) == 0 { rng.gen_range(0..m) } else { best[rng.gen_range(0..best.len())] };
+                dealt.swap(k, j);
+            }
+        }
+        Err(MapError::TokenPlacementFailed { attempts: DEAL_RESTARTS })
+    }
+
+    #[test]
+    fn dealing_with_counts_kept_up_to_date_deals_what_counting_afresh_dealt() {
+        use rand::rngs::StdRng;
+        use rand::SeedableRng;
+        // (map, hexes with a written-in token: they pin the hexes round them, hexes that have none: left out of the deal)
+        let mut cases: Vec<(MapDef, Vec<(usize, u8)>)> = vec![];
+        for &(id, _) in crate::builtin::BUILTIN_MAPS.iter() {
+            cases.push((crate::builtin::builtin(id).unwrap().clone(), vec![]));
+        }
+        cases.push((crate::builtin::standard_def(), vec![(3, 6), (9, 8), (14, 5)]));
+        cases.push((crate::builtin::earth_def(), vec![(10, 6), (11, 6), (30, 8), (31, 3), (50, 3)]));
+        // Few different numbers on many hexes: a hard deal with plenty of swaps (and restarts, or failures).
+        let mut hard = crate::builtin::standard_def();
+        hard.token_pool = BTreeMap::from([(2, 3), (3, 3), (4, 3), (5, 3), (9, 3), (10, 3)]);
+        hard.terrain_pool = BTreeMap::from([(Terrain::Forest, 18), (Terrain::Desert, 1)]);
+        cases.push((hard, vec![]));
+
+        let (mut dealt_ok, mut failed) = (0, 0);
+        for (def, written) in cases {
+            let coords: Vec<(i32, i32)> = def.hexes.iter().map(|h| (h.q, h.r)).collect();
+            let geo = Geometry::build(coords.clone());
+            // Written-in tokens go on the first hexes that would otherwise wait for one (never a clashing pair).
+            let mut fixed: Vec<Option<u8>> = def.hexes.iter().map(|h| if let Slot::Fixed(v) = h.number { Some(v) } else { None }).collect();
+            let mut waiting: Vec<usize> = (0..coords.len()).filter(|&i| fixed[i].is_none() && def.hexes[i].terrain != Slot::Fixed(Terrain::Desert)).collect();
+            for &(skip, token) in &written {
+                if let Some(&h) = waiting.get(skip.min(waiting.len().saturating_sub(1))) {
+                    if !geo.hex_neighbors[h].iter().any(|g| fixed[g].map_or(false, |f| tokens_clash(token, f))) {
+                        fixed[h] = Some(token);
+                    }
+                }
+            }
+            waiting.retain(|&i| fixed[i].is_none());
+            // A pool for the waiting hexes: the numbers a standard game uses, cycled.
+            const MIX: [u8; 10] = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8];
+            let tokens: Vec<u8> = (0..waiting.len()).map(|i| MIX[i % MIX.len()]).collect();
+            for seed in 0..12u64 {
+                let quick = deal_tokens(&mut StdRng::seed_from_u64(seed), &geo.hex_neighbors, &fixed, &waiting, &tokens, true);
+                let slow = deal_tokens_counting_afresh(&mut StdRng::seed_from_u64(seed), &coords, &fixed, &waiting, &tokens);
+                assert_eq!(quick, slow, "seed {seed} on a map of {} hexes", coords.len());
+                if quick.is_ok() {
+                    dealt_ok += 1;
+                } else {
+                    failed += 1;
+                }
+            }
+        }
+        assert!(dealt_ok > 20, "most deals work: {dealt_ok} did");
+        assert_eq!(failed, 0, "every deal above can be spread out");
+
+        // A deal that can't work (18 tokens that are all 6s and 8s on 19 hexes): both give up, after the same swaps.
+        let coords: Vec<(i32, i32)> = crate::builtin::standard_def().hexes.iter().map(|h| (h.q, h.r)).collect();
+        let geo = Geometry::build(coords.clone());
+        let waiting: Vec<usize> = (1..coords.len()).collect();
+        let tokens: Vec<u8> = (0..waiting.len()).map(|i| if i % 2 == 0 { 6 } else { 8 }).collect();
+        let fixed = vec![None; coords.len()];
+        for seed in 0..4u64 {
+            let quick = deal_tokens(&mut StdRng::seed_from_u64(seed), &geo.hex_neighbors, &fixed, &waiting, &tokens, true);
+            let slow = deal_tokens_counting_afresh(&mut StdRng::seed_from_u64(seed), &coords, &fixed, &waiting, &tokens);
+            assert!(matches!(quick, Err(MapError::TokenPlacementFailed { .. })));
+            assert_eq!(quick, slow);
         }
     }
 

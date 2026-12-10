@@ -43,7 +43,7 @@ fn worst_case_fill(adj: &[u64], undominated: u64, best: &mut usize, size: usize)
 }
 
 fn adjacency(geo: &Geometry) -> Vec<u64> {
-    (0..geo.vertices.len()).map(|v| geo.vertices[v].neighbors.iter().fold(0u64, |m, &w| m | (1 << w))).collect()
+    (0..geo.vertices.len()).map(|v| geo.vertices[v].neighbors.iter().fold(0u64, |m, w| m | (1 << w))).collect()
 }
 
 fn small_shapes() -> Vec<(&'static str, Vec<(i32, i32)>)> {
@@ -109,7 +109,7 @@ fn random_placement_fills_between_half_and_all_of_the_room() {
                 if !blocked[v] {
                     placed += 1;
                     blocked[v] = true;
-                    for &w in &geo.vertices[v].neighbors {
+                    for w in &geo.vertices[v].neighbors {
                         blocked[w] = true;
                     }
                 }

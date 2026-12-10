@@ -15,7 +15,7 @@ change in the lobby.
 - [Trading](#trading)
 - [Development cards](#development-cards)
 - [Awards and winning](#awards-and-winning)
-- [Five to twelve players](#five-to-twelve-players)
+- [Five to fifteen players](#five-to-fifteen-players)
 - [Game settings](#game-settings)
 - [Timers](#timers)
 - [Speed mode](#speed-mode)
@@ -23,7 +23,7 @@ change in the lobby.
 
 ## The game at a glance
 
-Two to twelve players take turns on a board of hexes (see [Maps](Maps.md)). Each hex produces a resource when its number
+Two to fifteen players take turns on a board of hexes (see [Maps](Maps.md)). Each hex produces a resource when its number
 token is rolled. Players spend resources to build roads, settlements and cities, which score points, and race to be the
 first to reach the **points target** (15 by default) on their own turn.
 
@@ -240,7 +240,7 @@ of Road Building, Year of Plenty, Monopoly and Alchemist. Other deck sizes keep 
 
 Point values, the minimum lengths and the points target are all [settings](#game-settings).
 
-## Five to twelve players
+## Five to fifteen players
 
 The same rules apply on a map that allows them (Earth, USA and Europe, and any custom map that says so). So that the shared
 bank and the development deck don't run dry, the host's choices are scaled to the table, **but only where they were
@@ -253,9 +253,11 @@ left at the standard size**:
 | 7 or 8 | 30 | 44 |
 | 9 or 10 | 36 | 54 |
 | 11 or 12 | 42 | 60 |
+| 13 or 14 | 48 | 66 |
+| 15 | 54 | 72 |
 
 A bank or deck the host changed is left as chosen. The number of starting settlements the table can have is limited
-by what fits: players times starting settlements may not be more than 60 (twelve players with the most starting settlements, 5, each).
+by what fits: players times starting settlements may not be more than 75 (fifteen players with the most starting settlements, 5, each).
 
 ## Game settings
 
@@ -307,7 +309,7 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 
 Combinations that can't be played are refused too: starting settlements may not exceed max settlements or max roads,
 the discard limit cap may not be lower than the discard limit (with the variable discard limit on),
-and players times starting settlements may not be more than 60. These rules are checked by the server only; the lobby
+and players times starting settlements may not be more than 75. These rules are checked by the server only; the lobby
 shows its message.
 
 ## Timers

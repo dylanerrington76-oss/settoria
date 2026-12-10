@@ -5,7 +5,7 @@ import type { BoardData, GameView, Legal } from './types';
  *
  * The server used to send this (`legal` in every view), which was the biggest thing in a patch: a patch replaces a whole
  * array whenever its length changes, so every setup placement sent every free corner on the map again, and in Speed
- * mode, where every seat has a list, every build did it for each of up to 12 seats. The page has the board, the
+ * mode, where every seat has a list, every build did it for each of up to 15 seats. The page has the board, the
  * buildings and roads, the players, the damaged corners, the revealed hexes and the rules, which is all it takes, so
  * the lists are not sent any more.
  *

@@ -2,7 +2,7 @@
   "version": 1,
   "name": "Europe",
   "author": "Dylan Errington",
-  "players": { "min": 2, "max": 12 },
+  "players": { "min": 2, "max": 15 },
   "hexes": [
     { "q": -6, "r": 1 },
     { "q": -6, "r": 2 },

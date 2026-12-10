@@ -64,12 +64,12 @@ There are two kinds of message: **room messages** (joining and the lobby) and **
 
 | Message | Who, when | What it does |
 |---|---|---|
-| `{"type":"join","name","color"?,"token"?,"delta"?}` | anyone, first message | Takes a seat (the first person to join is the host), or, with the `token` from an earlier `welcome`, takes the same seat back. `name` is cut to 16 characters (an empty one becomes "Player N"). A `color` that is missing is the first free one; one that is taken is refused with `code: "color_taken"`. `delta: true` asks for [patches](#patches). A new player is refused once a game is under way or 12 seats are taken. |
+| `{"type":"join","name","color"?,"token"?,"delta"?}` | anyone, first message | Takes a seat (the first person to join is the host), or, with the `token` from an earlier `welcome`, takes the same seat back. `name` is cut to 16 characters (an empty one becomes "Player N"). A `color` that is missing is the first free one; one that is taken is refused with `code: "color_taken"`. `delta: true` asks for [patches](#patches). A new player is refused once a game is under way or 15 seats are taken. |
 | `{"type":"resync"}` | a seat that is sent patches | Asks for the whole view again, or in the lobby the maps and the whole lobby (see [Patches](#patches)). |
 | `{"type":"set_timer","mode"}` | host, lobby | `mode` is `very_fast`, `fast`, `normal` or `slow`. |
 | `{"type":"set_map","map"}` | host, lobby | `map` is the `id` of a map in the list the server sent in `maps`. An id the server doesn't have is refused and nothing changes. |
 | `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `bank_ratio`, `speed`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
-| `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Johnny 5 and Bishop, never one a person or another bot at the table already has. Refused when 12 seats are taken, bots included. |
+| `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Josef K, Walter One and TARS, never one a person or another bot at the table already has. Refused when 15 seats are taken, bots included. |
 | `{"type":"remove_bot","seat"}` | host, lobby | `seat` is the bot's index in the lobby's `players`; refused if that seat is not a bot. |
 | `{"type":"start"}` | host, lobby | Starts the game. Refused with fewer than 2 seats, when the map doesn't take that many players, when the starting settlements won't fit, or when the map can't be dealt. |
 | `{"type":"reset"}` | anyone, game over | The sender leaves the game-over screen for the lobby, and only the sender: everyone else stays at the results until they send this themselves (or leave). The lobby lists the people who have come back, in the order they did, then the bots, and the first to come back is its host; the others hear nothing of it. The finished game is kept, and seats don't change, until the last person still connected has come back (or left); then the table is a lobby for everyone, in that order. People who left during the game lose their seats then; the bots stay. Sending it again does nothing. |
@@ -166,7 +166,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | Field | Meaning |
 |---|---|
 | `you`, `players`, `order` | Your seat; one entry per player (name, color, `connected`, card counts, knights, pieces left, visible points `vp`, `longest_road`, `dice_income`); the seats in turn order. `vp_total`, `vp_breakdown` and `stats` are filled in only when the game is over; `stats` holds `dice_income`, `dev_cards_bought`, `trades`, `robber_gained`, `robber_lost`, `dice_discarded`, `blocked` (whole cards) and `luck` (cards, a number with up to two decimals, negative when unlucky). |
-| `settings`, `timer_mode` | The rules of this game (with the bank and deck scaled for 5 to 12 players, see [Rules](Rules.md#five-to-twelve-players)) and the timer mode. |
+| `settings`, `timer_mode` | The rules of this game (with the bank and deck scaled for 5 to 15 players, see [Rules](Rules.md#five-to-fifteen-players)) and the timer mode. |
 | `board` | The board, in the short form below. **Only in a whole view**: a client that is sent patches gets it once. |
 | `phase` | `setup`, `roll`, `discard`, `move_robber`, `steal`, `volcano_pick`, `main`, `road_building` or `game_over`. |
 | `current`, `rolled`, `dice`, `roll_counts` | Whose turn it is; whether they rolled; the dice (`[a, b]` or `null`); how many times each total 2 to 12 was rolled this game. In Speed mode nobody has a turn: in setup `current` is who places, and after it `current` is whoever places the robber on the next 7 (and, during a robber move, whoever is placing it). `rolled` is true and `dice` is the last roll. |
@@ -193,7 +193,7 @@ The game's phase also says which action is next: for example in `volcano_pick`, 
 
 **Where you may build is not in the view.** An earlier version sent `legal`, `{settlements, cities, roads, bridges, hexes}`,
 and it was the largest part of most patches: a patch replaces a whole array whose length changed, so every setup placement
-sent every free corner on the map again, and in Speed mode every build did it for each of up to 12 seats. The client
+sent every free corner on the map again, and in Speed mode every build did it for each of up to 15 seats. The client
 works the lists out itself from what it holds (`board`, `buildings`, `roads`, `players`, `damaged`, `revealed`,
 `settings`, `robber`, `phase`, `current`, `setup_needs`): `web/src/legal.ts`, a port of `Game::legal` in `src/game/legal.rs`.
 The two must be changed together, and `web/scripts/legal-test.mjs` holds the port to the rules. It only decides what the

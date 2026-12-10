@@ -1405,12 +1405,12 @@ mod tests {
         assert_eq!(ids(maps), builtin::ids_then(&[]));
         let earth = &maps[1];
         assert_eq!(earth["name"], "Earth");
-        assert_eq!((earth["hexes"].as_u64(), earth["players_min"].as_u64(), earth["players_max"].as_u64()), (Some(81), Some(2), Some(12)));
+        assert_eq!((earth["hexes"].as_u64(), earth["players_min"].as_u64(), earth["players_max"].as_u64()), (Some(81), Some(2), Some(15)));
         assert_eq!(earth["builtin"], true);
         assert!(earth.get("recommended_settings").is_none());
         let usa = &maps[2];
         assert_eq!(usa["name"], "USA");
-        assert_eq!((usa["hexes"].as_u64(), usa["players_min"].as_u64(), usa["players_max"].as_u64()), (Some(140), Some(2), Some(12)));
+        assert_eq!((usa["hexes"].as_u64(), usa["players_min"].as_u64(), usa["players_max"].as_u64()), (Some(140), Some(2), Some(15)));
         assert_eq!(usa["builtin"], true);
         let lobby = &heard[3];
         assert_eq!(lobby["map"], "standard");
@@ -1603,33 +1603,34 @@ mod tests {
     }
 
     #[test]
-    fn twelve_players_can_sit_and_a_thirteenth_is_turned_away() {
-        let (mut room, mut c) = table(&["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kai", "Lu"]);
-        assert_eq!(room.seats.len(), 12);
+    fn fifteen_players_can_sit_and_a_sixteenth_is_turned_away() {
+        let (mut room, mut c) =
+            table(&["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kai", "Lu", "Mo", "Ned", "Oz"]);
+        assert_eq!(room.seats.len(), 15);
         let colors: std::collections::HashSet<_> = room.seats.iter().map(|s| s.color).collect();
-        assert_eq!(colors.len(), 12, "everyone gets a color of their own");
+        assert_eq!(colors.len(), 15, "everyone gets a color of their own");
 
         let mut late = Client::new();
         late.say(&mut room, json!({ "type": "join", "name": "Late" }));
         let errors = late.errors();
-        assert!(errors.len() == 1 && errors[0].contains("table is full") && errors[0].contains("12"), "{errors:?}");
-        assert_eq!(room.seats.len(), 12);
+        assert!(errors.len() == 1 && errors[0].contains("table is full") && errors[0].contains("15"), "{errors:?}");
+        assert_eq!(room.seats.len(), 15);
 
         // Standard is a 2 to 4 player board, so the host has to choose a bigger map first
         c[0].say(&mut room, json!({ "type": "start" }));
         let errors = c[0].errors();
-        assert!(errors.len() == 1 && errors[0].contains("for 2 to 4 players") && errors[0].contains("12 are seated"), "{errors:?}");
+        assert!(errors.len() == 1 && errors[0].contains("for 2 to 4 players") && errors[0].contains("15 are seated"), "{errors:?}");
         assert!(room.game.is_none(), "still in the lobby");
 
         c[0].say(&mut room, json!({ "type": "set_map", "map": "earth" }));
         c[0].heard();
         c[0].say(&mut room, json!({ "type": "start" }));
-        assert!(room.game.is_some(), "started with 12 on Earth");
+        assert!(room.game.is_some(), "started with 15 on Earth");
         let view = c[0].latest("game").expect("a game message")["view"].clone();
-        assert_eq!(view["players"].as_array().unwrap().len(), 12);
-        assert_eq!(view["order"].as_array().unwrap().len(), 12);
-        assert_eq!(view["bank"], json!([42, 42, 42, 42, 42]), "the bank grows with the table");
-        assert_eq!(view["deck_left"], 60);
+        assert_eq!(view["players"].as_array().unwrap().len(), 15);
+        assert_eq!(view["order"].as_array().unwrap().len(), 15);
+        assert_eq!(view["bank"], json!([54, 54, 54, 54, 54]), "the bank grows with the table");
+        assert_eq!(view["deck_left"], 72);
     }
 
     #[test]
@@ -2502,48 +2503,48 @@ mod tests {
     }
 
     #[test]
-    fn bots_count_toward_the_twelve_seats_and_come_and_go() {
+    fn bots_count_toward_the_fifteen_seats_and_come_and_go() {
         let (mut room, mut c) = table(&["Ada", "Bo", "Cy"]);
-        for _ in 0..9 {
+        for _ in 0..12 {
             c[0].say(&mut room, json!({ "type": "add_bot" }));
         }
         assert!(c[0].errors().is_empty());
-        assert_eq!(room.seats.len(), 12);
+        assert_eq!(room.seats.len(), 15);
         assert!(from_the_list_once(&bot_names(&room)));
         let colors: std::collections::HashSet<_> = room.seats.iter().map(|s| s.color).collect();
-        assert_eq!(colors.len(), 12, "everyone, bots included, has a color of their own");
+        assert_eq!(colors.len(), 15, "everyone, bots included, has a color of their own");
 
         c[0].say(&mut room, json!({ "type": "add_bot" }));
         let errors = c[0].errors();
-        assert!(errors.len() == 1 && errors[0].contains("full") && errors[0].contains("12"), "{errors:?}");
+        assert!(errors.len() == 1 && errors[0].contains("full") && errors[0].contains("15"), "{errors:?}");
         let mut late = Client::new();
         late.say(&mut room, json!({ "type": "join", "name": "Late" }));
         let errors = late.errors();
         assert!(errors.len() == 1 && errors[0].contains("table is full"), "{errors:?}");
-        assert_eq!(room.seats.len(), 12);
+        assert_eq!(room.seats.len(), 15);
 
         // Take a bot away from the middle of the table: the seats after it move up, and another bot can sit down.
         c[0].say(&mut room, json!({ "type": "remove_bot", "seat": 5 }));
-        assert_eq!(room.seats.len(), 11);
-        assert_eq!(bot_names(&room).len(), 8);
+        assert_eq!(room.seats.len(), 14);
+        assert_eq!(bot_names(&room).len(), 11);
         assert!(from_the_list_once(&bot_names(&room)));
         c[0].say(&mut room, json!({ "type": "add_bot" }));
-        assert_eq!(room.seats.len(), 12);
+        assert_eq!(room.seats.len(), 15);
         assert!(from_the_list_once(&bot_names(&room)));
-        assert_eq!(c[2].latest("lobby").unwrap()["players"].as_array().unwrap().len(), 12);
+        assert_eq!(c[2].latest("lobby").unwrap()["players"].as_array().unwrap().len(), 15);
     }
 
     #[test]
     fn a_table_of_bots_uses_every_name_once_and_a_name_that_is_freed_comes_back() {
         let (mut room, mut c) = table(&["Ada"]);
-        for _ in 0..11 {
+        for _ in 0..12 {
             c[0].say(&mut room, json!({ "type": "add_bot" }));
         }
         assert!(c[0].errors().is_empty());
-        assert_eq!(room.seats.len(), 12);
-        // Eleven bots use eleven of the twelve names, each once; one name is never drawn.
+        assert_eq!(room.seats.len(), 13);
+        // Twelve bots use twelve of the thirteen names, each once; one name is never drawn.
         let drawn = bot_names(&room);
-        assert_eq!(drawn.len(), 11);
+        assert_eq!(drawn.len(), 12);
         assert!(from_the_list_once(&drawn), "{drawn:?}");
         let spare: Vec<&str> = bot::NAMES.iter().copied().filter(|n| !drawn.contains(n)).collect();
         assert_eq!(spare.len(), 1);
@@ -2553,8 +2554,26 @@ mod tests {
         c[0].say(&mut room, json!({ "type": "remove_bot", "seat": 3 }));
         assert!(!seat_names(&room).contains(&gone.as_str()));
         c[0].say(&mut room, json!({ "type": "add_bot" }));
-        let next = room.seats[PlayerId::new(11)].name.as_str();
+        let next = room.seats[PlayerId::new(12)].name.as_str();
         assert!(next == gone || next == spare[0], "{next}");
+    }
+
+    #[test]
+    fn a_full_table_of_bots_runs_out_of_names_and_numbers_the_rest() {
+        let (mut room, mut c) = table(&["Ada"]);
+        for _ in 0..14 {
+            c[0].say(&mut room, json!({ "type": "add_bot" }));
+        }
+        assert!(c[0].errors().is_empty());
+        assert_eq!(room.seats.len(), 15);
+        // Fourteen bots: all thirteen names (TARS among them), each once, and one numbered bot.
+        let bots = bot_names(&room);
+        assert_eq!(bots.len(), 14);
+        let listed: Vec<&str> = bots.iter().copied().filter(|n| bot::NAMES.contains(n)).collect();
+        assert_eq!(listed.len(), 13, "{bots:?}");
+        assert!(from_the_list_once(&listed), "{bots:?}");
+        assert!(bots.contains(&"TARS"), "{bots:?}");
+        assert!(bots.contains(&"Bot 1"), "{bots:?}");
     }
 
     #[test]
@@ -2917,7 +2936,7 @@ mod tests {
         let listed: Vec<&str> = body["rooms"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap()).collect();
         assert_eq!(listed, [code_b.as_str(), code_a.as_str()], "the newest room is first: {body}");
         let first = &body["rooms"][0];
-        assert_eq!((first["host"].as_str(), first["players"].as_u64(), first["max_players"].as_u64()), (Some("Bo"), Some(1), Some(12)));
+        assert_eq!((first["host"].as_str(), first["players"].as_u64(), first["max_players"].as_u64()), (Some("Bo"), Some(1), Some(15)));
         assert_eq!(first["map"], "Standard");
         assert_eq!(first["colors"].as_array().map(Vec::len), Some(1));
 

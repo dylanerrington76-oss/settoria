@@ -101,8 +101,8 @@ fn a_map_is_only_started_for_the_players_it_is_meant_for() {
     def.players = crate::map_def::PlayerRange { min: 2, max: 2 };
     assert_eq!(start_on(&def, 3).err(), Some(MapError::PlayerCount { players: 3, min: 2, max: 2 }));
     // a range the engine can't play is the map's mistake, whatever the lobby holds
-    def.players = crate::map_def::PlayerRange { min: 0, max: 13 };
-    assert_eq!(start_on(&def, 3).err(), Some(MapError::BadPlayerRange { min: 0, max: 13 }));
+    def.players = crate::map_def::PlayerRange { min: 0, max: 16 };
+    assert_eq!(start_on(&def, 3).err(), Some(MapError::BadPlayerRange { min: 0, max: 16 }));
 }
 
 #[test]
@@ -146,4 +146,17 @@ fn palette_lookup_is_exact_but_ignores_case() {
     all.sort();
     all.dedup();
     assert_eq!(all.len(), PALETTE.len(), "palette has no duplicates");
+}
+
+#[test]
+fn the_palette_has_a_color_for_every_seat_at_a_full_table() {
+    assert!(PALETTE.len() >= crate::map_def::MAX_PLAYERS, "{} colors for {} seats", PALETTE.len(), crate::map_def::MAX_PLAYERS);
+    assert_eq!(crate::map_def::MAX_PLAYERS, 15);
+    for color in ["#00857C", "#F277B6", "#8B5A2B"] {
+        assert_eq!(palette_color(&color.to_lowercase()), Some(color));
+    }
+    // a game of fifteen on a big map keeps the fifteen colors it was given
+    let colors: Vec<String> = PALETTE.iter().take(15).map(|c| c.to_string()).collect();
+    let g = Game::with_options(names(15), colors.clone(), TimerMode::Normal, Settings::default(), "earth");
+    assert_eq!(g.colors, PerPlayer::from(colors));
 }
