@@ -75,7 +75,7 @@ macro_rules! kinds {
         }
 
         $(#[$map_meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
         pub struct $map<T>(pub [T; $n]);
 

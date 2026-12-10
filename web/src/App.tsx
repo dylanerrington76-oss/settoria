@@ -9,6 +9,7 @@ import Lobbies from './Lobbies';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
 import { seenTerrain } from './mist';
+import { ResourcesPanel } from './ResourceCharts';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
 import { GameSettingsPanel, settingsDifferences } from './GameSettings';
 import {
@@ -1234,10 +1235,11 @@ function RollChart({ counts }: { counts: number[] }) {
   );
 }
 
-type EndTab = 'results' | 'stats';
+type EndTab = 'results' | 'stats' | 'resources';
 const END_TABS: { id: EndTab; label: string }[] = [
   { id: 'results', label: 'Results' },
   { id: 'stats', label: 'Stats' },
+  { id: 'resources', label: 'Resources' },
 ];
 
 function GameOver({ v, send }: { v: GameView; send: Send }) {
@@ -1363,6 +1365,9 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
             Dice income: resource cards received from dice rolls, volcano picks included. Dev cards: bought from the deck. Trades: completed trades with other players.
             Robber+: cards gained from robs. Robber-: cards lost to robs. Dice-: cards lost by discarding after a 7. Blocked: cards the robber kept your hexes from paying.
           </p>
+        </div>
+        <div {...panel('resources')}>
+          <ResourcesPanel players={ranked} />
         </div>
       </div>
       <div className="modal-actions">

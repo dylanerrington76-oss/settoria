@@ -1,6 +1,6 @@
 //! The people at the table: the colours they may choose, their hand and pieces, and their running totals.
 
-use crate::types::{DevHand, Res};
+use crate::types::{ByResource, DevHand, Res};
 use serde::Serialize;
 
 /// Colours a player may choose when joining.
@@ -53,6 +53,9 @@ pub struct PlayerStats {
     /// Resource cards received because of a dice roll: production for settlements and cities, plus the free
     /// cards picked at an erupting volcano.
     pub dice_income: u32,
+    /// `dice_income` split by resource (brick, lumber, ore, grain, wool): what the Resources tab charts. The five
+    /// numbers always add up to `dice_income`. A volcano or gold pick counts under the resource that was picked.
+    pub dice_by_resource: ByResource<u32>,
     /// Development cards bought from the deck (played or not).
     pub dev_cards_bought: u32,
     /// Completed player-to-player trades (counted once for each of the two players; bank trades don't count).
