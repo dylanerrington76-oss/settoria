@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.08]
+- up to 15 players per game (it was 12): three more colors (teal, pink and brown), the bank and development deck grow for 13 to 15 players, and Earth, USA, Europe and Maritime Southeast Asia now seat up to 15
+- new bot named TARS
+- the Building costs button is gone from the game page: the costs, and the reminders under them, are now in the Game info dialog
+
 ### [v2026.12.05]
 - Longest Road is now worked out much faster in games with 40 or more road pieces per player (the Max roads setting), however tangled the roads are. Games with fewer road pieces work as before
 - new lobbies page at `/play`: enter a room code at the top, see the open lobbies that haven't started (with host, map and how full they are) and join one with a click, and create a room of your own under the list

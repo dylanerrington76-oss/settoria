@@ -3,7 +3,7 @@
 //! These checks need the map's geometry (which side of which hex is coast), built by `Geometry::build`.
 //! The sections run in a fixed order, and so do the errors they report.
 
-use crate::board::{coast_rings, desert_spots, hex_distance, pool_total, port_edge, tokens_clash, valid_token, Geometry, Terrain};
+use crate::board::{coast_rings, desert_spots, pool_total, port_edge, tokens_clash, valid_token, Geometry, Terrain};
 use crate::map_def::{HexRef, MapDef, MapError, PortsDef, Slot};
 use std::collections::HashSet;
 
@@ -105,12 +105,16 @@ fn check_token_spread(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) 
     check_written_tokens_clash(geo, &fixed, errors);
 }
 
+/// Each pair of touching hexes with clashing written-in tokens is reported once, lower hex first, in hex order.
+/// Only the (at most six) neighbours of each numbered hex are looked at, from `geo.hex_neighbors`.
 fn check_written_tokens_clash(geo: &Geometry, fixed: &[Option<u8>], errors: &mut Vec<MapError>) {
     let coords = &geo.coords;
-    for i in 0..fixed.len() {
-        for j in i + 1..fixed.len() {
-            if let (Some(a), Some(b)) = (fixed[i], fixed[j]) {
-                if hex_distance(coords[i], coords[j]) == 1 && tokens_clash(a, b) {
+    for (i, token) in fixed.iter().enumerate() {
+        let Some(a) = *token else { continue };
+        // `hex_neighbors` is in ascending order, so the pairs come out in the order a scan of all pairs gives.
+        for j in geo.hex_neighbors[i].iter().filter(|&j| j > i) {
+            if let Some(b) = fixed[j] {
+                if tokens_clash(a, b) {
                     errors.push(MapError::FixedTokensClash { a: coords[i], b: coords[j] });
                 }
             }

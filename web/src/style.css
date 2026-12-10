@@ -226,7 +226,7 @@ input::placeholder { color: var(--mute); opacity: 0.8; }
 /* color picker on the join screen */
 .colors { border: 0; padding: 0; margin: 14px 0 4px; min-width: 0; }
 .colors legend { padding: 0; margin-bottom: 8px; color: var(--mute); font-size: 13px; }
-.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px 8px; justify-items: center; }
+.swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px 8px; justify-items: center; }
 @media (max-width: 380px) { .swatches { grid-template-columns: repeat(4, 1fr); } }
 .swatch { position: relative; display: block; margin: 0; width: 44px; height: 44px; cursor: pointer; }
 .swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
@@ -458,9 +458,12 @@ button.stack:disabled { opacity: 1; cursor: default; }
 .rail > * { flex: none; }
 /* Five or more players: the rows no longer fit beside the board, so the rail scrolls and keeps a usable log. */
 .rail.crowded { overflow-y: auto; }
-.rail.crowded .logpanel:not(.closed) { min-height: 150px; }
-.logpanel { flex: 1 1 0; min-height: 0; background: var(--cream); border-radius: 6px; box-shadow: 0 0 0 1px var(--ring); overflow: hidden; display: flex; }
-.logpanel.closed { flex: 0 0 0; min-height: 0; height: 0; box-shadow: none; }
+.rail.crowded .logunit:not(.closed) { min-height: 192px; }
+/* The log: one card, a header bar (title, whose turn it is, fold chevron) above the entries. */
+.logunit { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--cream); border-radius: 6px; box-shadow: 0 0 0 1px var(--ring); overflow: hidden; }
+.logunit.closed { flex: none; }
+.logunit.closed .logpanel { display: none; }
+.logpanel { flex: 1 1 0; min-height: 0; display: flex; }
 .log { flex: 1; overflow-y: scroll; padding: 10px 8px 6px 14px; font-size: 18px; line-height: 1.5; }
 .log p { margin: 0 0 5px; color: var(--ink-strong); }
 .log p > .mini-card, .log p > .mini-die, .log p > .person-ico, .log p > .piece-pip, .log p > .road-pip { margin-top: -5px; margin-bottom: -5px; }
@@ -476,7 +479,27 @@ button.stack:disabled { opacity: 1; cursor: default; }
 .log::-webkit-scrollbar-track { background: var(--sb-track); border-radius: 9px; margin: 6px 0; }
 .log::-webkit-scrollbar-thumb { background: var(--sb-thumb); border: 1px solid var(--sb-line); border-radius: 9px; }
 
-.logbar { display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 18px; background: var(--cream); border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--ring); font-size: 18px; font-weight: 700; color: var(--ink-strong); }
+.logbar { display: flex; align-items: center; gap: 10px; height: 42px; flex: none; padding: 0 14px; background: linear-gradient(var(--cream-mid), var(--cream-bot)); border: 0; border-bottom: 1px solid var(--line-soft); font-size: 16px; font-weight: 700; color: var(--ink-strong); cursor: pointer; }
+.logbar:focus-visible { outline: 3px solid #ffd84a; outline-offset: -3px; }
+.logunit.closed .logbar { border-bottom-color: transparent; }
+.logbar > svg { flex: none; }
+.logturn { margin-left: auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; background: var(--field); border: 1px solid var(--line-soft); border-radius: 99px; font-size: 13px; font-weight: 600; }
+.logturn-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px var(--dot-line); }
+.logturn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Quiet prose entries. Scoped to .logunit so the phone's log (.m-log) is untouched. */
+.logunit .log { padding: 8px 6px 8px 14px; font-size: 14px; line-height: 1.35; }
+.logunit .log p { margin: 0 0 3px; }
+.logunit .log hr { border-top-width: 1px; margin: 8px 0 6px; }
+.logunit .log .who { font-weight: 700; }
+.logunit .log p > .person-ico { display: none; }
+.logunit .log p > .person-ico + .who::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.logunit .log p > .mini-card { width: 13px; height: 18px; vertical-align: -4px; margin-top: -3px; margin-bottom: -3px; }
+.logunit .log p > .mini-die { width: 18px; height: 18px; vertical-align: -4px; margin-top: -3px; margin-bottom: -3px; }
+.logunit .log p > .piece-pip { width: 16px; height: 15px; vertical-align: -3px; margin-top: -3px; margin-bottom: -3px; }
+.logunit .log p > .road-pip { width: 5px; height: 15px; vertical-align: -3px; margin-top: -3px; margin-bottom: -3px; }
+.logunit .log::-webkit-scrollbar { width: 9px; }
+.logunit .log::-webkit-scrollbar-track { border-radius: 5px; }
+.logunit .log::-webkit-scrollbar-thumb { border-radius: 5px; }
 
 .bank { display: flex; align-items: center; gap: 10px; height: 82px; padding: 0 8px 0 10px; background: var(--cream); border-radius: 6px; box-shadow: 0 0 0 1px var(--ring); }
 .bank-ico { width: 46px; height: 46px; flex: none; }
@@ -636,6 +659,7 @@ button.stack:disabled { opacity: 1; cursor: default; }
   .act { width: 100%; height: 64px; }
   .act svg { width: 40px; height: 40px; }
   .rail { padding: 3px; }
+  .logunit { flex: none; }
   .logpanel { flex: none; height: 220px; }
   .die { width: 56px; height: 56px; padding: 5px; }
   .stage { --die: 56px; }

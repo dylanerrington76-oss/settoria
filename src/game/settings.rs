@@ -5,8 +5,8 @@ use crate::types::{ByDev, DevCard};
 use serde::{Deserialize, Serialize};
 
 /// Most starting settlements (summed over all players) the board can reasonably hold.
-/// (Twelve players with the most starting settlements each, 5, is 60.)
-pub const MAX_SETUP_SETTLEMENTS_TOTAL: usize = 60;
+/// (Fifteen players with the most starting settlements each, 5, is 75.)
+pub const MAX_SETUP_SETTLEMENTS_TOTAL: usize = 75;
 /// Standard development deck: knights, road building, year of plenty, monopoly, victory points, alchemists.
 /// (In a 25-card deck: 14 knights, 2 + 2 + 2, 5 victory points and no alchemist.)
 const STANDARD_DECK: ByDev<usize> = ByDev([14, 2, 2, 2, 5, 0]);
@@ -295,8 +295,8 @@ impl Settings {
     /// The rules a table of `players` actually plays with. With more than 4 players the shared bank and the
     /// development deck would run dry far too quickly, so each one that the host left at the standard size
     /// grows: 5 or 6 players get 24 cards of each resource and a 34-card deck (the 5-6 player extension of the
-    /// board game), 7 or 8 get 30 and 44, 9 or 10 get 36 and 54, and 11 or 12 get 42 and 60 (the largest deck
-    /// a table can choose). A value the host changed is never touched.
+    /// board game), 7 or 8 get 30 and 44, 9 or 10 get 36 and 54, 11 or 12 get 42 and 60, 13 or 14 get 48 and 66,
+    /// and 15 get 54 and 72. A value the host changed is never touched.
     pub fn scaled_for(mut self, players: usize) -> Settings {
         let d = Settings::default();
         let (bank, deck) = match players {
@@ -304,7 +304,9 @@ impl Settings {
             5..=6 => (24, 34),
             7..=8 => (30, 44),
             9..=10 => (36, 54),
-            _ => (42, 60),
+            11..=12 => (42, 60),
+            13..=14 => (48, 66),
+            _ => (54, 72),
         };
         if self.resource_max == d.resource_max {
             self.resource_max = bank;

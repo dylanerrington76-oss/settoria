@@ -139,7 +139,10 @@ test('a guest sees no Start button at all', () => {
 
 // ---------------------------------------------------------------- bots in the lobby
 
-const COLORS = ['#FE5100', '#613393', '#FFB81C', '#69BE28', '#0033A0', '#CC0000', '#7BAFD4', '#FFFFFF'];
+const COLORS = [
+  '#FE5100', '#613393', '#FFCD00', '#69BE28', '#0033A0', '#CC0000', '#7BAFD4', '#FFFFFF',
+  '#8A8D8F', '#000000', '#500000', '#C8C372', '#00857C', '#F277B6', '#8B5A2B',
+];
 const withBots = (humans, bots) => [
   ...people(humans),
   ...Array.from({ length: bots }, (_, i) => ({ name: `Bot ${i + 1}`, color: COLORS[humans + i], connected: true, bot: true })),
@@ -162,11 +165,11 @@ test('a guest gets no Add bot button and no way to remove a bot', () => {
   assert.ok(html.includes('Bot 1'), 'but they see the bot');
 });
 
-test('bots count toward the twelve seats, and Add bot is greyed out when the table is full', () => {
-  assert.ok(!addBotButton(lobby({ players: withBots(2, 9) }).html).includes('disabled'), 'eleven seated');
-  const full = addBotButton(lobby({ players: withBots(3, 9) }).html);
-  assert.ok(full.includes('disabled'), 'twelve seated');
-  assert.match(full, /title="The table is full \(12 players, bots included\)"/);
+test('bots count toward the fifteen seats, and Add bot is greyed out when the table is full', () => {
+  assert.ok(!addBotButton(lobby({ players: withBots(2, 12) }).html).includes('disabled'), 'fourteen seated');
+  const full = addBotButton(lobby({ players: withBots(3, 12) }).html);
+  assert.ok(full.includes('disabled'), 'fifteen seated');
+  assert.match(full, /title="The table is full \(15 players, bots included\)"/);
 });
 
 test('a bot is labelled and the host can remove it, but not a person', () => {
@@ -339,6 +342,27 @@ test('the rules of a running game are labelled from the table', () => {
   assert.ok(!html.includes('Max roads'));
   // with no table (a page that has been sent none) there is nothing to list, and nothing breaks
   assert.match(text(renderToStaticMarkup(createElement(InfoDialog, { v: view, specs: [], onClose() {} }))), /Game rules \(standard\)/);
+});
+
+test('the building costs are in the game info, under the bank, with the reminders under them', () => {
+  const view = { ...fixture('main').view, settings: { ...STANDARD, bridges: true } };
+  const html = text(renderToStaticMarkup(createElement(InfoDialog, { v: view, specs: SETTING_SPECS, onClose() {} })));
+  for (const label of ['Building costs', 'Road', 'Bridge', 'Settlement', 'City', 'Development card', 'Reminders']) {
+    assert.ok(html.includes(label), label);
+  }
+  assert.ok(html.indexOf('Bank') < html.indexOf('Building costs'), 'the costs come after the bank');
+  assert.ok(html.indexOf('Building costs') < html.indexOf('Reminders'), 'the reminders come under the costs');
+  assert.ok(html.indexOf('Reminders') < html.indexOf('Game rules'));
+  // without bridges, the cost of one is not listed
+  const without = renderToStaticMarkup(createElement(InfoDialog, { v: { ...view, settings: { ...STANDARD, bridges: false } }, specs: SETTING_SPECS, onClose() {} }));
+  assert.ok(!/<span>Bridge<\/span>/.test(without));
+  assert.ok(/<span>Bridge<\/span>/.test(renderToStaticMarkup(createElement(InfoDialog, { v: view, specs: SETTING_SPECS, onClose() {} }))));
+});
+
+test('the game page has no Building costs button of its own any more', () => {
+  const html = renderToStaticMarkup(createElement(GameScreen, { v: fixture('main').view, specs: SETTING_SPECS, send() {} }));
+  assert.ok(!html.includes('aria-label="Building costs"'));
+  assert.ok(html.includes('aria-label="Game info"'), 'the info button is still there');
 });
 
 // ---------------------------------------------------------------- the game log

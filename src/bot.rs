@@ -777,8 +777,8 @@ pub fn choose_with<R: Rng>(g: &Game, me: PlayerId, acted: u32, w: &BotWeights, r
 }
 
 /// The names bots are given
-pub const NAMES: [&str; 12] = [
-    "Bender", "C-3PO", "Multivac", "Skynet", "AM", "Hal 9000", "Data", "GLaDOS", "Marvin", "WOPR", "Josef K", "Walter One",
+pub const NAMES: [&str; 13] = [
+    "Bender", "C-3PO", "Multivac", "Skynet", "AM", "Hal 9000", "Data", "GLaDOS", "Marvin", "WOPR", "Josef K", "Walter One", "TARS",
 ];
 
 /// A name for a new bot: drawn at random from `NAMES`, leaving out every name in `taken` (the names at the table
@@ -997,7 +997,7 @@ mod tests {
             drawn.sort();
             let mut all = NAMES.to_vec();
             all.sort();
-            assert_eq!(drawn, all, "twelve draws use all twelve names");
+            assert_eq!(drawn, all, "one draw for each name uses every name once");
         }
     }
 
@@ -1018,6 +1018,19 @@ mod tests {
         // All but one of the names are seated: the one left is the only one that can come up.
         let all_but_data: Vec<&str> = NAMES.iter().copied().filter(|&n| n != "Data").collect();
         assert_eq!(bot_name(all_but_data.iter().copied(), &mut rng()), "Data");
+    }
+
+    #[test]
+    fn tars_is_one_of_the_names_and_can_be_drawn() {
+        assert!(NAMES.contains(&"TARS"));
+        let drawn: std::collections::HashSet<String> =
+            (0..200).map(|seed| bot_name(std::iter::empty(), &mut StdRng::seed_from_u64(seed))).collect();
+        assert!(drawn.contains("TARS"), "{drawn:?}");
+        // Only TARS is left: it is the name the next bot gets, however the others are spelt.
+        let all_but_tars: Vec<&str> = NAMES.iter().copied().filter(|&n| n != "TARS").collect();
+        assert_eq!(bot_name(all_but_tars.iter().copied(), &mut rng()), "TARS");
+        let spelt_otherwise: Vec<&str> = all_but_tars.iter().copied().chain(["tars"]).collect();
+        assert_eq!(bot_name(spelt_otherwise.iter().copied(), &mut rng()), "Bot 1", "a person called tars keeps the name");
     }
 
     #[test]
@@ -1495,6 +1508,13 @@ mod tests {
     fn bots_play_standard_games_without_a_refused_move() {
         for n in 2..=4 {
             check_games(&format!("standard/{n}"), || start(n, "standard", Settings::default(), |_| {}));
+        }
+    }
+
+    #[test]
+    fn bots_fill_a_table_of_fifteen_without_a_refused_move() {
+        for map in ["earth", "usa"] {
+            check_games(&format!("{map}/15"), || start(15, map, Settings::default(), |_| {}));
         }
     }
 

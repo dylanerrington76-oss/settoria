@@ -2,7 +2,7 @@
   "version": 1,
   "name": "Maritime Southeast Asia",
   "author": "Del Brooks",
-  "players": { "min": 2, "max": 12 },
+  "players": { "min": 2, "max": 15 },
   "hexes": [
     { "q": 1, "r": -17 },
     { "q": 0, "r": -17 },
