@@ -533,7 +533,7 @@ function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settin
               You can play one development card between two rolls, and a card you buy can be played after the next roll. Road Building
               gives you two free roads to place whenever you like.
             </li>
-            <li>The first player to reach {settings.points_to_win} points wins, at any moment.</li>
+            <li>The first player to reach {settings.points_to_win} points wins.</li>
           </>
         ) : (
           <li>The first player to reach {settings.points_to_win} points on their own turn wins.</li>

@@ -75,7 +75,8 @@ host and never applies them by itself.
 
 The **map editor** link at the bottom of the lobby (`/map-editor`) builds a map file without writing JSON. Drag pieces
 from the bar onto the blue sea and move them around; drag a piece back onto the bar (or select it and press Delete) to
-remove it. Ctrl+Z and Ctrl+Shift+Z undo and redo, the wheel zooms and dragging the water pans.
+remove it. Ctrl+Z and Ctrl+Shift+Z undo and redo, the wheel zooms and dragging the water pans (or the middle button, anywhere).
+For big maps there are tools and a selection, described [below](#building-big-maps).
 
 | Piece | In the file |
 |---|---|
@@ -95,6 +96,43 @@ the author, the player range (by default worked out from how many starting settl
 hexes become deserts (by default one if you placed no desert yourself). The editor runs the same checks as `validate`
 (name, room for the starting settlements, touching fixed numbers, and so on) and only offers **Download** when the
 map would be accepted; problems and notes are listed from the status button.
+
+### Building big maps
+
+The tools down the left of the sea decide what the left mouse button (or one finger) does. Each has a key.
+
+| Tool | What it does |
+|---|---|
+| **Move** (V) | The default: pick pieces up and move them, drag the water to pan. Shift-click a hex to add it to the selection or take it out, and Shift-drag on the water to draw a box |
+| **Box select** (Q) | Drag a rectangle to select every hex whose middle is inside it (a click on one hex selects it). Hold Shift to add to what is already selected |
+| **Paint** (B) | Drag over the sea to fill it with hexes. Click a hex piece on the bar to choose what to paint (the striped hex by default); the harbour piece can't be painted. Only empty cells are filled, unless **Also repaint hexes already there** is ticked |
+| **Erase** (E) | Drag over hexes to take them away, with the harbours that stood on them |
+| **Paste** (Ctrl+V) | Stamps the copied hexes where you click, as many times as you like. Esc or **Done** stops |
+
+The brush covers 1 cell, or 7, 19, 37, 61 or 91 for sizes 1 to 6 (**Brush size** on the left, or the [ and ] keys). A whole
+stroke is one step of undo. The paint and the erase brush never go past the edge of the map area or past the limit of 500 hexes.
+
+**Select all…** (left, under the tools) selects every hex, or every hex of one terrain, every striped hex or every hex under
+mist. Ctrl+A selects every hex. The bar along the bottom of the sea then works on the whole selection:
+
+| Button | Key | Does |
+|---|---|---|
+| Set terrain… | | gives every selected hex that terrain (Striped for "dealt at random"). A desert loses any number it had |
+| Mist | M | puts every selected hex under mist, or takes it off them all if they all have it |
+| Copy, Cut | Ctrl+C, Ctrl+X | keep a copy of the selected hexes and their harbours (the copy stays when you open another map, so a piece of one map can go into another) |
+| ↔ ↕ | H, J | flip the selection left to right, or top to bottom, about its middle |
+| ↻ ↺ | R, Shift+R | turn it a sixth of a circle clockwise or anticlockwise about its middle |
+| Delete | Del | removes the selected hexes and their harbours |
+
+Drag any one of several selected hexes to move them all together (the others come with it, and the dashed outlines show where
+each will land; red means it would overlap a hex that is staying, or leave the map area). A move, a flip or a turn that
+would do that is refused with a message instead. Harbours always travel with their hex, and flipping or turning
+a selection also flips or turns which side of the hex they face. A harbour that ends up with no coast to stand on (a neighbour
+now covers it) is removed, and a message says so; Undo brings it back.
+
+While **Paste** is active the flip and turn buttons (and H, J, R) act on the copy instead, so a half of a symmetric map
+can be copied, flipped and stamped as its mirror image. The copy is stamped with its middle on the cell under the pointer
+and only where every one of its cells is free; the stamped hexes are then selected.
 
 **Import** (or dropping a file on the page) opens an existing map file to edit, such as the ones in `maps/builtin`.
 Fixed terrain, numbers, harbour kinds, `robber_start`, `recommended_settings` and the pools are kept, and a map that is

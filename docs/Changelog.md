@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.11]
+- map editor: tools for building big maps. A **Paint** brush fills the sea with hexes as you drag (sizes 1 to 6, one undo per stroke, and it can repaint hexes already there), and **Erase** takes them away the same way
+- map editor: select many hexes with a click, Shift-click, a box (**Box select**, or Shift-drag on the water), Ctrl+A or **Select all…** by terrain or mist; then move them all by dragging one, set their terrain, put them under mist, delete, copy, cut, flip, turn and stamp the copy down again as often as you like
+- map editor: panning and zooming a map of hundreds of hexes is about three times lighter, and the tools, selection bar and keys are laid out for phones too
+
 ### [v2026.12.10]
 - new Resources tab on the game-over screen: a bar chart of how many cards of each resource the dice produced for the whole table, and a pie chart of each player's own mix of resources
 

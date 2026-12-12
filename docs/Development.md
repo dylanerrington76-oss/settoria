@@ -62,6 +62,7 @@ folder (`web/vite.config.ts`).
 | `cd web && npm test` | Renders the lobby, the game screen and the log in Node (no browser) and checks what they say and what is enabled | Node |
 | `cd web && node scripts/patch-test.mjs` | The client's half of the [patch protocol](Protocol.md#patches) | Node 22.18+ |
 | `cd web && node scripts/legal-test.mjs` | Where the client lets you build or move the robber (`legal.ts`, a port of the server's `legal.rs`): hand-made positions and random ones on every map, checked against a second, plainer version of the rules | Node 22.18+ |
+| `cd web && node scripts/map-edit-test.mjs` | The map editor's brush, group moves, flips and turns, and copy/paste (`mapEdit.ts`): counts, undo-friendly results, harbours following their hexes, and that every flip and turn agrees with the side numbering | Node |
 | `cd web && node scripts/board-geometry-test.mjs` | The browser's corner and side numbering against the server's | Node 22.18+ |
 | `UPDATE_GOLDEN=1 cargo test --release golden` | Not a check: rewrites `web/scripts/board-golden.json` after you changed the board geometry **on purpose**; change `web/src/boardGeometry.ts` to match, and the test above shows whether you did | Rust |
 | `cd web && node scripts/room-test.mjs` | Room codes, the `/r/CODE` address, a tab's seat kept per room, and a map sent to the right room | Node 22.18+ |

@@ -150,7 +150,7 @@ export default function Lobbies({ onCreate, onPickRoom }: { onCreate: (name: str
           {list === null ? (
             <p className="muted lobby-empty">{failed ? 'Could not reach the server. Trying again…' : 'Looking for lobbies…'}</p>
           ) : list.length === 0 ? (
-            <p className="muted lobby-empty">No lobbies are open right now. Create a room below, and friends can join with its code.</p>
+            <p className="muted lobby-empty">No lobbies open currently.</p>
           ) : (
             <ul className="lobby-list" aria-live="polite">
               {list.map((r) => (
