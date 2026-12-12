@@ -24,7 +24,9 @@ impl Game {
         }
         match self.phase {
             Phase::Setup => {
-                let v = self.setup_vertex.ok_or("Place a settlement first")?;
+                let v = self.setup_vertex.ok_or_else(|| {
+                    if self.setup_is_city() { "Place a city first" } else { "Place a settlement first" }
+                })?;
                 let e = &self.board.edges[edge];
                 if self.roads[edge].is_some() || e.bridge || (e.a != v && e.b != v) {
                     return Err("The road must touch your new settlement".into());
@@ -117,52 +119,83 @@ impl Game {
         Ok(())
     }
 
+    /// Place a starting settlement (`city == false`) or city (`city == true`) during setup.
+    fn place_starting_building(&mut self, p: PlayerId, v: usize, city: bool) -> Result<(), String> {
+        if self.setup_vertex.is_some() {
+            return Err(if self.setup_is_city() {
+                "Place a road next to your new city"
+            } else {
+                "Place a road next to your new settlement"
+            }
+            .into());
+        }
+        if city != self.setup_is_city() {
+            return Err(if self.setup_is_city() {
+                "Place a city during this part of setup"
+            } else {
+                "Place a settlement before placing cities"
+            }
+            .into());
+        }
+        if !self.settlement_free(v) {
+            return Err(if city { "You can't build a city there" } else { "You can't build a settlement there" }.into());
+        }
+        if self.touches_mist(v) {
+            return Err(if city {
+                "A starting city can't touch a hex under mist"
+            } else {
+                "A starting settlement can't touch a hex under mist"
+            }
+            .into());
+        }
+        self.buildings[v] = Some(Building { owner: p, city });
+        self.invalidate_road_lens();
+        if city {
+            self.players[p].cities_left -= 1;
+        } else {
+            self.players[p].settlements_left -= 1;
+        }
+        self.setup_vertex = Some(v);
+        let mut volcanoes = vec![];
+        if self.setup_idx / self.n == self.settings.starting_buildings() - 1 {
+            // Each player's very last starting placement pays out: 1 card per adjacent producing hex for a
+            // settlement, 2 for a city. A volcano or gold field gives free picks instead (1 or 2 per hex).
+            let amount: u8 = if city { 2 } else { 1 };
+            let hexes = self.board.vertices[v].hexes;
+            for h in hexes {
+                if let Some(r) = self.board.hexes[h].terrain.resource() {
+                    let take = amount.min(self.bank[r]);
+                    if take > 0 {
+                        self.bank[r] -= take;
+                        self.players[p].hand[r] += take;
+                    }
+                } else if self.board.hexes[h].terrain.gives_free_pick() {
+                    volcanoes.push(h);
+                }
+            }
+        }
+        self.log(if city {
+            LogEvent::PlacedCity { player: p }
+        } else {
+            LogEvent::PlacedSettlement { player: p }
+        });
+        if !volcanoes.is_empty() {
+            // Free picks for each volcano or gold field, then back to setup for the road (see `advance_volcano`).
+            self.setup_pick = true;
+            self.volcano_queue = volcanoes;
+            self.volcano_active = None;
+            self.volcano_picks.clear();
+            self.advance_volcano();
+        }
+        Ok(())
+    }
+
     pub(super) fn do_build_settlement(&mut self, p: PlayerId, v: usize) -> Result<(), String> {
         if v >= self.buildings.len() {
             return Err("Unknown settlement location".into());
         }
         match self.phase {
-            Phase::Setup => {
-                if self.setup_vertex.is_some() {
-                    return Err("Place a road next to your new settlement".into());
-                }
-                if !self.settlement_free(v) {
-                    return Err("You can't build a settlement there".into());
-                }
-                if self.touches_mist(v) {
-                    return Err("A starting settlement can't touch a hex under mist".into());
-                }
-                self.buildings[v] = Some(Building { owner: p, city: false });
-                self.invalidate_road_lens();
-                self.players[p].settlements_left -= 1;
-                self.setup_vertex = Some(v);
-                let mut volcanoes = vec![];
-                if self.setup_idx / self.n == self.settings.starting_settlements as usize - 1 {
-                    // Each player's last starting settlement: collect one card per adjacent hex. A volcano or
-                    // a gold field makes nothing by itself, so it gives a free card of the player's choice instead.
-                    let hexes = self.board.vertices[v].hexes;
-                    for h in hexes {
-                        if let Some(r) = self.board.hexes[h].terrain.resource() {
-                            if self.bank[r] > 0 {
-                                self.bank[r] -= 1;
-                                self.players[p].hand[r] += 1;
-                            }
-                        } else if self.board.hexes[h].terrain.gives_free_pick() {
-                            volcanoes.push(h);
-                        }
-                    }
-                }
-                self.log(LogEvent::PlacedSettlement { player: p });
-                if !volcanoes.is_empty() {
-                    // One pick for each volcano or gold field, then back to setup for the road (see `advance_volcano`).
-                    self.setup_pick = true;
-                    self.volcano_queue = volcanoes;
-                    self.volcano_active = None;
-                    self.volcano_picks.clear();
-                    self.advance_volcano();
-                }
-                Ok(())
-            }
+            Phase::Setup => self.place_starting_building(p, v, false),
             Phase::Main => {
                 if self.players[p].settlements_left == 0 {
                     return Err("You have no settlements left".into());
@@ -186,11 +219,14 @@ impl Game {
     }
 
     pub(super) fn do_build_city(&mut self, p: PlayerId, v: usize) -> Result<(), String> {
-        if self.phase != Phase::Main {
-            return Err("You can't build a city right now".into());
-        }
         if v >= self.buildings.len() {
             return Err("Unknown city location".into());
+        }
+        if self.phase == Phase::Setup {
+            return self.place_starting_building(p, v, true);
+        }
+        if self.phase != Phase::Main {
+            return Err("You can't build a city right now".into());
         }
         if self.players[p].cities_left == 0 {
             return Err("You have no cities left".into());

@@ -41,6 +41,7 @@ const NUM_LOOK: Partial<Record<NumKey, NumLook>> = {
   dev_cards: { unit: 'cards', hint: 'Same mix of cards as standard, scaled to this size.' },
   resource_max: { unit: 'cards', hint: 'How many of each resource the bank holds.' },
   starting_settlements: { unit: 'settlements' },
+  starting_cities: { unit: 'cities', hint: 'Placed after starting settlements.' },
   speed_step_rolls: { unit: 'rolls', when: (s) => s.speed && s.variable_speed },
   speed_roll_cap_secs: {
     unit: 'seconds',

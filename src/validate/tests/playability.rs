@@ -29,6 +29,10 @@ fn a_map_too_small_for_the_starting_settlements_is_refused() {
     s.starting_settlements = 1;
     let r = validate_with_rng(&d2, &s, &mut StdRng::seed_from_u64(1));
     assert!(r.errors.is_empty(), "{:?}", r.errors);
+    // adding a starting city needs room for 4 again, which does not fit in 3 spots
+    s.starting_cities = 1;
+    let r = validate_with_rng(&d2, &s, &mut StdRng::seed_from_u64(1));
+    assert!(r.errors.contains(&MapError::NotEnoughSettlementRoom { needed: 4, available: 3, players: 2, per_player: 2 }), "{:?}", r.errors);
 }
 
 #[test]

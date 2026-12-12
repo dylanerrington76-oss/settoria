@@ -179,6 +179,7 @@ export interface Settings {
   longest_road_min: number;
   largest_army_min: number;
   starting_settlements: number;
+  starting_cities: number;
   bank_ratio: number;
   /** Settoria Speed: no turns, the server rolls every `SPEED_ROLL_SECS` seconds, everyone builds and trades at any time. */
   speed: boolean;
@@ -237,16 +238,17 @@ export const FRIENDLY_ROBBER_MAX_VP = 2;
 
 /**
  * Friendly Robber protects players with this many visible points or fewer: the points every player has once
- * setup is over, i.e. the starting settlements at the settlement value (`Settings::friendly_robber_max_vp` in src/game.rs).
+ * setup is over, i.e. the starting settlements and cities at their point values (`Settings::friendly_robber_max_vp` in src/game/settings.rs).
  */
-export function friendlyRobberMaxVp(s: Pick<Settings, 'starting_settlements' | 'settlement_points'>): number {
-  return s.starting_settlements * s.settlement_points;
+export function friendlyRobberMaxVp(s: Pick<Settings, 'starting_settlements' | 'settlement_points' | 'starting_cities' | 'city_points'>): number {
+  return s.starting_settlements * s.settlement_points + s.starting_cities * s.city_points;
 }
 
 /** What the running countdown is for. Only `turn` is the standard per-turn clock. */
-export type ClockKind = 'setup_settlement' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll';
+export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll';
 export const CLOCK_LABELS: Record<ClockKind, string> = {
   setup_settlement: 'Settlement',
+  setup_city: 'City',
   setup_road: 'Road',
   roll: 'Roll',
   discard: 'Discard',
@@ -258,6 +260,7 @@ export const CLOCK_LABELS: Record<ClockKind, string> = {
 };
 export const CLOCK_TITLES: Record<ClockKind, string> = {
   setup_settlement: 'Time left to place a settlement',
+  setup_city: 'Time left to place a city',
   setup_road: 'Time left to place a road',
   roll: 'Time left to roll (not counted against turn time)',
   discard: 'Time left to discard (not counted against turn time)',
@@ -487,6 +490,7 @@ export type LogEvent =
   | { type: 'volcano_bank_empty' }
   | { type: 'lava_flow'; hex: number; die: number; effect: LavaEffect; owner: number | null }
   | { type: 'placed_settlement'; player: number }
+  | { type: 'placed_city'; player: number }
   | { type: 'built_settlement'; player: number }
   | { type: 'built_road'; player: number }
   | { type: 'built_bridge'; player: number }
@@ -537,7 +541,7 @@ export interface GameView {
   harbours: Harbours;
   /** Resources you can't play Monopoly on until your turn ends (Speed mode: until the next roll); none unless it is your turn (MONOPOLY_LOCK_CARDS in src/game.rs). */
   monopoly_locked: boolean[];
-  setup_needs: 'settlement' | 'road' | null;
+  setup_needs: 'settlement' | 'city' | 'road' | null;
   discards: [number, number][];
   steal_candidates: number[];
   /** Set while players pick free resources from an erupting volcano (one player at a time). */

@@ -68,10 +68,10 @@ There are two kinds of message: **room messages** (joining and the lobby) and **
 | `{"type":"resync"}` | a seat that is sent patches | Asks for the whole view again, or in the lobby the maps and the whole lobby (see [Patches](#patches)). |
 | `{"type":"set_timer","mode"}` | host, lobby | `mode` is `very_fast`, `fast`, `normal` or `slow`. |
 | `{"type":"set_map","map"}` | host, lobby | `map` is the `id` of a map in the list the server sent in `maps`. An id the server doesn't have is refused and nothing changes. |
-| `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `bank_ratio`, `speed`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
+| `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `starting_cities`, `bank_ratio`, `speed`, `variable_speed`, `speed_step_rolls`, `speed_roll_cap_secs`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
 | `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Josef K, Walter One and TARS, never one a person or another bot at the table already has. Refused when 15 seats are taken, bots included. |
 | `{"type":"remove_bot","seat"}` | host, lobby | `seat` is the bot's index in the lobby's `players`; refused if that seat is not a bot. |
-| `{"type":"start"}` | host, lobby | Starts the game. Refused with fewer than 2 seats, when the map doesn't take that many players, when the starting settlements won't fit, or when the map can't be dealt. |
+| `{"type":"start"}` | host, lobby | Starts the game. Refused with fewer than 2 seats, when the map doesn't take that many players, when the starting settlements and cities won't fit, or when the map can't be dealt. |
 | `{"type":"reset"}` | anyone, game over | The sender leaves the game-over screen for the lobby, and only the sender: everyone else stays at the results until they send this themselves (or leave). The lobby lists the people who have come back, in the order they did, then the bots, and the first to come back is its host; the others hear nothing of it. The finished game is kept, and seats don't change, until the last person still connected has come back (or left); then the table is a lobby for everyone, in that order. People who left during the game lose their seats then; the bots stay. Sending it again does nothing. |
 
 Every host-only message is refused with an `error` for anyone else, and the lobby messages are refused once the game has
@@ -86,7 +86,7 @@ All of these are sent after joining, in a game, and are checked against the rule
 | Action | Meaning |
 |---|---|
 | `roll` | Roll the dice. Refused in Speed mode (the server rolls). |
-| `build_road{edge}`, `build_bridge{edge}`, `build_settlement{vertex}`, `build_city{vertex}` | Build. In setup, a settlement and then a road. `build_bridge` needs a game with bridges and an `edge` that is a bridge site. |
+| `build_road{edge}`, `build_bridge{edge}`, `build_settlement{vertex}`, `build_city{vertex}` | Build. In setup, a settlement (or city, after all starting settlements) and then a road. `build_bridge` needs a game with bridges and an `edge` that is a bridge site. |
 | `buy_dev` | Buy a development card. |
 | `play_knight`, `play_road_building`, `play_year_of_plenty{a,b}`, `play_monopoly{resource}` | Play a card (`a` and `b` are resources). |
 | `play_alchemist{dice}` | Play an Alchemist before the roll, in place of it: `dice` is `[first, second]`, each 1 to 6, and the roll is carried out with them. Refused after the roll, in Speed mode, or with a die outside 1 to 6. |
@@ -177,7 +177,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | `speed_roll_secs_now` | Speed mode: the seconds the countdown to the next roll lasts. 10 unless `settings.variable_speed` has made it grow. |
 | `discard_limit_now` | The discard limit a 7 is held to right now (the 7 being dealt with in the discard phase, otherwise the next one). `settings.discard_limit` is where it starts; it is higher with `settings.variable_discard`. |
 | `monopoly_locked` | For each resource, whether the Monopoly lock applies to you now (all false when it isn't your turn). |
-| `setup_needs` | In setup, `"settlement"` or `"road"`: what the current player must place. |
+| `setup_needs` | In setup, `"settlement"`, `"city"`, or `"road"`: what the current player must place. |
 | `discards`, `steal_candidates` | Who must discard, and how many; who the robber's owner may steal from. |
 | `volcano` | While free picks are owed: `{hex, player, left, setup, mist}`, the hex, the player whose pick it is, how many cards they still pick, whether this is the free card for a last starting settlement rather than an eruption, and whether it is the free card for a gold field or volcano that a road has just turned over (`hex` is that hex; the game goes back to what it was doing afterwards, and `volcano.player` is the road's builder, which in setup need not be the player whose turn it is). |
 | `revealed` | Left out until there is one: the hexes that began under [mist](Rules.md#mist) and have been turned over, as `[hex, terrain, number]`. In the `board` such a hex is **always** `[q, r, "mist", null]`, because the board is sent once and never patched, so this list is how a client learns what the hexes turned out to be (`terrain` is one of the usual names, and `number` is `null` for a desert). The robber's start hex is listed from the first message if the map marked it with mist. |
@@ -212,7 +212,7 @@ have declined. Up to 4 offers can be open at once, each with its own `id`, uniqu
 
 `timer` is `null` or `{kind, player, remaining_ms, total_ms}`:
 
-- `kind` is `setup_settlement`, `setup_road`, `roll`, `discard`, `robber`, `steal`, `volcano`, `turn` or, in Speed mode,
+- `kind` is `setup_settlement`, `setup_city`, `setup_road`, `roll`, `discard`, `robber`, `steal`, `volcano`, `turn` or, in Speed mode,
   `auto_roll`: the countdown to the next automatic roll (10 s, longer with a variable roll timer, in which case `total_ms` is the length of the countdown that is running; see [Rules](Rules.md#speed-mode)).
 - `player` is whose action the clock waits for (during a volcano pick, the player whose pick it is).
 - `remaining_ms` is measured when the view was built, so clients count down from the moment the message arrives, and need
@@ -230,7 +230,7 @@ for the whole game, and a view carries the newest 25. They are defined in `src/l
 | Game and setup | `game_started`, `map_chosen{map,name}` (not for Standard), `custom_rules{changes}`, `turn_order{order}`, `setup_ended_early`, `setup_complete` |
 | Dice and the robber | `rolled{player,dice}`, `dice_rolled{dice}` (Speed mode: the server's roll), `collected{player,cards}`, `bank_short{resource}`, `must_discard{limit}`, `discarded{player,count}`, `robber_must_move`, `robber_moved{player}`, `stole{player,victim}` |
 | Volcano and gold | `volcano_picked{player,resource}`, `volcano_blocked{hex}`, `volcano_bank_empty`, `lava_flow{hex,die,effect,owner}` with `effect` of `nothing`, `destroyed` or `demoted`, `gold_picked{player,resource}`, `gold_blocked{hex}` |
-| Building and cards | `placed_settlement`, `built_settlement`, `built_road`, `built_bridge`, `built_city`, `bought_dev_card`, `played_knight`, `played_road_building`, `played_year_of_plenty{player,first,second}`, `played_monopoly{player,resource,taken}`, `played_alchemist{player}` (followed by the `rolled` event with the chosen dice) |
+| Building and cards | `placed_settlement`, `placed_city`, `built_settlement`, `built_road`, `built_bridge`, `built_city`, `bought_dev_card`, `played_knight`, `played_road_building`, `played_year_of_plenty{player,first,second}`, `played_monopoly{player,resource,taken}`, `played_alchemist{player}` (followed by the `rolled` event with the chosen dice) |
 | Mist | `mist_lifted{player,hex,terrain,card}` (a road or bridge turned `hex` over; `card` is the resource it paid, or `null` for a desert, an empty bank, or a gold field or volcano whose free pick follows), `mist_picked{player,resource}` (that free pick) |
 | Trading | `bank_trade{player,give,get,ratio}`, `trade_proposed{player}`, `trade_completed{player,with}` |
 | Awards and the end | `longest_road_taken{player,roads}`, `longest_road_lost`, `largest_army_taken{player,knights}`, `won{player,points}` |

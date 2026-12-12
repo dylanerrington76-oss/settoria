@@ -44,14 +44,17 @@ Points and limits can be changed per game in the [settings](#game-settings).
 ## Setup
 
 - The turn order is drawn at random when the game starts. The same order is used for the setup draft (forward, then
-  backward, then forward again with three or more starting settlements, and so on) and for every turn afterwards. The
+  backward, then forward again with three or more starting settlements/cities, and so on) and for every turn afterwards. The
   first player to place also takes the first turn.
-- Each placement is a settlement and then a road touching it. Settlements obey the distance rule (no building on a
-  neighbouring corner). A starting settlement may not be on a corner of a hex that is [under mist](#mist).
-- Each player's **last** starting settlement pays out: one card for each producing hex around it. A volcano or a gold
-  field next to it gives a **free pick** instead (one card of the player's choice per such hex, and no eruption).
-- With many starting settlements the board can fill up before everyone has placed theirs. Setup then ends early and the
-  game log says so.
+- All starting settlements are placed before any starting cities. Each placement is a settlement (or city) and then a road
+  touching it. Settlements and cities placed in setup obey the distance rule (no building on a neighbouring corner) and may
+  not be on a corner of a hex that is [under mist](#mist).
+- Each player's **last** starting placement overall pays out: one card for each producing hex around a settlement, or two
+  cards for each producing hex around a city (if `starting_cities` is 1 or more). A volcano or a gold field next to it
+  gives **free picks** instead (one card of the player's choice per such hex for a settlement, two for a city, and no
+  eruption).
+- With many starting settlements or cities the board can fill up before everyone has placed theirs. Setup then ends early
+  and the game log says so.
 - The number tokens are dealt when the game starts. Unless the map says otherwise, no two touching hexes share a number
   and no 6 or 8 touches another 6 or 8.
 
@@ -82,8 +85,8 @@ until it reaches the *cap*. A 7 is held to the limit set by the rolls before it:
 can't be lower than the start. The game screen shows the limit in force.
 
 **Friendly Robber** (off by default) protects every other player who has no more visible points than the number every
-player has once setup is over (starting settlements times points per settlement, so 2 with the defaults). Hidden
-Victory Point cards don't count towards visible points.
+player has once setup is over (starting settlements times points per settlement, plus starting cities times points per
+city, so 2 with the defaults). Hidden Victory Point cards don't count towards visible points.
 
 ## Building
 
@@ -282,12 +285,13 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 | Victory Point card points (`vp_card_points`) | 1 | 0 to 10 | Points for each Victory Point card. |
 | Longest Road minimum (`longest_road_min`) | 5 | 2 to 20 | Shortest road that can hold the award. |
 | Largest Army minimum (`largest_army_min`) | 3 | 1 to 20 | Fewest Knights that can hold the award. |
-| Max roads (`max_roads`) | 15 | 1 to 50 | Road pieces per player (bridges use them too). |
-| Max settlements (`max_settlements`) | 5 | 1 to 20 | Settlement pieces per player. |
-| Max cities (`max_cities`) | 4 | 0 to 20 | City pieces per player. |
-| Development cards (`dev_cards`) | 25 | 0 to 60 | Size of the deck, in the standard proportions. |
+| Max roads (`max_roads`) | 15 | 10 to 99 | Road pieces per player inculding bridges. |
+| Max settlements (`max_settlements`) | 5 | 1 to 25 | Settlement pieces per player. |
+| Max cities (`max_cities`) | 4 | 0 to 25 | City pieces per player. |
+| Development cards (`dev_cards`) | 25 | 0 to 99 | Size of the deck, in the standard proportions. |
 | Max of each resource (`resource_max`) | 19 | 1 to 99 | Cards of each resource in the bank. |
 | Starting settlements (`starting_settlements`) | 2 | 1 to 5 | Settlements (each with a road) every player places in setup. |
+| Starting cities (`starting_cities`) | 0 | 0 to 5 | Cities (each with a road) every player places in setup after starting settlements. |
 | Rolls per roll timer increase (`speed_step_rolls`) | 10 | 1 to 99 | With the variable roll timer: rolls of the dice between two rises of 1 second. |
 | Roll timer cap (`speed_roll_cap_secs`) | 20 | 10 to 99 | With the variable roll timer: the longest the time between rolls can reach, in seconds. |
 | Card discard limit (`discard_limit`) | 7 | 1 to 50 | After a 7, players holding more than this discard half. |
@@ -307,9 +311,10 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 | Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
 | Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
 
-Combinations that can't be played are refused too: starting settlements may not exceed max settlements or max roads,
+Combinations that can't be played are refused too: starting settlements may not exceed max settlements,
+starting cities may not exceed max cities, starting settlements plus starting cities may not exceed max roads,
 the discard limit cap may not be lower than the discard limit (with the variable discard limit on),
-and players times starting settlements may not be more than 75. These rules are checked by the server only; the lobby
+and players times (starting settlements plus starting cities) may not be more than 75. These rules are checked by the server only; the lobby
 shows its message.
 
 ## Timers

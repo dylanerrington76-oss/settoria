@@ -15,12 +15,12 @@ pub(super) const DRY_RUN_TRIALS: usize = 10;
 /// If this many trial deals in a row fail from the start, the map is hopeless and the rest are skipped.
 pub(super) const HOPELESS_AFTER: usize = 3;
 
-/// How many settlements setup has to place: every player's starting settlements, for the most players.
+/// How many buildings setup has to place: every player's starting settlements and cities, for the most players.
 pub(super) fn settlements_needed(def: &MapDef, settings: &Settings) -> usize {
-    def.players.max * settings.starting_settlements as usize
+    def.players.max * settings.starting_buildings()
 }
 
-/// Does anything produce, and is there room for the starting settlements? `room` is what `settlement_room`
+/// Does anything produce, and is there room for the starting settlements and cities? `room` is what `settlement_room`
 /// found, which is `None` only if the corners of the map are somehow not a bipartite graph.
 pub(super) fn check_playability(def: &MapDef, settings: &Settings, stats: &MapStats, room: Option<usize>) -> Vec<MapError> {
     let mut errors = vec![];
@@ -34,7 +34,7 @@ pub(super) fn check_playability(def: &MapDef, settings: &Settings, stats: &MapSt
             needed,
             available,
             players: def.players.max,
-            per_player: settings.starting_settlements as usize,
+            per_player: settings.starting_buildings(),
         }),
         Some(_) => {}
     }

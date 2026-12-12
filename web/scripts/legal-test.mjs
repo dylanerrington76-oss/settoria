@@ -76,7 +76,9 @@ const SETTINGS = {
   bridges: false,
   friendly_robber: false,
   starting_settlements: 2,
+  starting_cities: 0,
   settlement_points: 1,
+  city_points: 2,
 };
 
 /** A view of `board`, from seat `you`. Only what `computeLegal` reads is real. */
@@ -176,6 +178,16 @@ test('setup: a settlement rules out its own corner and the corners beside it', (
   const t = topology(std);
   const out = new Set([A, ...t.neighbors[A]]);
   equalSets(l.settlements, std.vertices.map((_, i) => i).filter((c) => !out.has(c)));
+});
+
+test('setup: when placing a starting city, legal.cities has the free corners and settlements is empty', () => {
+  const buildings = std.vertices.map(() => null);
+  buildings[A] = { owner: 1, city: false };
+  const l = computeLegal(view(std, { phase: 'setup', setup_needs: 'city', buildings }));
+  const t = topology(std);
+  const out = new Set([A, ...t.neighbors[A]]);
+  equalSets(l.cities, std.vertices.map((_, i) => i).filter((c) => !out.has(c)));
+  assert.deepEqual([l.settlements, l.roads, l.bridges, l.hexes], [[], [], [], []]);
 });
 
 test('setup: after the settlement, the road goes on one of its sides and nothing else is offered', () => {
@@ -365,6 +377,8 @@ test('the friendly robber keeps off beginners (as many points as the start gives
   equalSets(open({ players: [{ vp: 10 }, { vp: 3 }] }), std.hexes.map((_, i) => i).filter((h) => h !== 0));
   // starting with three settlements raises the line to 3
   equalSets(open({ players: [{ vp: 10 }, { vp: 3 }], settings: { starting_settlements: 3 } }), std.hexes.map((_, i) => i).filter((h) => h !== 0 && !touching.includes(h)));
+  // starting with 1 settlement and 1 city raises the line to 3 (1*1 + 1*2 = 3)
+  equalSets(open({ players: [{ vp: 10 }, { vp: 3 }], settings: { starting_settlements: 1, starting_cities: 1 } }), std.hexes.map((_, i) => i).filter((h) => h !== 0 && !touching.includes(h)));
   // my own buildings never protect a hex from me
   const mine = std.vertices.map(() => null);
   mine[A] = { owner: 0, city: false };
@@ -424,6 +438,7 @@ function reference(v, pending) {
   const roadList = (bridge) => board.edges.map((e, i) => i).filter((e) => !!board.edges[e].bridge === bridge && connectedRoad(e));
   if (phase === 'setup') {
     if (pending !== undefined) out.roads = sides[pending].filter((e) => roads[e] === null && !board.edges[e].bridge);
+    else if (v.setup_needs === 'city') out.cities = board.vertices.map((_, c) => c).filter((c) => free(c) && !hexes[c].some(hidden));
     else out.settlements = board.vertices.map((_, c) => c).filter((c) => free(c) && !hexes[c].some(hidden));
   } else if (phase === 'main' || phase === 'road_building') {
     if (me.roads_left > 0) out.roads = roadList(false);
@@ -439,7 +454,7 @@ function reference(v, pending) {
     let all = board.hexes.map((_, h) => h).filter((h) => h !== v.robber && !hidden(h));
     if (all.length === 0) all = board.hexes.map((_, h) => h).filter((h) => h !== v.robber);
     if (settings.friendly_robber) {
-      const line = settings.starting_settlements * settings.settlement_points;
+      const line = settings.starting_settlements * settings.settlement_points + settings.starting_cities * settings.city_points;
       const shielded = (q) => q !== p && v.players[q].vp <= line;
       const open = all.filter((h) => !ring[h].some((c) => buildings[c] !== null && shielded(buildings[c].owner)));
       if (open.length > 0) all = open;
@@ -473,7 +488,9 @@ function randomPosition(id) {
     bridges: chance(0.5),
     friendly_robber: chance(0.5),
     starting_settlements: pick([1, 2, 3]),
+    starting_cities: pick([0, 1, 2]),
     settlement_points: pick([1, 1, 2]),
+    city_points: pick([2, 2, 3]),
   };
   const players = Array.from({ length: n }, () => ({
     vp: Math.floor(rand() * 6),
@@ -503,7 +520,7 @@ function randomPosition(id) {
     };
     const placed = Math.floor(rand() * 2 * n);
     for (let k = 0; k < placed; k++) settle(Math.floor(rand() * n), true);
-    setup_needs = chance(0.5) ? 'road' : 'settlement';
+    setup_needs = pick(['road', 'settlement', 'city']);
     if (setup_needs === 'road') {
       pending = settle(current, false);
       if (pending === undefined) setup_needs = 'settlement';

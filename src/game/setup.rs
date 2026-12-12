@@ -189,16 +189,21 @@ impl Game {
     }
 
     /// Who places during setup step `idx`: turn order forward, then backward, then
-    /// forward again, and so on for each round of starting settlements.
+    /// forward again, and so on for each round of starting settlements and cities.
     fn setup_player(&self, idx: usize) -> PlayerId {
         let (round, i) = (idx / self.n, idx % self.n);
         let pos = if round % 2 == 0 { i } else { self.n - 1 - i };
         self.order[pos]
     }
 
-    /// Total setup placements (one settlement + road each).
+    /// Whether the current setup round is placing starting cities (all starting settlements go first).
+    pub(super) fn setup_is_city(&self) -> bool {
+        self.setup_idx / self.n >= self.settings.starting_settlements as usize
+    }
+
+    /// Total setup placements (one settlement or city + road each).
     fn setup_steps(&self) -> usize {
-        self.n * self.settings.starting_settlements as usize
+        self.n * self.settings.starting_buildings()
     }
 
     /// Move on to the next setup placement, or into the game when setup is over.

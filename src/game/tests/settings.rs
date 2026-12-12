@@ -24,7 +24,7 @@ fn defaults_are_the_standard_rules_with_15_points() {
     );
     assert_eq!((d.dev_cards, d.resource_max, d.settlement_points, d.city_points), (25, 19, 1, 2));
     assert_eq!((d.longest_road_points, d.largest_army_points, d.vp_card_points), (2, 2, 1));
-    assert_eq!((d.longest_road_min, d.largest_army_min, d.starting_settlements, d.bank_ratio), (5, 3, 2, 4));
+    assert_eq!((d.longest_road_min, d.largest_army_min, d.starting_settlements, d.starting_cities, d.bank_ratio), (5, 3, 2, 0, 4));
     assert!(d.changes().is_empty(), "defaults log nothing");
     assert_eq!(d.deck_counts(), ByDev([14, 2, 2, 2, 5, 0]));
     assert_eq!((d.variable_discard, d.discard_step_rolls, d.discard_limit_cap, d.alchemist), (false, 10, 10, false));
@@ -59,6 +59,17 @@ fn invalid_settings_are_rejected() {
     assert!(Settings::default().check_players(15).is_ok());
     assert!(with(|s| s.starting_settlements = 4).check_players(15).is_ok());
     assert!(five.check_players(16).is_err(), "a sixteenth player with 5 settlements each is over the limit");
+}
+
+#[test]
+fn starting_cities_validation_and_player_limits() {
+    assert!(with(|s| s.starting_cities = 6).validate().is_err());
+    assert!(with(|s| { s.starting_cities = 2; s.max_cities = 1 }).validate().is_err());
+    assert!(with(|s| { s.starting_cities = 2; s.max_cities = 2 }).validate().is_ok());
+    assert!(with(|s| { s.starting_settlements = 5; s.starting_cities = 5; s.max_cities = 5; s.max_roads = 10 }).validate().is_ok());
+    assert!(with(|s| { s.starting_settlements = 2; s.starting_cities = 2; s.max_roads = 3 }).validate().is_err());
+    assert!(with(|s| { s.starting_settlements = 3; s.starting_cities = 3; s.max_cities = 3 }).check_players(13).is_err());
+    assert!(with(|s| { s.starting_settlements = 3; s.starting_cities = 2; s.max_cities = 2 }).check_players(15).is_ok());
 }
 
 #[test]
@@ -335,6 +346,84 @@ fn starting_settlements_snake_draft_one_road_each() {
 }
 
 #[test]
+fn starting_cities_are_placed_after_settlements_and_last_city_pays_double() {
+    let mut rng = rand::thread_rng();
+    for settlements in 1..=2u8 {
+        for cities in 1..=2u8 {
+            for n in 2..=4usize {
+                let mut g = Game::with_settings(
+                    names(n),
+                    with(|s| {
+                        s.starting_settlements = settlements;
+                        s.starting_cities = cities;
+                    }),
+                );
+                let mut placed: Vec<(PlayerId, usize, bool)> = vec![];
+                while g.phase == Phase::Setup {
+                    let p = g.current;
+                    let l = g.legal(p);
+                    let view = g.view(p, &all_connected(n), &g.longest_roads());
+                    if g.setup_vertex.is_some() {
+                        assert_eq!(view.setup_needs, Some("road"));
+                        g.apply(p, Action::BuildRoad { edge: pick(&l.roads, &mut rng).unwrap() }).unwrap();
+                    } else if placed.len() < n * settlements as usize {
+                        assert_eq!(view.setup_needs, Some("settlement"));
+                        assert!(l.cities.is_empty());
+                        let v = pick(&l.settlements, &mut rng).unwrap();
+                        assert!(g.apply(p, Action::BuildCity { vertex: v }).is_err(), "settlements come before cities");
+                        placed.push((p, v, false));
+                        g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
+                        // Settlements never pay out when starting_cities > 0.
+                        assert_eq!(g.players[p].hand, Res::ZERO);
+                    } else {
+                        assert_eq!(view.setup_needs, Some("city"));
+                        assert!(l.settlements.is_empty());
+                        let v = pick(&l.cities, &mut rng).unwrap();
+                        assert!(g.apply(p, Action::BuildSettlement { vertex: v }).is_err(), "cities phase rejects settlements");
+                        placed.push((p, v, true));
+                        g.apply(p, Action::BuildCity { vertex: v }).unwrap();
+                    }
+                }
+                let expect: Vec<PlayerId> = (0..(settlements + cities) as usize)
+                    .flat_map(|r| {
+                        if r % 2 == 0 {
+                            PlayerId::range(n).collect::<Vec<_>>()
+                        } else {
+                            PlayerId::range(n).collect::<Vec<_>>().into_iter().rev().collect()
+                        }
+                    })
+                    .collect();
+                assert_eq!(placed.iter().map(|x| x.0).collect::<Vec<_>>(), expect, "s={settlements} c={cities} n={n}");
+                assert_eq!(g.phase, Phase::Roll);
+                assert_eq!(g.current, P0);
+                for p in PlayerId::range(n) {
+                    let sc = g.buildings.iter().flatten().filter(|b| b.owner == p && !b.city).count() as u8;
+                    let cc = g.buildings.iter().flatten().filter(|b| b.owner == p && b.city).count() as u8;
+                    let rc = g.roads.iter().filter(|r| **r == Some(p)).count() as u8;
+                    assert_eq!((sc, cc, rc), (settlements, cities, settlements + cities));
+                    assert_eq!(g.players[p].settlements_left, 5 - settlements);
+                    assert_eq!(g.players[p].cities_left, 4 - cities);
+                    assert_eq!(g.players[p].roads_left, 15 - settlements - cities);
+                    // Only the very last placement overall (a city) pays out, 2 per producing hex.
+                    let last = placed.iter().filter(|x| x.0 == p).last().unwrap();
+                    assert!(last.2, "last placement is a city");
+                    let mut want = Res::ZERO;
+                    for h in &g.board.vertices[last.1].hexes {
+                        if let Some(r) = g.board.hexes[h].terrain.resource() {
+                            want[r] += 2;
+                        }
+                    }
+                    assert_eq!(g.players[p].hand, want);
+                }
+                assert_eq!(g.log.iter().filter(|e| matches!(e, LogEvent::PlacedSettlement { .. })).count(), n * settlements as usize);
+                assert_eq!(g.log.iter().filter(|e| matches!(e, LogEvent::PlacedCity { .. })).count(), n * cities as usize);
+                invariants(&g);
+            }
+        }
+    }
+}
+
+#[test]
 fn friendly_robber_protects_low_scoring_players() {
     let mut g = Game::with_settings(names(3), with(|s| s.friendly_robber = true));
     g.phase = Phase::MoveRobber;
@@ -398,6 +487,9 @@ fn friendly_robber_protection_follows_the_starting_settlements() {
     // Four starting settlements, settlements worth 2 each: everyone starts on 8.
     let s = with(|s| { s.starting_settlements = 4; s.settlement_points = 2 });
     assert_eq!(s.friendly_robber_max_vp(), 8);
+    // One settlement (1pt) + one city (2pt): everyone starts on 3.
+    let s = with(|s| { s.starting_settlements = 1; s.starting_cities = 1 });
+    assert_eq!(s.friendly_robber_max_vp(), 3);
     // The standard two settlements still protect 2 points.
     assert_eq!(Settings::default().friendly_robber_max_vp(), 2);
 }

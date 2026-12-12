@@ -28,6 +28,11 @@ impl Game {
                     let _ = self.do_build_settlement(p, v);
                 }
             }
+            ClockKind::SetupCity => {
+                if let Some(&v) = self.legal(p).cities.choose(&mut rng) {
+                    let _ = self.do_build_city(p, v);
+                }
+            }
             ClockKind::SetupRoad => {
                 if let Some(&e) = self.legal(p).roads.choose(&mut rng) {
                     let _ = self.do_build_road(p, e);

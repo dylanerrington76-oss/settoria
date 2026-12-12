@@ -474,8 +474,10 @@ export function resolvePlayers(layout: Layout, meta: Meta): { min: number; max: 
 }
 
 function startingSettlements(meta: Meta): number {
-  const v = meta.imported?.recommendedSettings?.starting_settlements;
-  return typeof v === 'number' && v >= 1 ? v : DEFAULT_STARTING_SETTLEMENTS;
+  const rs = meta.imported?.recommendedSettings;
+  const s = typeof rs?.starting_settlements === 'number' && rs.starting_settlements >= 1 ? rs.starting_settlements : DEFAULT_STARTING_SETTLEMENTS;
+  const c = typeof rs?.starting_cities === 'number' && rs.starting_cities >= 0 ? rs.starting_cities : 0;
+  return s + c;
 }
 
 // ------------------------------------------------------------------------------------------------ export

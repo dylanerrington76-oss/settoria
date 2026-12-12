@@ -73,8 +73,9 @@ pub enum LogEvent {
     MistPicked { player: PlayerId, resource: Resource },
 
     // ---- building and development cards -------------------------------------------
-    /// A free setup placement (as opposed to `BuiltSettlement`, which is paid for).
+    /// Free setup placements (as opposed to `BuiltSettlement` / `BuiltCity`, which are paid for).
     PlacedSettlement { player: PlayerId },
+    PlacedCity { player: PlayerId },
     BuiltSettlement { player: PlayerId },
     BuiltRoad { player: PlayerId },
     /// A road over water (see `Settings::bridges`).
@@ -131,6 +132,14 @@ mod tests {
         assert_eq!(
             wire(&LogEvent::MapChosen { map: "earth".into(), name: "Earth".into() }),
             json!({ "type": "map_chosen", "map": "earth", "name": "Earth" })
+        );
+        assert_eq!(
+            wire(&LogEvent::PlacedCity { player: PlayerId::new(1) }),
+            json!({ "type": "placed_city", "player": 1 })
+        );
+        assert_eq!(
+            wire(&LogEvent::TimedOut { player: PlayerId::new(1), kind: ClockKind::SetupCity }),
+            json!({ "type": "timed_out", "player": 1, "kind": "setup_city" })
         );
         assert_eq!(
             wire(&LogEvent::TimedOut { player: PlayerId::new(1), kind: ClockKind::SetupRoad }),

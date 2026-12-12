@@ -56,6 +56,42 @@ fn a_last_starting_settlement_beside_a_volcano_picks_one_free_card_then_places_i
 }
 
 #[test]
+fn a_last_starting_city_beside_a_volcano_picks_two_free_cards_then_places_its_road() {
+    let colors = PALETTE.iter().take(2).map(|c| c.to_string()).collect();
+    let settings = with(|s| {
+        s.starting_settlements = 1;
+        s.starting_cities = 1;
+    });
+    let mut g = Game::try_with_def(names(2), colors, TimerMode::Normal, settings, "volcano", &volcano_def()).unwrap();
+    // Place the two starting settlements first (one per player).
+    for _ in 0..2 {
+        let p = g.current;
+        let v = g.legal(p).settlements[0];
+        g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
+        let e = g.legal(p).roads[0];
+        g.apply(p, Action::BuildRoad { edge: e }).unwrap();
+    }
+    // Now it's P1's turn to place the last starting placement (a city); pick a free corner of the volcano.
+    let p = g.current;
+    let v = g.legal(p).cities.into_iter().find(|&c| g.board.vertices[c].hexes.contains(0)).unwrap();
+    let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
+    g.apply(p, Action::BuildCity { vertex: v }).unwrap();
+    assert_eq!(g.phase, Phase::VolcanoPick);
+    assert_eq!(g.volcano_picks, vec![(p, 2)]);
+    assert_eq!(g.players[p].hand.total(), beside_producing * 2);
+    g.apply(p, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
+    assert_eq!(g.phase, Phase::VolcanoPick);
+    assert_eq!(g.volcano_picks, vec![(p, 1)]);
+    g.apply(p, Action::VolcanoPick { resource: Resource::Brick }).unwrap();
+    assert_eq!(g.phase, Phase::Setup);
+    assert_eq!(g.setup_vertex, Some(v));
+    assert!(g.lava.is_none());
+    let road = g.legal(p).roads[0];
+    g.apply(p, Action::BuildRoad { edge: road }).unwrap();
+    invariants(&g);
+}
+
+#[test]
 fn a_starting_settlement_that_is_not_the_last_gets_nothing_from_a_volcano() {
     let mut g = volcano_setup_game(2, 2);
     let p = g.current;
