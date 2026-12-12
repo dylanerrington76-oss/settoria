@@ -19,8 +19,10 @@
 
 .home-icon { flex: none; width: 38px; height: 38px; display: grid; place-items: center; }
 .home-icon svg { width: 100%; height: 100%; }
-.home-icon-photo { border-radius: 50%; border: 1.8px solid currentColor; background: #5b6a85 url('./assets/changelog-icon.webp') center / cover no-repeat; }
-.play-icon-photo { border-radius: 50%; border: 1.8px solid currentColor; background: #5b6a85 url('./assets/play-icon.webp') center / cover no-repeat; }
+.home-icon-photo { border-radius: 50%; border: 1px solid currentColor; background: #5b6a85 url('./assets/changelog-icon.webp') center / cover no-repeat; }
+.play-icon-photo { border-radius: 50%; border: 1px solid currentColor; background: #5b6a85 url('./assets/play-icon.webp') center / cover no-repeat; }
+.map-editor-photo { border-radius: 50%; border: 1px solid currentColor; background: #5b6a85 url('./assets/map-editor-icon.webp') center / cover no-repeat; }
+.more-maps-photo { border-radius: 50%; border: 1px solid currentColor; background: #5b6a85 url('./assets/more-maps-icon.webp') center / cover no-repeat; }
 
 
 @media (max-width: 360px) {

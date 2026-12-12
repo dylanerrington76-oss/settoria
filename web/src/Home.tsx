@@ -2,38 +2,17 @@
 // maps and the source. "Play" goes to the start page of the game (create or join a room); it and the two other pages of
 // the app are links handled in the app (like the footer's), so the socket stays as it is, and a click with a modifier key
 // still opens them in a new tab. The two outside links open in a new tab.
-import type { ReactNode } from 'react';
 import { AUTHOR_NAME, DROPBOX_URL, GITHUB_URL, ThemeButton } from './Footer';
 import { linkClick } from './route';
 
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <span className="home-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="10.2" />
-        {children}
-      </svg>
-    </span>
-  );
-}
-
 const PlayIcon = () => <span className="home-icon play-icon-photo" aria-hidden="true" />;
 
-const MapEditorIcon = () => (
-  <Icon>
-    <path d="M12 6.6 16.7 9.3v5.4L12 17.4 7.3 14.7V9.3z" />
-  </Icon>
-);
-// the changelog page's own background picture, cropped to the circle
+const MapEditorIcon = () => <span className="home-icon map-editor-photo" aria-hidden="true" />;
+
 const ChangelogIcon = () => <span className="home-icon home-icon-photo" aria-hidden="true" />;
 // a globe
-const MoreMapsIcon = () => (
-  <Icon>
-    <path d="M2.2 12h19.6" />
-    <path d="M12 2.2c2.7 2.8 4 6.1 4 9.8s-1.3 7-4 9.8c-2.7-2.8-4-6.1-4-9.8s1.3-7 4-9.8z" />
-  </Icon>
-);
-// the GitHub mark is a circle already, so it fills the badge
+const MoreMapsIcon = () => <span className="home-icon more-maps-photo" aria-hidden="true" />;
+
 const GithubIcon = () => (
   <span className="home-icon home-icon-fill" aria-hidden="true">
     <svg viewBox="0 0 16 16" fill="currentColor">
