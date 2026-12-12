@@ -579,8 +579,10 @@ function statusFor(v: GameView): string {
   const cur = v.players[v.current]?.name;
   const mine = v.current === v.you;
   switch (v.phase) {
-    case 'setup':
-      return mine ? (v.setup_needs === 'road' ? 'Place Road' : 'Place Settlement') : `${cur}: Place ${v.setup_needs === 'road' ? 'Road' : 'Settlement'}`;
+    case 'setup': {
+      const what = v.setup_needs === 'road' ? 'Road' : v.setup_needs === 'city' ? 'City' : 'Settlement';
+      return mine ? `Place ${what}` : `${cur}: Place ${what}`;
+    }
     case 'roll':
       return mine ? 'Roll Dice' : `${cur} is rolling`;
     case 'discard': {
@@ -615,7 +617,7 @@ function statusParts(v: GameView): { label: string; main: string } {
   const mine = v.current === v.you;
   switch (v.phase) {
     case 'setup': {
-      const what = v.setup_needs === 'road' ? 'Road' : 'Settlement';
+      const what = v.setup_needs === 'road' ? 'Road' : v.setup_needs === 'city' ? 'City' : 'Settlement';
       return mine ? { label: 'Setup', main: `Place ${what}` } : { label: `Place ${what}`, main: cur };
     }
     case 'roll':
@@ -815,7 +817,15 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
   // What the board should highlight right now.
   const placing = v.phase === 'setup' || v.phase === 'road_building';
   const vertexTargets =
-    (mine && v.phase === 'setup') || (main && mode === 'settlement') ? legal.settlements : main && mode === 'city' ? legal.cities : [];
+    mine && v.phase === 'setup'
+      ? v.setup_needs === 'city'
+        ? legal.cities
+        : legal.settlements
+      : main && mode === 'settlement'
+        ? legal.settlements
+        : main && mode === 'city'
+          ? legal.cities
+          : [];
   const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : [];
   const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : [];
 
@@ -874,7 +884,8 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
       edgeTargets={edgeTargets}
       hexTargets={hexTargets}
       onVertex={(i) => {
-        act(mode === 'city' && main ? { type: 'build_city', vertex: i } : { type: 'build_settlement', vertex: i });
+        const city = (mine && v.phase === 'setup' && v.setup_needs === 'city') || (mode === 'city' && main);
+        act({ type: city ? 'build_city' : 'build_settlement', vertex: i });
         setMode(null);
       }}
       onEdge={(i) => {

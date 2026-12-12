@@ -175,6 +175,38 @@ fn a_last_starting_settlement_beside_gold_picks_one_free_card_then_places_its_ro
 }
 
 #[test]
+fn a_last_starting_city_beside_gold_picks_two_free_cards_then_places_its_road() {
+    let colors = PALETTE.iter().take(2).map(|c| c.to_string()).collect();
+    let settings = with(|s| {
+        s.starting_settlements = 1;
+        s.starting_cities = 1;
+    });
+    let mut g = Game::try_with_def(names(2), colors, TimerMode::Normal, settings, "gold", &gold_def()).unwrap();
+    for _ in 0..2 {
+        let p = g.current;
+        let v = g.legal(p).settlements[0];
+        g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
+        let e = g.legal(p).roads[0];
+        g.apply(p, Action::BuildRoad { edge: e }).unwrap();
+    }
+    let p = g.current;
+    let v = g.legal(p).cities.into_iter().find(|&c| g.board.vertices[c].hexes.contains(0)).unwrap();
+    let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
+    g.apply(p, Action::BuildCity { vertex: v }).unwrap();
+    assert_eq!(g.phase, Phase::VolcanoPick);
+    assert_eq!(g.volcano_picks, vec![(p, 2)]);
+    assert_eq!(g.players[p].hand.total(), beside_producing * 2);
+    g.apply(p, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
+    g.apply(p, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
+    assert_eq!(g.players[p].hand.total(), beside_producing * 2 + 2);
+    assert_eq!(g.phase, Phase::Setup);
+    assert_eq!(g.setup_vertex, Some(v));
+    let road = g.legal(p).roads[0];
+    g.apply(p, Action::BuildRoad { edge: road }).unwrap();
+    invariants(&g);
+}
+
+#[test]
 fn a_volcano_and_a_gold_field_with_the_same_number_both_pay_but_only_the_volcano_erupts() {
     let mut def = volcano_def(); // volcano on hex 0, numbered 8
     def.hexes[1].terrain = Slot::Fixed(Terrain::Gold);

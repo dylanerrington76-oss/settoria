@@ -54,6 +54,7 @@ impl TimerMode {
 #[serde(rename_all = "snake_case")]
 pub enum ClockKind {
     SetupSettlement,
+    SetupCity,
     SetupRoad,
     Roll,
     Discard,
@@ -82,6 +83,8 @@ impl Game {
         match self.phase {
             Phase::Setup => Some(if self.setup_vertex.is_some() {
                 ClockKind::SetupRoad
+            } else if self.setup_is_city() {
+                ClockKind::SetupCity
             } else {
                 ClockKind::SetupSettlement
             }),
@@ -111,7 +114,7 @@ impl Game {
 
     fn full_budget(&self, kind: ClockKind) -> Duration {
         Duration::from_secs(match kind {
-            ClockKind::SetupSettlement => SETUP_SETTLEMENT_SECS,
+            ClockKind::SetupSettlement | ClockKind::SetupCity => SETUP_SETTLEMENT_SECS,
             ClockKind::SetupRoad => SETUP_ROAD_SECS,
             ClockKind::Roll => ROLL_SECS,
             ClockKind::Discard => DISCARD_SECS,

@@ -91,6 +91,31 @@ fn setup_gives_120s_for_a_settlement_then_30s_for_a_road_in_every_mode() {
 }
 
 #[test]
+fn setup_gives_120s_for_a_starting_city_and_places_one_on_timeout() {
+    let t0 = Instant::now();
+    let colors = PALETTE.iter().take(2).map(|c| c.to_string()).collect();
+    let s = Settings { starting_settlements: 1, starting_cities: 1, ..Settings::default() };
+    let mut g = Game::build(names(2), colors, TimerMode::Normal, s, "standard", false, t0);
+    // Complete both starting settlements first.
+    let mut now = t0;
+    for _ in 0..2 {
+        let p = g.current;
+        let v = g.legal(p).settlements[0];
+        g.apply_at(p, Action::BuildSettlement { vertex: v }, now).unwrap();
+        let e = g.legal(p).roads[0];
+        g.apply_at(p, Action::BuildRoad { edge: e }, now).unwrap();
+    }
+    assert_eq!(g.clock.unwrap().kind, ClockKind::SetupCity);
+    assert_eq!(g.clock.unwrap().total, secs(120));
+    let city_player = g.current;
+    now += secs(121);
+    assert!(g.tick(now));
+    let v = g.setup_vertex.expect("a starting city was auto-placed");
+    assert_eq!(g.buildings[v], Some(crate::game::Building { owner: city_player, city: true }));
+    assert_eq!(g.clock.unwrap().kind, ClockKind::SetupRoad);
+}
+
+#[test]
 fn dice_roll_automatically_after_10s_and_are_not_on_the_turn_clock() {
     let t0 = Instant::now();
     let mut g = timed(2, TimerMode::VeryFast, t0);

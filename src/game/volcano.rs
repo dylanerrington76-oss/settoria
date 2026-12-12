@@ -118,7 +118,8 @@ impl Game {
             }
             self.volcano_active = Some(hex);
             if self.setup_pick {
-                self.volcano_picks = vec![(self.current, 1)];
+                let count = if self.setup_is_city() { 2 } else { 1 };
+                self.volcano_picks = vec![(self.current, count)];
             } else {
                 self.volcano_picks = self.volcano_owed(hex);
                 if hex == self.robber {

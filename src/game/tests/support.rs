@@ -38,6 +38,8 @@ pub(super) fn run_setup(g: &mut Game, rng: &mut impl Rng) {
         let l = g.legal(p);
         if g.setup_vertex.is_some() {
             g.apply(p, Action::BuildRoad { edge: pick(&l.roads, rng).unwrap() }).unwrap();
+        } else if !l.cities.is_empty() {
+            g.apply(p, Action::BuildCity { vertex: pick(&l.cities, rng).unwrap() }).unwrap();
         } else {
             g.apply(p, Action::BuildSettlement { vertex: pick(&l.settlements, rng).unwrap() })
                 .unwrap();

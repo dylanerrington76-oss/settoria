@@ -230,7 +230,13 @@ impl Game {
             harbours: self.harbours(you),
             monopoly_locked: ByResource::from_fn(|r| (self.settings.speed || you == self.current) && self.monopoly_locked_for(you, r)),
             setup_needs: if self.phase == Phase::Setup {
-                Some(if self.setup_vertex.is_some() { "road" } else { "settlement" })
+                Some(if self.setup_vertex.is_some() {
+                    "road"
+                } else if self.setup_is_city() {
+                    "city"
+                } else {
+                    "settlement"
+                })
             } else {
                 None
             },

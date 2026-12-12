@@ -144,12 +144,14 @@ export function computeLegal(v: LegalInput): Legal {
 
   switch (v.phase) {
     case 'setup': {
-      // The settlement just placed and waiting for its road is the current player's one with no road at it yet: every
-      // starting settlement before it was given its road at once, and no one else's road can reach a corner that
-      // the distance rule let a settlement be put on.
+      // The building just placed and waiting for its road is the current player's one with no road at it yet: every
+      // starting settlement/city before it was given its road at once, and no one else's road can reach a corner that
+      // the distance rule let a building be put on.
       const pending = v.setup_needs === 'road' ? corner((c) => buildings[c]?.owner === v.current && t.edges[c].every((e) => roads[e] == null))[0] : undefined;
       if (v.setup_needs === 'road') {
         if (pending !== undefined) l.roads = t.edges[pending].filter((e) => roads[e] == null && !board.edges[e].bridge);
+      } else if (v.setup_needs === 'city') {
+        l.cities = corner(setupSpotFree);
       } else {
         l.settlements = corner(setupSpotFree);
       }
@@ -180,9 +182,9 @@ export function computeLegal(v: LegalInput): Legal {
       if (open.length === 0) open = board.hexes.map((_, h) => h).filter(all);
       if (v.settings.friendly_robber) {
         // Off limits: a hex beside a building of anyone else with this many points or fewer (what every player starts
-        // with, so it follows the starting settlements), unless that would leave nowhere to go.
+        // with, so it follows the starting settlements and cities), unless that would leave nowhere to go.
         // (`Settings::friendly_robber_max_vp` in src/game/settings.rs; types.ts has `friendlyRobberMaxVp` for the same sum)
-        const maxVp = v.settings.starting_settlements * v.settings.settlement_points;
+        const maxVp = v.settings.starting_settlements * v.settings.settlement_points + (v.settings.starting_cities ?? 0) * (v.settings.city_points ?? 2);
         const protectedSeat = v.players.map((p, q) => q !== me && p.vp <= maxVp);
         const free = open.filter((h) => !t.corners[h].some((c) => {
           const b = buildings[c];

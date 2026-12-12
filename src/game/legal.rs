@@ -93,6 +93,10 @@ impl Game {
                         .iter()
                         .filter(|&e| self.roads[e].is_none() && !self.board.edges[e].bridge)
                         .collect();
+                } else if self.setup_is_city() {
+                    l.cities = (0..self.buildings.len())
+                        .filter(|&v| self.setup_spot_free(v))
+                        .collect();
                 } else {
                     l.settlements = (0..self.buildings.len())
                         .filter(|&v| self.setup_spot_free(v))

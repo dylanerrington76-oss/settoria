@@ -156,6 +156,8 @@ export function VolcanoBar({ v, onPick }: { v: GameView; onPick: (res: number) =
   const who = v.players[vol.player];
   const gold = seenTerrain(v.board, v.revealed, vol.hex) === 'gold';
   const place = gold ? 'a gold field' : 'a volcano';
+  const lastPlaced = [...v.log].reverse().find((e) => (e.type === 'placed_city' || e.type === 'placed_settlement') && e.player === vol.player);
+  const setupPiece = lastPlaced?.type === 'placed_city' ? 'city' : 'settlement';
   return (
     <section className={gold ? 'volcano-bar gold' : 'volcano-bar'} aria-label={gold ? 'Gold' : 'Volcano'} aria-live="polite">
       <h2>
@@ -166,8 +168,8 @@ export function VolcanoBar({ v, onPick }: { v: GameView; onPick: (res: number) =
             : `${who.name} turned over ${place} and is picking a free resource`
           : vol.setup
           ? mine
-            ? `Your settlement is next to ${place}! Pick a free resource`
-            : `${who.name} is picking a free resource for their settlement next to ${place}`
+            ? `Your ${setupPiece} is next to ${place}! Pick a free resource`
+            : `${who.name} is picking a free resource for their ${setupPiece} next to ${place}`
           : mine
             ? gold
               ? 'Gold! Pick a free resource'
@@ -493,19 +495,19 @@ function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settin
             decides which of its six numbered corners the lava runs down: a settlement there is destroyed, a city is reduced to a
             settlement. If you have no settlement piece left to put in a city's place, the settlement is still built, and you can't build
             another city until you upgrade it again. The robber on the volcano stops the free cards but not the eruption. A volcano with no settlement or city next to it doesn't erupt. A volcano
-            makes no cards of its own, so your last starting settlement gets 1 free card of your choice for each volcano it touches.
+            makes no cards of its own, so your last starting placement gets 1 free card of your choice (2 for a city) for each volcano it touches.
           </li>
         )}
         {gold && (
           <li>
             Gold: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Nothing
             erupts, so buildings next to gold are never at risk. The robber on the gold stops the free cards. Gold makes no cards of its own,
-            so your last starting settlement gets 1 free card of your choice for each gold field it touches.
+            so your last starting placement gets 1 free card of your choice (2 for a city) for each gold field it touches.
           </li>
         )}
         {mist && (
           <li>
-            Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement may be next to
+            Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement or city may be next to
             one, and the robber can't go there. A road or bridge that reaches a corner of a hex with mist turns it over for everyone and
             pays the builder 1 card of what it makes (a desert pays nothing). Turning over a gold field or a volcano gives 1 free card of your
             choice instead, and no lava flows.
@@ -906,6 +908,7 @@ function Who({ v, id }: { v: GameView; id: number }) {
 /** What the server says when it acts for a player whose clock ran out (after the player's name, except `discard`). */
 const TIMEOUT_TEXT: Record<ClockKind, string> = {
   setup_settlement: ' ran out of time; a settlement was placed for them',
+  setup_city: ' ran out of time; a city was placed for them',
   setup_road: ' ran out of time; a road was placed for them',
   roll: ' ran out of time; the dice were rolled for them',
   // Everyone discards at once, so this line has no single player to name.
@@ -1072,6 +1075,13 @@ function describe(e: LogEvent, v: GameView): ReactNode {
         <>
           {e.type === 'placed_settlement' ? ' placed a Settlement ' : ' built a Settlement '}
           <PieceIcon color={color(e.player)} kind="settlement" />
+        </>
+      );
+    case 'placed_city':
+      return (
+        <>
+          {' placed a City '}
+          <PieceIcon color={color(e.player)} kind="city" />
         </>
       );
     case 'built_road':

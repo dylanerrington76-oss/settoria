@@ -4,8 +4,8 @@ use super::clock::SPEED_ROLL_SECS;
 use crate::types::{ByDev, DevCard};
 use serde::{Deserialize, Serialize};
 
-/// Most starting settlements (summed over all players) the board can reasonably hold.
-/// (Fifteen players with the most starting settlements each, 5, is 75.)
+/// Most starting settlements and cities (summed over all players) the board can reasonably hold.
+/// (Fifteen players with 5 starting buildings each is 75.)
 pub const MAX_SETUP_SETTLEMENTS_TOTAL: usize = 75;
 /// Standard development deck: knights, road building, year of plenty, monopoly, victory points, alchemists.
 /// (In a 25-card deck: 14 knights, 2 + 2 + 2, 5 victory points and no alchemist.)
@@ -161,6 +161,11 @@ settings! {
             label: "Starting settlements", default: 2, min: 1, max: 5, group: "Setup",
             about: "Settlements (each with a road) every player places in setup."
         }
+        /// Cities (each with one road) every player places during setup, after all starting settlements.
+        starting_cities {
+            label: "Starting cities", default: 0, min: 0, max: 5, group: "Setup",
+            about: "Cities (each with a road) every player places in setup after starting settlements."
+        }
         /// How many rolls of the dice make the time between rolls grow by one second (only with `variable_speed`).
         speed_step_rolls {
             label: "Rolls per roll timer increase", default: 10, min: 1, max: 99, group: "Speed mode",
@@ -242,11 +247,17 @@ pub(crate) fn rules_table() -> String {
 }
 
 impl Settings {
+    /// Total starting buildings (settlements plus cities) each player places during setup.
+    pub fn starting_buildings(&self) -> usize {
+        self.starting_settlements as usize + self.starting_cities as usize
+    }
+
     /// Friendly Robber protects players with this many visible points or fewer: the points every player has
-    /// once setup is over (the starting settlements, at the settlement value), so nobody is fair game for
-    /// the robber just because the game started with more than two settlements each.
+    /// once setup is over (the starting settlements and cities at their point values), so nobody is fair game for
+    /// the robber just because the game started with more buildings each.
     pub fn friendly_robber_max_vp(&self) -> usize {
         self.starting_settlements as usize * self.settlement_points as usize
+            + self.starting_cities as usize * self.city_points as usize
     }
 
     /// Reject out-of-range values (every number against its row in `NUM_SETTINGS`) and combinations that cannot be
@@ -262,8 +273,15 @@ impl Settings {
         if self.starting_settlements > self.max_settlements {
             return Err("Starting settlements can't exceed max settlements".into());
         }
-        if self.starting_settlements > self.max_roads {
-            return Err("Each starting settlement needs a road, so max roads can't be lower".into());
+        if self.starting_cities > self.max_cities {
+            return Err("Starting cities can't exceed max cities".into());
+        }
+        if self.starting_settlements + self.starting_cities > self.max_roads {
+            return Err(if self.starting_cities == 0 {
+                "Each starting settlement needs a road, so max roads can't be lower".into()
+            } else {
+                "Each starting settlement and city needs a road, so max roads can't be lower".into()
+            });
         }
         Ok(())
     }
@@ -317,13 +335,20 @@ impl Settings {
         self
     }
 
-    /// Whether `players` people can all fit their starting settlements on the board.
+    /// Whether `players` people can all fit their starting settlements and cities on the board.
     pub fn check_players(&self, players: usize) -> Result<(), String> {
-        if players * self.starting_settlements as usize > MAX_SETUP_SETTLEMENTS_TOTAL {
-            return Err(format!(
-                "{} players with {} starting settlements each won't fit on the board (at most {} in total)",
-                players, self.starting_settlements, MAX_SETUP_SETTLEMENTS_TOTAL
-            ));
+        if players * self.starting_buildings() > MAX_SETUP_SETTLEMENTS_TOTAL {
+            return Err(if self.starting_cities == 0 {
+                format!(
+                    "{} players with {} starting settlements each won't fit on the board (at most {} in total)",
+                    players, self.starting_settlements, MAX_SETUP_SETTLEMENTS_TOTAL
+                )
+            } else {
+                format!(
+                    "{} players with {} starting settlements and {} starting cities each won't fit on the board (at most {} in total)",
+                    players, self.starting_settlements, self.starting_cities, MAX_SETUP_SETTLEMENTS_TOTAL
+                )
+            });
         }
         Ok(())
     }

@@ -508,6 +508,9 @@ impl<'a> Mind<'a> {
         for &vertex in &legal.settlements {
             moves.push((i32::from(g.settings.settlement_points) * POINT + self.spot_score(vertex), Action::BuildSettlement { vertex }));
         }
+        for &vertex in &legal.cities {
+            moves.push((i32::from(g.settings.city_points) * POINT + self.spot_score(vertex), Action::BuildCity { vertex }));
+        }
         for &edge in &legal.roads {
             moves.push((self.unlock_value(edge).unwrap_or(-1), Action::BuildRoad { edge }));
         }
@@ -1560,6 +1563,8 @@ mod tests {
     fn bots_play_with_odd_rules() {
         let odd = Settings { points_to_win: 8, friendly_robber: true, starting_settlements: 3, bank_ratio: 2, max_roads: 10, dev_cards: 0, city_points: 1, ..Settings::default() };
         check_games("standard/3 odd rules", || start(3, "standard", odd, |_| {}));
+        let cities = Settings { starting_settlements: 1, starting_cities: 1, ..Settings::default() };
+        check_games("standard/3 starting cities", || start(3, "standard", cities, |_| {}));
     }
     #[test]
     fn bot_weights_json_defaults_and_override() {

@@ -32,6 +32,7 @@ fn random_games_keep_invariants() {
 
 fn random_settings(rng: &mut impl Rng) -> Settings {
     let start = rng.gen_range(1..=3u8);
+    let start_cities = rng.gen_range(0..=2u8);
     let discard_limit = rng.gen_range(2..=10);
     let s = Settings {
         points_to_win: rng.gen_range(5..=15),
@@ -42,8 +43,8 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
         alchemist: rng.gen_bool(0.5),
         friendly_robber: rng.gen_bool(0.5),
         bridges: rng.gen_bool(0.5),
-        max_roads: rng.gen_range(start.max(3)..=20),
-        max_cities: rng.gen_range(0..=6),
+        max_roads: rng.gen_range((start + start_cities).max(3)..=20),
+        max_cities: rng.gen_range(start_cities..=6),
         max_settlements: rng.gen_range(start..=8),
         dev_cards: rng.gen_range(0..=40),
         resource_max: rng.gen_range(4..=30),
@@ -55,6 +56,7 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
         longest_road_min: rng.gen_range(2..=7),
         largest_army_min: rng.gen_range(1..=5),
         starting_settlements: start,
+        starting_cities: start_cities,
         bank_ratio: rng.gen_range(1..=5),
         // `play_random` drives a turn-based game, so these random-rules games stay turn-based.
         speed: false,
