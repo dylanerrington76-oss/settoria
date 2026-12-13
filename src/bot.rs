@@ -15,8 +15,8 @@
 //!
 //! | Move | Score |
 //! |---|---|
-//! | Settlement | `settlement_points * 100` + the spot (its pips, a bonus for each resource the bot doesn't produce yet, a bonus for a harbour that matches something it produces) |
-//! | City | `(city_points - settlement_points) * 100` + the spot's pips (a city doubles production) |
+//! | Settlement | `settlement_points * 100` + the spot (its pips, a bonus for each resource the bot doesn't produce yet, a bonus for a harbour that matches something it produces), and the Harbourmaster card's points if a settlement on this harbour would take it |
+//! | City | `(city_points - settlement_points) * 100` + the spot's pips (a city doubles production), and the Harbourmaster card's points if the upgrade would take it |
 //! | Road, bridge | the best vertex it newly unlocks, discounted by how many more roads that vertex is away; kept low while a settlement can already be built |
 //! | Development card | a mid-range baseline, raised when the bot holds spare ore, grain and wool and nothing else is affordable |
 //! | Bank trade | only if it leads to a build the bot can afford this turn; a share of what that build is worth |
@@ -39,7 +39,7 @@
 //! `choose` is the whole brain: it looks at a `Game` and says what one seat would do. `Driver` is what the
 //! server runs: it gives the bots turns at a human pace, applies their moves, and counts their actions.
 
-use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT};
+use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT, HARBOURMASTER_MIN, HARBOURMASTER_POINTS};
 use crate::types::{ByResource, DevCard, PlayerId, Res, Resource};
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -381,11 +381,14 @@ impl<'a> Mind<'a> {
         let sites = settlement_sites(g, me);
         let settling = !sites.is_empty();
         for v in sites {
-            out.push(Build { kind: Kind::Settlement(v), cost: COST_SETTLEMENT, value: i32::from(s.settlement_points) * POINT + self.spot_score(v) });
+            let value = i32::from(s.settlement_points) * POINT + self.spot_score(v) + self.harbourmaster_gain(v, 1);
+            out.push(Build { kind: Kind::Settlement(v), cost: COST_SETTLEMENT, value });
         }
         for v in city_sites(g, me) {
             let points = i32::from(s.city_points) - i32::from(s.settlement_points);
-            out.push(Build { kind: Kind::City(v), cost: COST_CITY, value: points * POINT + spot_production_with(g, v, self.w.pip) });
+            // (a city on a harbour is worth 2 harbour points, one more than the settlement it replaces)
+            let value = points * POINT + spot_production_with(g, v, self.w.pip) + self.harbourmaster_gain(v, 1);
+            out.push(Build { kind: Kind::City(v), cost: COST_CITY, value });
         }
         for e in g.legal_roads(me) {
             out.push(Build { kind: Kind::Road(e), cost: COST_ROAD, value: self.road_value(e, settling) });
@@ -481,6 +484,25 @@ impl<'a> Mind<'a> {
             .sum()
     }
 
+    /// What a building at `v` that adds `added` harbour points to the bot's own would give from the Harbourmaster card:
+    /// the card's points if those points would take it (or claim it), nothing if `v` is not on a harbour, the bot
+    /// already holds the card, or it would still not be ahead of every rival. Harbour points are public, so this
+    /// uses nothing the bot couldn't see.
+    fn harbourmaster_gain(&self, v: usize, added: usize) -> i32 {
+        let g = self.g;
+        if !g.settings.harbourmaster || g.harbourmaster_holder == Some(self.me) || !g.board.ports.iter().any(|p| p.a == v || p.b == v) {
+            return 0;
+        }
+        let pts = g.harbour_points_all();
+        let mine = pts[self.me] + added;
+        let rival = PlayerId::range(g.n).filter(|&q| q != self.me).map(|q| pts[q]).max().unwrap_or(0);
+        if mine >= HARBOURMASTER_MIN && mine > rival {
+            HARBOURMASTER_POINTS as i32 * POINT
+        } else {
+            0
+        }
+    }
+
     /// What one more knight would give: the points if it takes Largest Army.
     fn army_gain(&self) -> i32 {
         let g = self.g;
@@ -506,10 +528,12 @@ impl<'a> Mind<'a> {
         let legal = g.legal(self.me);
         let mut moves = Vec::new();
         for &vertex in &legal.settlements {
-            moves.push((i32::from(g.settings.settlement_points) * POINT + self.spot_score(vertex), Action::BuildSettlement { vertex }));
+            let score = i32::from(g.settings.settlement_points) * POINT + self.spot_score(vertex) + self.harbourmaster_gain(vertex, 1);
+            moves.push((score, Action::BuildSettlement { vertex }));
         }
         for &vertex in &legal.cities {
-            moves.push((i32::from(g.settings.city_points) * POINT + self.spot_score(vertex), Action::BuildCity { vertex }));
+            let score = i32::from(g.settings.city_points) * POINT + self.spot_score(vertex) + self.harbourmaster_gain(vertex, 2);
+            moves.push((score, Action::BuildCity { vertex }));
         }
         for &edge in &legal.roads {
             moves.push((self.unlock_value(edge).unwrap_or(-1), Action::BuildRoad { edge }));
@@ -1077,6 +1101,35 @@ mod tests {
             g.board.ports = vec![Port { a: s2, b: next, resource }];
             assert_eq!(score(&g, s2), base + bonus, "harbour {resource:?}");
         }
+    }
+
+    #[test]
+    fn a_harbour_that_would_take_the_harbourmaster_card_is_worth_its_points() {
+        let mut g = Game::new(names(3));
+        g.settings.harbourmaster = true;
+        let corner = |g: &Game, i: usize| g.board.ports[i].a;
+        let (a, b, c) = (corner(&g, 0), corner(&g, 3), corner(&g, 6));
+        let gain = |g: &Game, v: usize, added: usize| Mind::new(g, P0).harbourmaster_gain(v, added);
+        // Two harbour points so far: one more takes the card.
+        g.buildings[a] = Some(Building { owner: P0, city: true });
+        assert_eq!(gain(&g, b, 1), HARBOURMASTER_POINTS as i32 * POINT);
+        // A corner off the harbours earns nothing from it.
+        let inland = (0..g.buildings.len()).find(|&v| !g.board.ports.iter().any(|p| p.a == v || p.b == v)).unwrap();
+        assert_eq!(gain(&g, inland, 1), 0);
+        // With the award off it is ignored.
+        g.settings.harbourmaster = false;
+        assert_eq!(gain(&g, b, 1), 0);
+        g.settings.harbourmaster = true;
+        // A rival on 3 holds the card: 3 is a tie, so the bot's third point is not enough.
+        g.buildings[c] = Some(Building { owner: P1, city: true });
+        g.buildings[g.board.ports[7].a] = Some(Building { owner: P1, city: false });
+        g.harbourmaster_holder = Some(P1);
+        assert_eq!(gain(&g, b, 1), 0);
+        // ...but a starting city (2 points) on a harbour would pass them.
+        assert_eq!(gain(&g, b, 2), HARBOURMASTER_POINTS as i32 * POINT);
+        // Already holding it: nothing more to gain.
+        g.harbourmaster_holder = Some(P0);
+        assert_eq!(gain(&g, b, 2), 0);
     }
 
     // ------------------------------------------------------------------

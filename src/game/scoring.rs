@@ -1,8 +1,13 @@
-//! Points, the Longest Road and Largest Army awards, and winning.
+//! Points, the Longest Road, Largest Army and Harbourmaster awards, and winning.
 
 use crate::log_event::LogEvent;
 use crate::types::{DevCard, PerPlayer, PlayerId};
 use super::{road_treewidth, Game, Phase, VpBreakdown};
+
+/// Harbour points a player needs before they can hold the Harbourmaster card (`Settings::harbourmaster`).
+pub const HARBOURMASTER_MIN: usize = 3;
+/// What the Harbourmaster card is worth to its holder.
+pub const HARBOURMASTER_POINTS: usize = 2;
 
 /// A game with at least this many road pieces per player (`Settings::max_roads`) finds the longest road with the
 /// treewidth search (`road_treewidth.rs`). With fewer, a player's roads are too few for a plain search of every trail
@@ -95,7 +100,36 @@ impl Game {
         best
     }
 
-    /// Points visible to everyone: buildings and the two awards, but not Victory Point cards.
+    /// Every player's harbour points: 1 for each settlement and 2 for each city on a harbour (a corner of any harbour,
+    /// whatever its kind). A building counts once, even on a corner that two harbours share. All zero unless the game
+    /// has `Settings::harbourmaster`, so a game without it never shows any.
+    pub fn harbour_points_all(&self) -> PerPlayer<usize> {
+        let mut pts = PerPlayer::from_fn(self.n, |_| 0usize);
+        if !self.settings.harbourmaster {
+            return pts;
+        }
+        let mut seen: Vec<usize> = vec![];
+        for port in &self.board.ports {
+            for v in [port.a, port.b] {
+                if seen.contains(&v) {
+                    continue;
+                }
+                seen.push(v);
+                if let Some(b) = self.buildings[v] {
+                    pts[b.owner] += if b.city { 2 } else { 1 };
+                }
+            }
+        }
+        pts
+    }
+
+    /// `p`'s harbour points (see `harbour_points_all`).
+    #[cfg(test)]
+    pub fn harbour_points(&self, p: PlayerId) -> usize {
+        self.harbour_points_all()[p]
+    }
+
+    /// Points visible to everyone: buildings and the three awards, but not Victory Point cards.
     pub fn vp_public(&self, p: PlayerId) -> usize {
         self.vp_breakdown(p).public()
     }
@@ -105,7 +139,7 @@ impl Game {
         self.vp_breakdown(p).total()
     }
 
-    /// The parts of `vp_total(p)`: points from settlements, cities, Victory Point cards and the two awards.
+    /// The parts of `vp_total(p)`: points from settlements, cities, Victory Point cards and the three awards.
     /// The one place points are counted; `vp_public` and `vp_total` are sums of these parts.
     pub fn vp_breakdown(&self, p: PlayerId) -> VpBreakdown {
         let s = &self.settings;
@@ -126,6 +160,7 @@ impl Game {
             dev_cards: vp_cards * s.vp_card_points as usize,
             largest_army: award(self.largest_army_holder, s.largest_army_points),
             longest_road: award(self.longest_road_holder, s.longest_road_points),
+            harbourmaster: award(self.harbourmaster_holder, HARBOURMASTER_POINTS as u8),
         }
     }
 
@@ -150,6 +185,38 @@ impl Game {
             match new {
                 Some(p) => self.log(LogEvent::LongestRoadTaken { player: p, roads: lens[p] }),
                 None => self.log(LogEvent::LongestRoadLost),
+            }
+        }
+    }
+
+    /// Called after every change to the buildings (a settlement or city is built, a starting piece is placed, lava
+    /// hits one), to hand the Harbourmaster card on. The first player to reach `HARBOURMASTER_MIN` harbour points
+    /// takes it, and a player must have *more* harbour points than the holder to take it from them (a tie keeps it
+    /// where it is). Like Longest Road, the card is held by whoever has the most: if the holder drops below
+    /// `HARBOURMASTER_MIN`, or is passed by two players at once (lava can do both), it goes unclaimed until one
+    /// player is clearly ahead.
+    pub(super) fn update_harbourmaster(&mut self) {
+        if !self.settings.harbourmaster {
+            return;
+        }
+        let pts = self.harbour_points_all();
+        let max = *pts.iter().max().unwrap();
+        let top: Vec<PlayerId> = PlayerId::range(self.n).filter(|&p| pts[p] == max).collect();
+        let old = self.harbourmaster_holder;
+        let new = if max < HARBOURMASTER_MIN {
+            None
+        } else if old.map_or(false, |h| top.contains(&h)) {
+            old
+        } else if top.len() == 1 {
+            Some(top[0])
+        } else {
+            None
+        };
+        if new != old {
+            self.harbourmaster_holder = new;
+            match new {
+                Some(p) => self.log(LogEvent::HarbourmasterTaken { player: p, points: pts[p] }),
+                None => self.log(LogEvent::HarbourmasterLost),
             }
         }
     }

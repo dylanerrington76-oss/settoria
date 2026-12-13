@@ -163,6 +163,7 @@ impl Game {
             longest_road_holder: None,
             road_lens: RefCell::new(None),
             largest_army_holder: None,
+            harbourmaster_holder: None,
             winner: None,
             log: vec![],
             log_dropped: 0,

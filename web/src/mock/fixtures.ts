@@ -136,7 +136,7 @@ function pieces(extra: boolean) {
 
 const pv = (id: number, cards: number, vp: number, road: number, left: [number, number, number], knights = 0, dice_income = 0) => ({
   id, name: NAMES[id], color: PALETTE[[5, 4, 3, 0][id]].hex, connected: true, cards, dev_cards: 0, knights,
-  roads_left: left[0], settlements_left: left[1], cities_left: left[2], vp, longest_road: road, dice_income, vp_total: null, vp_breakdown: null, stats: null,
+  roads_left: left[0], settlements_left: left[1], cities_left: left[2], vp, longest_road: road, harbour_points: 0, dice_income, vp_total: null, vp_breakdown: null, stats: null,
 });
 
 function base(): GameView {
@@ -148,7 +148,7 @@ function base(): GameView {
     bank: [19, 19, 19, 19, 19], deck_left: 25, dev_played: false, ratios: [4, 4, 4, 4, 4],
     harbours: { any: false, resource: [false, false, false, false, false] }, monopoly_locked: [false, false, false, false, false],
     setup_needs: 'settlement', discards: [], steal_candidates: [], volcano: null, lava: null, damaged: [], road_building_left: 0, trades: [],
-    longest_road_holder: null, largest_army_holder: null, winner: null, log: [], log_start: 0,
+    longest_road_holder: null, largest_army_holder: null, harbourmaster_holder: null, winner: null, log: [], log_start: 0,
     order: [0, 1, 2, 3], timer_mode: 'normal', settings: STANDARD, discard_limit_now: STANDARD.discard_limit, speed_roll_secs_now: 10,
     timer: { kind: 'setup_settlement', player: 0, remaining_ms: 94_000, total_ms: 120_000 },
   };
@@ -260,7 +260,7 @@ export function fixture(name: string): { view: GameView; clock?: number } {
         ...p,
         dice_income,
         vp_total: p.vp,
-        vp_breakdown: { settlements, cities, dev_cards, largest_army, longest_road },
+        vp_breakdown: { settlements, cities, dev_cards, largest_army, longest_road, harbourmaster: 0 },
         stats: { dice_income, dice_by_resource: byResource[i], dev_cards_bought, trades, robber_gained, robber_lost, dice_discarded, blocked, luck },
       };
     });

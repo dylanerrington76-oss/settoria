@@ -3,6 +3,7 @@
 mod alchemist;
 mod bridges;
 mod gold;
+mod harbourmaster;
 mod log;
 mod longest_road;
 mod maps;

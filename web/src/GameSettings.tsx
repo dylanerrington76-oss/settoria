@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useIsPhone } from './Mobile';
-import { FRIENDLY_ROBBER_MAX_VP, SPEED_ROLL_SECS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
+import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
 /*
  * What the server tells us about each number (`SettingSpec`: key, label, default, range and group) is the only place those
@@ -79,6 +79,14 @@ const TOGGLES: ToggleRow[] = [
     group: 'Bridges',
     label: 'Bridges',
     hint: 'Build a road over a narrow stretch of water between two land corners, for 1 brick, 1 lumber and 1 ore. It uses a road piece and counts as one road for Longest Road',
+  },
+  {
+    kind: 'toggle',
+    key: 'harbourmaster',
+    group: 'Awards',
+    after: 'largest_army_min',
+    label: 'Harbourmaster',
+    hint: `A settlement on a harbour is 1 harbour point and a city 2. The first player to reach ${HARBOURMASTER_MIN} takes the Harbourmaster card, worth ${HARBOURMASTER_POINTS} points, and anyone with more harbour points than its holder takes it from them.`,
   },
   {
     kind: 'toggle',

@@ -179,6 +179,7 @@ impl Game {
         } else {
             LogEvent::PlacedSettlement { player: p }
         });
+        self.update_harbourmaster();
         if !volcanoes.is_empty() {
             // Free picks for each volcano or gold field, then back to setup for the road (see `advance_volcano`).
             self.setup_pick = true;
@@ -212,6 +213,7 @@ impl Game {
                 self.log(LogEvent::BuiltSettlement { player: p });
                 self.add_bonus();
                 self.update_longest_road();
+                self.update_harbourmaster();
                 Ok(())
             }
             _ => Err("You can't build a settlement right now".into()),
@@ -254,6 +256,7 @@ impl Game {
         }
         self.log(LogEvent::BuiltCity { player: p });
         self.add_bonus();
+        self.update_harbourmaster();
         Ok(())
     }
 }

@@ -50,7 +50,7 @@ pub struct Legal {
 }
 
 /// Where a player's points came from, already multiplied by the game's point values
-/// (so the five parts add up to `Game::vp_total`).
+/// (so the parts add up to `Game::vp_total`).
 #[derive(Serialize, Debug, PartialEq, Eq)]
 pub struct VpBreakdown {
     pub settlements: usize,
@@ -59,12 +59,14 @@ pub struct VpBreakdown {
     pub dev_cards: usize,
     pub largest_army: usize,
     pub longest_road: usize,
+    /// The Harbourmaster card (0 unless `Settings::harbourmaster` is on and this player holds it).
+    pub harbourmaster: usize,
 }
 
 impl VpBreakdown {
     /// The points every player can see: everything except the hidden Victory Point cards.
     pub fn public(&self) -> usize {
-        self.settlements + self.cities + self.largest_army + self.longest_road
+        self.settlements + self.cities + self.largest_army + self.longest_road + self.harbourmaster
     }
 
     pub fn total(&self) -> usize {
@@ -87,6 +89,9 @@ pub struct PlayerView {
     /// Visible points (buildings + awards); hidden victory cards excluded.
     pub vp: usize,
     pub longest_road: usize,
+    /// Harbour points: 1 for each settlement and 2 for each city on a harbour. Public all game; 0 unless the game
+    /// has `Settings::harbourmaster`.
+    pub harbour_points: usize,
     /// Revealed to everyone once the game is over.
     pub vp_total: Option<usize>,
     /// Where `vp_total` came from; revealed together with it.
@@ -163,6 +168,7 @@ pub struct GameView<'a> {
     pub trades: &'a [Trade],
     pub longest_road_holder: Option<PlayerId>,
     pub largest_army_holder: Option<PlayerId>,
+    pub harbourmaster_holder: Option<PlayerId>,
     pub winner: Option<PlayerId>,
     pub log: &'a [LogEvent],
     /// The number of the first event in `log` (events are numbered from 0 for the whole game), so a client can tell
@@ -178,6 +184,7 @@ impl Game {
     /// same for every seat: a broadcast computes it once instead of once per view.
     pub fn view<'a>(&'a self, you: PlayerId, connected: &PerPlayer<bool>, road_lens: &PerPlayer<usize>) -> GameView<'a> {
         let over = self.phase == Phase::GameOver;
+        let harbour_pts = self.harbour_points_all();
         let players = PlayerId::range(self.n)
             .map(|i| {
                 let pl = &self.players[i];
@@ -194,6 +201,7 @@ impl Game {
                     cities_left: pl.cities_left,
                     vp: self.vp_public(i),
                     longest_road: road_lens[i],
+                    harbour_points: harbour_pts[i],
                     vp_total: if over { Some(self.vp_total(i)) } else { None },
                     vp_breakdown: if over { Some(self.vp_breakdown(i)) } else { None },
                     dice_income: pl.stats.dice_income,
@@ -252,6 +260,7 @@ impl Game {
             trades: &self.trades,
             longest_road_holder: self.longest_road_holder,
             largest_army_holder: self.largest_army_holder,
+            harbourmaster_holder: self.harbourmaster_holder,
             winner: self.winner,
             log: &self.log[start..],
             log_start: self.log_dropped + start,

@@ -2,7 +2,7 @@
 
 use crate::board::Terrain;
 use crate::game::trade::MAX_OPEN_TRADES;
-use crate::game::{Action, Building, Game, PALETTE, Phase, Reply, Settings, TimerMode};
+use crate::game::{Action, Building, Game, HARBOURMASTER_MIN, PALETTE, Phase, Reply, Settings, TimerMode};
 use crate::map_def::{MapDef, Slot};
 use crate::types::{PerPlayer, PlayerId, Res, Resource};
 use rand::Rng;
@@ -92,6 +92,15 @@ pub(super) fn invariants(g: &Game) {
         for p in PlayerId::range(g.n) {
             assert_eq!(g.longest_road_treewidth(p), Some(g.longest_road_dfs(p)), "the longest road searches differ for {p:?}");
         }
+    }
+    // The Harbourmaster card is with whoever has the most harbour points (and at least the minimum), or with nobody
+    // when two players share the top: whatever changed the buildings must have handed it on.
+    let harbour = g.harbour_points_all();
+    let most = *harbour.iter().max().unwrap();
+    let top: Vec<PlayerId> = PlayerId::range(g.n).filter(|&p| harbour[p] == most).collect();
+    match g.harbourmaster_holder {
+        Some(h) => assert!(g.settings.harbourmaster && most >= HARBOURMASTER_MIN && top.contains(&h), "the Harbourmaster card is with {h:?}"),
+        None => assert!(!(most >= HARBOURMASTER_MIN && top.len() == 1), "the Harbourmaster card is unclaimed with {top:?} on top"),
     }
     for r in Resource::ALL {
         let held: u32 = g.players.iter().map(|p| p.hand[r] as u32).sum();

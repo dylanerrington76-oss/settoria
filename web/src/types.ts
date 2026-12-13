@@ -166,6 +166,8 @@ export interface Settings {
   alchemist: boolean;
   friendly_robber: boolean;
   bridges: boolean;
+  /** The Harbourmaster award: 3 harbour points (a settlement on a harbour is 1, a city 2) take a card worth 2 points, until someone has more. */
+  harbourmaster: boolean;
   max_roads: number;
   max_cities: number;
   max_settlements: number;
@@ -222,6 +224,7 @@ const SWITCHES_OFF: Record<SwitchKey, false> = {
   alchemist: false,
   friendly_robber: false,
   bridges: false,
+  harbourmaster: false,
   speed: false,
   variable_speed: false,
 };
@@ -232,6 +235,10 @@ export function standardSettings(specs: readonly SettingSpec[]): Settings {
   for (const sp of specs) s[sp.key] = sp.default;
   return s as unknown as Settings;
 }
+
+/** Harbour points needed to take the Harbourmaster card, and what the card is worth (`HARBOURMASTER_MIN` and `HARBOURMASTER_POINTS` in src/game/scoring.rs). */
+export const HARBOURMASTER_MIN = 3;
+export const HARBOURMASTER_POINTS = 2;
 
 /** Friendly Robber protects players with this many visible points or fewer in a standard game (2 starting settlements worth 1 point each). */
 export const FRIENDLY_ROBBER_MAX_VP = 2;
@@ -366,6 +373,8 @@ export interface VpBreakdown {
   dev_cards: number;
   largest_army: number;
   longest_road: number;
+  /** The Harbourmaster card (0 unless the game has it on and this player holds it). */
+  harbourmaster: number;
 }
 /** Whole-game totals per player, sent once the game is over (`PlayerStats` in src/game.rs). */
 export interface PlayerStats {
@@ -405,6 +414,8 @@ export interface PlayerView {
   cities_left: number;
   vp: number;
   longest_road: number;
+  /** Harbour points: 1 for each settlement and 2 for each city on a harbour. Always 0 unless `settings.harbourmaster`. */
+  harbour_points: number;
   /** Dice income so far, public all game: the input of the live win% bar (see `postgame.ts`). */
   dice_income: number;
   vp_total: number | null;
@@ -507,6 +518,8 @@ export type LogEvent =
   | { type: 'longest_road_taken'; player: number; roads: number }
   | { type: 'longest_road_lost' }
   | { type: 'largest_army_taken'; player: number; knights: number }
+  | { type: 'harbourmaster_taken'; player: number; points: number }
+  | { type: 'harbourmaster_lost' }
   | { type: 'won'; player: number; points: number }
   /** A countdown ran out and the server acted. For `discard`, `player` is whoever's turn it is. */
   | { type: 'timed_out'; player: number; kind: ClockKind };
@@ -561,6 +574,8 @@ export interface GameView {
   trades: Trade[];
   longest_road_holder: number | null;
   largest_army_holder: number | null;
+  /** Who holds the Harbourmaster card; always `null` unless `settings.harbourmaster`. */
+  harbourmaster_holder: number | null;
   winner: number | null;
   log: LogEvent[];
   /** Number of the first line in `log` (lines are numbered from 0 for the whole game). */

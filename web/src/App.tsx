@@ -1305,6 +1305,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                   <th scope="col">Dev cards</th>
                   <th scope="col">Largest army</th>
                   <th scope="col">Longest road</th>
+                  {v.settings.harbourmaster && <th scope="col">Harbourmaster</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1324,6 +1325,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                       <td>{b?.dev_cards ?? '–'}</td>
                       <td>{b?.largest_army ?? '–'}</td>
                       <td>{b?.longest_road ?? '–'}</td>
+                      {v.settings.harbourmaster && <td>{b?.harbourmaster ?? '–'}</td>}
                     </tr>
                   );
                 })}

@@ -179,10 +179,10 @@ fn points_to_win_and_point_values_are_configurable() {
     assert_eq!(g.vp_total(P0), 10 + 2 * 2);
     assert_eq!(
         g.vp_breakdown(P0),
-        VpBreakdown { settlements: 2, cities: 3, dev_cards: 2 * 2, largest_army: 4, longest_road: 1 }
+        VpBreakdown { settlements: 2, cities: 3, dev_cards: 2 * 2, largest_army: 4, longest_road: 1, harbourmaster: 0 }
     );
     let b = g.vp_breakdown(P0);
-    assert_eq!(b.settlements + b.cities + b.dev_cards + b.largest_army + b.longest_road, g.vp_total(P0));
+    assert_eq!(b.settlements + b.cities + b.dev_cards + b.largest_army + b.longest_road + b.harbourmaster, g.vp_total(P0));
     // 14 points is over 12: the current player wins on the spot
     g.current = P0;
     g.check_win();

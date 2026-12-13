@@ -215,5 +215,7 @@ impl Game {
         self.log(LogEvent::LavaFlow { hex, die, effect, owner });
         // A destroyed settlement no longer blocks the roads that ran past it.
         self.update_longest_road();
+        // A destroyed settlement or a demoted city on a harbour is harbour points lost.
+        self.update_harbourmaster();
     }
 }
