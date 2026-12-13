@@ -214,6 +214,11 @@ settings! {
         /// (`Edge::bridge`). A bridge costs `COST_BRIDGE`, uses one of the player's road pieces and counts
         /// as one road for Longest Road.
         bridges,
+        /// The Harbourmaster award, played like Longest Road and Largest Army. Each settlement on a harbour earns its
+        /// owner 1 harbour point and each city on a harbour 2; the first player to reach `HARBOURMASTER_MIN` of them
+        /// takes the card, worth `HARBOURMASTER_POINTS` points, and anyone with more harbour points than its holder
+        /// takes it from them. See `Game::update_harbourmaster`.
+        harbourmaster,
         /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
         /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
         speed,
@@ -381,6 +386,9 @@ impl Settings {
         }
         if self.bridges {
             v.push("Bridges on".to_string());
+        }
+        if self.harbourmaster {
+            v.push("Harbourmaster on".to_string());
         }
         if self.speed {
             v.push("Speed mode".to_string());

@@ -1,5 +1,6 @@
 import { createContext, CSSProperties, Fragment, ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import {
+  AnchorIcon,
   Avatar,
   BankIcon,
   Chevron,
@@ -31,6 +32,8 @@ import {
   DEV_ALCHEMIST,
   DEV_VICTORY_POINT,
   friendlyRobberMaxVp,
+  HARBOURMASTER_MIN,
+  HARBOURMASTER_POINTS,
   ClockKind,
   GameView,
   lightTextColor,
@@ -467,6 +470,13 @@ function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settin
           Longest Road needs at least {settings.longest_road_min} roads in a row; Largest Army needs at least{' '}
           {settings.largest_army_min} knight{settings.largest_army_min === 1 ? '' : 's'}.
         </li>
+        {settings.harbourmaster && (
+          <li>
+            Harbourmaster is worth {pts(HARBOURMASTER_POINTS)}. A settlement on a harbour earns 1 harbour point and a city 2.
+            The first player to reach {HARBOURMASTER_MIN} harbour points takes the card, and anyone with more harbour points
+            than its holder takes it from them.
+          </li>
+        )}
         {settings.bridges && (
           <li>
             Bridges are roads over a narrow stretch of water between two land corners. A bridge uses one of your road pieces and
@@ -585,6 +595,12 @@ export function InfoDialog({ v, specs, onClose }: { v: GameView; specs: SettingS
         <span>Largest Army</span>
         <b>{holder(v.largest_army_holder)}</b>
       </div>
+      {v.settings.harbourmaster && (
+        <div className="cost-row">
+          <span>Harbourmaster</span>
+          <b>{holder(v.harbourmaster_holder)}</b>
+        </div>
+      )}
       <div className="cost-row">
         <span>Development cards left</span>
         <b>{v.deck_left}</b>
@@ -749,7 +765,14 @@ export function BankRow({ v }: { v: GameView }) {
   );
 }
 
-function Stat({ icon, n, held, title, slot }: { icon: ReactNode; n: number; held?: boolean; title: string; slot: 'a' | 'b' }) {
+/** The tooltip of a player's harbour points: what they are, and whether this player holds the Harbourmaster card. */
+export function harbourTitle(v: GameView, id: number): string {
+  return v.harbourmaster_holder === id
+    ? 'Harbourmaster: harbour points (1 for a settlement on a harbour, 2 for a city)'
+    : `Harbour points (1 for a settlement on a harbour, 2 for a city): ${HARBOURMASTER_MIN} take the Harbourmaster card`;
+}
+
+function Stat({ icon, n, held, title, slot }: { icon: ReactNode; n: number; held?: boolean; title: string; slot: 'a' | 'b' | 'c' }) {
   return (
     <span className={'stat stat-' + slot + (held ? ' held' : '')} title={title}>
       {icon}
@@ -834,6 +857,9 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
         <div className="prow-stats">
           <Stat slot="a" icon={<KnightsIcon />} n={p.knights} held={v.largest_army_holder === id} title={v.largest_army_holder === id ? 'Largest Army: knights played' : 'Knights played'} />
           <Stat slot="b" icon={<RoadLenIcon />} n={p.longest_road} held={v.longest_road_holder === id} title={v.longest_road_holder === id ? 'Longest Road: roads in a row' : 'Longest connected road'} />
+          {v.settings.harbourmaster && (
+            <Stat slot="c" icon={<AnchorIcon />} n={p.harbour_points} held={v.harbourmaster_holder === id} title={harbourTitle(v, id)} />
+          )}
         </div>
         <button className="chev" aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen(!open)}>
           <Chevron dir={open ? 'down' : 'left'} />
@@ -864,6 +890,12 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
             <div>
               <dt>Award</dt>
               <dd>Largest Army</dd>
+            </div>
+          )}
+          {v.harbourmaster_holder === id && (
+            <div>
+              <dt>Award</dt>
+              <dd>Harbourmaster</dd>
             </div>
           )}
         </dl>
@@ -1160,6 +1192,10 @@ function describe(e: LogEvent, v: GameView): ReactNode {
       return 'Nobody holds Longest Road now';
     case 'largest_army_taken':
       return ` takes Largest Army`;
+    case 'harbourmaster_taken':
+      return ` takes the Harbourmaster card with ${e.points} harbour points`;
+    case 'harbourmaster_lost':
+      return 'Nobody holds the Harbourmaster card now';
     case 'won':
       return ` wins with ${e.points} victory points!`;
     case 'timed_out':

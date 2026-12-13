@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.12]
+- new game rule **Harbourmaster** (off by default, in the lobby under Awards): each settlement on a harbour is 1 harbour point and each city on a harbour 2. The first player to reach 3 takes the Harbourmaster card, worth 2 points, and anyone with more harbour points than its holder steals it. Harbour points are shown beside each player's Longest Road and Largest Army, and bots play for the card
+
 ### [v2026.12.11]
 - map editor: tools for building big maps. A **Paint** brush fills the sea with hexes as you drag (sizes 1 to 6, one undo per stroke, and it can repaint hexes already there), and **Erase** takes them away the same way
 - map editor: select many hexes with a click, Shift-click, a box (**Box select**, or Shift-drag on the water), Ctrl+A or **Select all…** by terrain or mist; then move them all by dragging one, set their terrain, put them under mist, delete, copy, cut, flip, turn and stamp the copy down again as often as you like

@@ -100,6 +100,10 @@ pub enum LogEvent {
     LongestRoadTaken { player: PlayerId, roads: usize },
     LongestRoadLost,
     LargestArmyTaken { player: PlayerId, knights: u8 },
+    /// `player` took the Harbourmaster card (from whoever held it, if anyone) with `points` harbour points.
+    HarbourmasterTaken { player: PlayerId, points: usize },
+    /// Nobody holds the Harbourmaster card any more (lava took the holder below the minimum, or two players passed them at once).
+    HarbourmasterLost,
     Won { player: PlayerId, points: usize },
 
     // ---- timers -----------------------------------------------------------------------------

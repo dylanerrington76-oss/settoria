@@ -68,7 +68,7 @@ There are two kinds of message: **room messages** (joining and the lobby) and **
 | `{"type":"resync"}` | a seat that is sent patches | Asks for the whole view again, or in the lobby the maps and the whole lobby (see [Patches](#patches)). |
 | `{"type":"set_timer","mode"}` | host, lobby | `mode` is `very_fast`, `fast`, `normal` or `slow`. |
 | `{"type":"set_map","map"}` | host, lobby | `map` is the `id` of a map in the list the server sent in `maps`. An id the server doesn't have is refused and nothing changes. |
-| `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `starting_cities`, `bank_ratio`, `speed`, `variable_speed`, `speed_step_rolls`, `speed_roll_cap_secs`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
+| `{"type":"set_settings","settings"}` | host, lobby | `settings` is the whole object listed in [Rules](Rules.md#game-settings), using the field names of `Settings` in `src/game/settings.rs`: `points_to_win`, `discard_limit`, `variable_discard`, `discard_step_rolls`, `discard_limit_cap`, `alchemist`, `friendly_robber`, `bridges`, `harbourmaster`, `max_roads`, `max_cities`, `max_settlements`, `dev_cards`, `resource_max`, `settlement_points`, `city_points`, `longest_road_points`, `largest_army_points`, `vp_card_points`, `longest_road_min`, `largest_army_min`, `starting_settlements`, `starting_cities`, `bank_ratio`, `speed`, `variable_speed`, `speed_step_rolls`, `speed_roll_cap_secs`. An invalid object is refused with an `error`, and the lobby is sent again with the previous values. |
 | `{"type":"add_bot"}` | host, lobby | Seats a computer player, named at random from Bender, C-3PO, Multivac, Skynet, AM, Hal 9000, Data, GLaDOS, Marvin, WOPR, Josef K, Walter One and TARS, never one a person or another bot at the table already has. Refused when 15 seats are taken, bots included. |
 | `{"type":"remove_bot","seat"}` | host, lobby | `seat` is the bot's index in the lobby's `players`; refused if that seat is not a bot. |
 | `{"type":"start"}` | host, lobby | Starts the game. Refused with fewer than 2 seats, when the map doesn't take that many players, when the starting settlements and cities won't fit, or when the map can't be dealt. |
@@ -165,7 +165,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 
 | Field | Meaning |
 |---|---|
-| `you`, `players`, `order` | Your seat; one entry per player (name, color, `connected`, card counts, knights, pieces left, visible points `vp`, `longest_road`, `dice_income`); the seats in turn order. `vp_total`, `vp_breakdown` and `stats` are filled in only when the game is over; `stats` holds `dice_income`, `dice_by_resource` (the dice income split by resource: an array of five whole numbers in the order brick, lumber, ore, grain, wool, which add up to `dice_income`), `dev_cards_bought`, `trades`, `robber_gained`, `robber_lost`, `dice_discarded`, `blocked` (whole cards) and `luck` (cards, a number with up to two decimals, negative when unlucky). |
+| `you`, `players`, `order` | Your seat; one entry per player (name, color, `connected`, card counts, knights, pieces left, visible points `vp`, `longest_road`, `harbour_points` (always 0 unless `settings.harbourmaster`), `dice_income`); the seats in turn order. `vp_total`, `vp_breakdown` (`settlements`, `cities`, `dev_cards`, `largest_army`, `longest_road`, `harbourmaster`) and `stats` are filled in only when the game is over; `stats` holds `dice_income`, `dice_by_resource` (the dice income split by resource: an array of five whole numbers in the order brick, lumber, ore, grain, wool, which add up to `dice_income`), `dev_cards_bought`, `trades`, `robber_gained`, `robber_lost`, `dice_discarded`, `blocked` (whole cards) and `luck` (cards, a number with up to two decimals, negative when unlucky). |
 | `settings`, `timer_mode` | The rules of this game (with the bank and deck scaled for 5 to 15 players, see [Rules](Rules.md#five-to-fifteen-players)) and the timer mode. |
 | `board` | The board, in the short form below. **Only in a whole view**: a client that is sent patches gets it once. |
 | `phase` | `setup`, `roll`, `discard`, `move_robber`, `steal`, `volcano_pick`, `main`, `road_building` or `game_over`. |
@@ -184,7 +184,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | `lava`, `damaged` | Where the last lava flow went, `{hex, die, vertex}` (cleared by the next roll); the corners holding a settlement that is on loan after lava hit a city. |
 | `road_building_left` | Free roads still to place. |
 | `trades` | The [open offers](#open-trade-offers). |
-| `longest_road_holder`, `largest_army_holder`, `winner` | Seats, or `null`. |
+| `longest_road_holder`, `largest_army_holder`, `harbourmaster_holder`, `winner` | Seats, or `null` (`harbourmaster_holder` is always `null` unless `settings.harbourmaster`). |
 | `log`, `log_start` | The newest 25 [log events](#the-game-log) and the number of the first of them. |
 | `timer` | The running [countdown](#the-timer), or `null`. |
 
@@ -233,7 +233,7 @@ for the whole game, and a view carries the newest 25. They are defined in `src/l
 | Building and cards | `placed_settlement`, `placed_city`, `built_settlement`, `built_road`, `built_bridge`, `built_city`, `bought_dev_card`, `played_knight`, `played_road_building`, `played_year_of_plenty{player,first,second}`, `played_monopoly{player,resource,taken}`, `played_alchemist{player}` (followed by the `rolled` event with the chosen dice) |
 | Mist | `mist_lifted{player,hex,terrain,card}` (a road or bridge turned `hex` over; `card` is the resource it paid, or `null` for a desert, an empty bank, or a gold field or volcano whose free pick follows), `mist_picked{player,resource}` (that free pick) |
 | Trading | `bank_trade{player,give,get,ratio}`, `trade_proposed{player}`, `trade_completed{player,with}` |
-| Awards and the end | `longest_road_taken{player,roads}`, `longest_road_lost`, `largest_army_taken{player,knights}`, `won{player,points}` |
+| Awards and the end | `longest_road_taken{player,roads}`, `longest_road_lost`, `largest_army_taken{player,knights}`, `harbourmaster_taken{player,points}` (`points` are the harbour points that took it), `harbourmaster_lost` (nobody holds it any more), `won{player,points}` |
 | Timers | `timed_out{player,kind}` (`kind` as in the [timer](#the-timer)) |
 
 A game opens with `map_chosen`, unless it is the Standard map.

@@ -490,3 +490,44 @@ test('the log tells what a road found under the mist', () => {
   assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'fields', card: null }), /the bank had none left/);
   assert.match(text({ type: 'mist_picked', player: 0, resource: 2 }), /took a free .* for the hex they turned over/);
 });
+
+// ---------------------------------------------------------------- Harbourmaster
+
+test('Harbourmaster is a toggle in the Awards group, off in the standard rules', () => {
+  assert.equal(STANDARD.harbourmaster, false);
+  assert.match(settingsDifferences(STANDARD, { ...STANDARD, harbourmaster: true }, SETTING_SPECS)[0], /Harbourmaster on$/);
+  const html = text(renderToStaticMarkup(createElement(Lobby, { you: 0, players: people(3), timer: 'normal', settings: STANDARD, specs: SETTING_SPECS, host: true, maps: MAPS, map: 'standard', send() {}, ...{} })));
+  assert.ok(html.includes('Harbourmaster'), 'the lobby lists the rule');
+});
+
+test('with Harbourmaster on, each player shows harbour points and the card holder is named in the game info', () => {
+  const base = fixture('main').view;
+  const on = {
+    ...base,
+    settings: { ...STANDARD, harbourmaster: true },
+    harbourmaster_holder: 1,
+    players: base.players.map((p, i) => ({ ...p, harbour_points: [1, 4, 0, 2][i] })),
+  };
+  const game = renderToStaticMarkup(createElement(GameScreen, { v: on, specs: SETTING_SPECS, send() {} }));
+  assert.ok(game.includes('title="Harbourmaster: harbour points'), 'the holder\'s stat says it is the award');
+  assert.equal((game.match(/title="Harbour points \(/g) ?? []).length, 3, 'the others show their harbour points');
+  const info = text(renderToStaticMarkup(createElement(InfoDialog, { v: on, specs: SETTING_SPECS, onClose() {} })));
+  assert.ok(info.includes(`Harbourmaster ${on.players[1].name}`), 'the game info names the holder');
+  assert.match(info, /Harbourmaster is worth 2 points/);
+  // switched off, none of it is drawn
+  const off = { ...on, settings: STANDARD, harbourmaster_holder: null };
+  assert.ok(!renderToStaticMarkup(createElement(GameScreen, { v: off, specs: SETTING_SPECS, send() {} })).includes('Harbour points'));
+  const offInfo = renderToStaticMarkup(createElement(InfoDialog, { v: off, specs: SETTING_SPECS, onClose() {} }));
+  // (the rules list at the bottom has a Harbourmaster row of its own, saying Off; the holder row is the other one)
+  const rows = (html) => (html.match(/<span>Harbourmaster<\/span>/g) ?? []).length;
+  assert.equal(rows(offInfo), 1, 'no holder row');
+  assert.equal(rows(renderToStaticMarkup(createElement(InfoDialog, { v: on, specs: SETTING_SPECS, onClose() {} }))), 2, 'a holder row');
+  assert.ok(!text(offInfo).includes('Harbourmaster is worth'), 'no reminder');
+});
+
+test('the log says who takes the Harbourmaster card, and when nobody has it', () => {
+  const { view } = fixture('roll');
+  const line = (event) => renderToStaticMarkup(createElement(Log, { lines: [event], v: view })).replace(/<[^>]*>/g, '');
+  assert.match(line({ type: 'harbourmaster_taken', player: 0, points: 4 }), /takes the Harbourmaster card with 4 harbour points/);
+  assert.match(line({ type: 'harbourmaster_lost' }), /Nobody holds the Harbourmaster card now/);
+});

@@ -64,6 +64,10 @@ whoever has the most public points among the others.
 - **Main.** All the builds (settlement, city, road, bridge, development card) are listed with their value. An affordable
   one is scored at its value; one that is worth at least 30 and not yet affordable may be reached by a bank trade, scored
   as above. Development cards in hand are scored in the same units, below.
+- **Harbourmaster** (when the setting is on). A settlement on a harbour, or a city that replaces a settlement on one, is
+  worth the card's points on top of its usual score if the harbour point it adds would take the card (or claim it): that is,
+  if the bot would have at least 3 and more than anyone else. A starting city counts 2 harbour points. Nothing is added
+  when the bot already holds the card.
 - **Robber** after a 7 or a Knight: every legal hex is scored (see the table) and the best is taken. With Friendly Robber
   on, only the hexes the rules allow are considered.
 - **Discard.** One card at a time from the biggest pile beyond what the best build needs.

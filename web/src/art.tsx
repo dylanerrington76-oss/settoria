@@ -363,6 +363,21 @@ export function RoadLenIcon() {
   );
 }
 
+/** An anchor, for harbour points. Every part is a path with its own stroke, so the stylesheet can colour it gold while the award is held. */
+export function AnchorIcon() {
+  return (
+    <svg viewBox="0 0 40 36" className="stat-ico" aria-hidden="true">
+      <g fill="none" stroke="#c9c8c3" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16.6 6.5 a3.4 3.4 0 1 0 6.8 0 a3.4 3.4 0 1 0 -6.8 0" fill="none" />
+        <path d="M20 10 V31" fill="none" />
+        <path d="M14 15.5 H26" fill="none" />
+        <path d="M6.5 22.5 Q8.5 31 20 31 Q31.5 31 33.5 22.5" fill="none" />
+        <path d="M6.5 22.5 L4 26 M6.5 22.5 L10 25 M33.5 22.5 L36 26 M33.5 22.5 L30 25" fill="none" />
+      </g>
+    </svg>
+  );
+}
+
 export function BankIcon() {
   return (
     <svg viewBox="0 0 48 48" className="bank-ico" aria-hidden="true">

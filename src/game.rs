@@ -16,7 +16,7 @@
 //! | `volcano.rs` | volcanoes and gold: the free picks, the lava |
 //! | `mist.rs` | mist: hexes that start face down, and the free card a road earns by turning one over |
 //! | `trade.rs` | harbours, bank trades, offers between players |
-//! | `scoring.rs` | points, Longest Road, Largest Army, winning |
+//! | `scoring.rs` | points, Longest Road, Largest Army, Harbourmaster, winning |
 //! | `road_treewidth.rs` | the Longest Road search for games with many road pieces (`TREEWIDTH_MIN_ROADS` or more), by dynamic programming over a tree decomposition |
 //! | `clock.rs`, `timeout.rs` | the countdowns, and the move played for a player who ran out of time |
 //! | `player.rs` | colours, a player's hand and pieces, their stats |
@@ -50,6 +50,7 @@ pub use build::{COST_BRIDGE, COST_CITY, COST_ROAD, COST_SETTLEMENT};
 pub use clock::{ClockKind, TimerMode};
 pub use dev_cards::COST_DEV;
 pub use player::{PALETTE, palette_color};
+pub use scoring::{HARBOURMASTER_MIN, HARBOURMASTER_POINTS};
 pub use settings::{NumSetting, Settings, NUM_SETTINGS};
 pub use trade::Reply;
 pub use view::{GameView, LOG_WINDOW};
@@ -162,6 +163,8 @@ pub struct Game {
     /// `Game::invalidate_road_lens` for who must clear it.
     road_lens: RefCell<Option<PerPlayer<usize>>>,
     pub largest_army_holder: Option<PlayerId>,
+    /// Who holds the Harbourmaster card (only with `Settings::harbourmaster`; always `None` without it).
+    pub harbourmaster_holder: Option<PlayerId>,
     pub winner: Option<PlayerId>,
     pub log: Vec<LogEvent>,
     /// Events dropped off the front of `log` so far, so every event keeps a number that never changes.

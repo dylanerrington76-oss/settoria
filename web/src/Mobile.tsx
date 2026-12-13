@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { Avatar, Chevron, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
-import { BankRow, Log, WinBar } from './ui';
+import { AnchorIcon, Avatar, Chevron, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
+import { BankRow, harbourTitle, Log, WinBar } from './ui';
 import type { ZoomEdge } from './mapZoom';
 import { GameView, luminance, total } from './types';
 
@@ -174,6 +174,9 @@ function MobilePlayer({ v, id, pieces, below }: { v: GameView; id: number; piece
             <div className="m-stats">
               <Stat icon={<KnightsIcon />} n={p.knights} held={army} title={army ? 'Largest Army: knights played' : 'Knights played'} />
               <Stat icon={<RoadLenIcon />} n={p.longest_road} held={road} title={road ? 'Longest Road: roads in a row' : 'Longest connected road'} />
+              {v.settings.harbourmaster && (
+                <Stat icon={<AnchorIcon />} n={p.harbour_points} held={v.harbourmaster_holder === id} title={harbourTitle(v, id)} />
+              )}
             </div>
           </div>
           <WinBar v={v} id={id} className="m-win" />

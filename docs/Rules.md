@@ -238,10 +238,18 @@ of Road Building, Year of Plenty, Monopoly and Alchemist. Other deck sizes keep 
   the award is held by nobody until someone has the sole longest road. An opponent's settlement or city on a corner
   breaks a road at that corner.
 - **Largest Army** (2 points): at least **3** played Knights, and more than the current holder.
+- **Harbourmaster** (2 points, only with the [setting](#game-settings) on): every settlement on a harbour earns its owner
+  **1 harbour point** and every city on a harbour **2**. Either corner of any harbour, of any kind, counts, and a building
+  counts once even if two harbours share its corner. The first player to reach **3** harbour points takes the
+  Harbourmaster card, and anyone with **more** harbour points than the holder takes the card, and its 2 points, from them
+  (a tie leaves it where it is). It works like Longest Road otherwise: if the holder loses harbour points (lava
+  destroying a settlement or demoting a city on a harbour) and falls below 3, or two players pass them at once, the card
+  is held by nobody until one player is clearly ahead. Starting settlements and cities count too. The card and the harbour
+  points are public, and the harbour points are shown beside Longest Road and Largest Army.
 - **Winning**: the first player to have at least the points target (15 by default), counting hidden Victory Point
   cards, **on their own turn**, wins. Two players use the same rules unchanged.
 
-Point values, the minimum lengths and the points target are all [settings](#game-settings).
+Point values (except the Harbourmaster card's fixed 2 points and 3 harbour points), the minimum lengths and the points target are all [settings](#game-settings).
 
 ## Five to fifteen players
 
@@ -310,6 +318,7 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 | Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
 | Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
 | Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
+| Harbourmaster (`harbourmaster`) | off | on/off | Adds the Harbourmaster award (see [Awards and winning](#awards-and-winning)): 3 harbour points take a card worth 2 points. |
 
 Combinations that can't be played are refused too: starting settlements may not exceed max settlements,
 starting cities may not exceed max cities, starting settlements plus starting cities may not exceed max roads,
