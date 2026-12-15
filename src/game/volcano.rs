@@ -1,9 +1,14 @@
 //! Volcanoes and gold fields: the free picks when their number is rolled, and the lava that follows a volcano.
 //!
-//! Gold uses the same queue and the same `Phase::VolcanoPick` as a volcano; the only differences are that no lava
-//! flows afterwards (see `Game::advance_volcano`) and that its log events are `GoldPicked` and `GoldBlocked`.
+//! What a hex does here is read from its row in `TERRAIN_SPECS` (terrain.rs): `YieldKind::FreePick` says how many
+//! cards a building gets, `triggers_on` when, `post_roll_effect` what follows the picks of a roll and
+//! `robber_blocks_yield` and `robber_blocks_post_effect` what the robber stops. Gold uses the same queue and the same
+//! `Phase::VolcanoPick` as a volcano; it differs only in its row: no lava flows afterwards (see `Game::advance_volcano`).
+//! Its log events are `GoldPicked` and `GoldBlocked`: the two sets of events are named for the terrains there are, and a
+//! hex with free picks but no effect logs the gold way.
 
 use crate::log_event::{LavaEffect, LogEvent};
+use crate::terrain::{PostRollEffect, Trigger};
 use crate::types::{PlayerId, Res, Resource};
 use rand::Rng;
 use serde::Serialize;
@@ -20,17 +25,18 @@ pub struct Lava {
 }
 
 impl Game {
-    /// A non-7 was rolled: every volcano and every gold field carrying that number comes up, one after the
+    /// A non-7 was rolled: every hex carrying that number that has free picks or an effect to resolve
+    /// (`TerrainSpec::resolves_after_roll`: every volcano and gold field) comes up, one after the
     /// other. For each, the players with a building on it pick their free resources, and then (for a volcano
     /// only) the lava flows. A volcano with no building on it doesn't erupt at all (no lava, nothing in the
     /// log), and a gold field with no building on it is skipped. If no such hex has the number, or none of
     /// them is built on, nothing happens and the phase stays `Main`.
     ///
-    /// Gold uses the same queue and the same `Phase::VolcanoPick` as a volcano. The only differences are that no
-    /// lava flows afterwards (see `advance_volcano`) and that its log events are `GoldPicked` and `GoldBlocked`.
+    /// Gold uses the same queue and the same `Phase::VolcanoPick` as a volcano. The only differences are in its row of
+    /// the table: no lava flows afterwards (see `advance_volcano`) and its log events are `GoldPicked` and `GoldBlocked`.
     pub(super) fn start_volcanoes(&mut self, roll: u8) {
         self.volcano_queue = (0..self.board.hexes.len())
-            .filter(|&h| self.board.hexes[h].terrain.gives_free_pick() && self.board.hexes[h].number == Some(roll))
+            .filter(|&h| self.board.hexes[h].terrain.spec().resolves_after_roll() && self.board.hexes[h].number == Some(roll))
             .collect();
         self.volcano_active = None;
         self.volcano_picks.clear();
@@ -42,17 +48,29 @@ impl Game {
         self.board.hexes[hex].vertices.iter().any(|&v| self.buildings[v].is_some())
     }
 
-    /// Free picks a volcano owes: a settlement on it is one card, a city two, in turn order from the player
-    /// whose turn it is. Nothing is owed while the robber sits on it (he stops production, not eruptions).
-    fn volcano_owed(&self, hex: usize) -> Vec<(PlayerId, u8)> {
-        if hex == self.robber {
-            return vec![];
-        }
-        self.volcano_cards(hex)
+    /// Whether the robber is on `hex` and its terrain says that stops the hex's yield.
+    fn yield_blocked(&self, hex: usize) -> bool {
+        hex == self.robber && self.board.hexes[hex].terrain.spec().robber_blocks_yield
     }
 
-    /// The cards the buildings on `hex` are worth when its number comes up, whether or not the robber is on it.
-    fn volcano_cards(&self, hex: usize) -> Vec<(PlayerId, u8)> {
+    /// Whether `hex` is one of the free-pick hexes that has no effect after the picks (gold), which the log words as gold.
+    fn logs_as_gold(&self, hex: usize) -> bool {
+        self.board.hexes[hex].terrain.spec().post_roll_effect == PostRollEffect::None
+    }
+
+    /// Free picks a hex owes after a roll: `each` cards for a settlement on it, twice that for a city, in turn order from
+    /// the player whose turn it is. Nothing is owed while the robber sits on a hex whose row says he stops its yield (he
+    /// stops production, not eruptions).
+    fn volcano_owed(&self, hex: usize, each: u8) -> Vec<(PlayerId, u8)> {
+        if self.yield_blocked(hex) {
+            return vec![];
+        }
+        self.volcano_cards(hex, each)
+    }
+
+    /// The cards the buildings on `hex` are worth when its number comes up (`each` for a settlement, twice that for a
+    /// city), whether or not the robber is on it.
+    fn volcano_cards(&self, hex: usize, each: u8) -> Vec<(PlayerId, u8)> {
         let start = self.order.iter().position(|&x| x == self.current).unwrap_or(0);
         (0..self.n)
             .map(|i| self.order[(start + i) % self.n])
@@ -62,7 +80,7 @@ impl Game {
                     .iter()
                     .filter_map(|&v| self.buildings[v])
                     .filter(|b| b.owner == p)
-                    .map(|b| if b.city { 2 } else { 1 })
+                    .map(|b| each * if b.city { 2 } else { 1 })
                     .sum();
                 (cards > 0).then_some((p, cards))
             })
@@ -85,7 +103,12 @@ impl Game {
             if let Some(hex) = self.volcano_active.take() {
                 // (the volcanoes beside a starting settlement only give their card; they don't erupt. Neither
                 // does gold: it gives its card and that is all)
-                if !self.setup_pick && self.mist_pick.is_none() && self.board.hexes[hex].terrain.is_volcano() {
+                let spec = self.board.hexes[hex].terrain.spec();
+                if !self.setup_pick
+                    && self.mist_pick.is_none()
+                    && spec.post_roll_effect == PostRollEffect::LavaFlow
+                    && !(hex == self.robber && spec.robber_blocks_post_effect)
+                {
                     self.erupt(hex);
                 }
             }
@@ -105,10 +128,11 @@ impl Game {
             }
             let hex = self.volcano_queue.remove(0);
             if let Some(m) = self.mist_pick {
-                // A hex a road turned over: one free pick for whoever built the road. Nobody need be on the hex,
-                // and the robber can't be (it never goes to a hex under mist), and a volcano doesn't erupt.
+                // A hex a road turned over: the free pick of its row for whoever built the road. Nobody need be on
+                // the hex, and the robber can't be (it never goes to a hex under mist), and a volcano doesn't erupt.
                 self.volcano_active = Some(hex);
-                self.volcano_picks = vec![(m.player, 1)];
+                let each = self.board.hexes[hex].terrain.spec().pick_on(Trigger::MistReveal).unwrap_or(1);
+                self.volcano_picks = vec![(m.player, each)];
                 continue;
             }
             // A volcano nobody is on doesn't erupt. (This is checked as each one comes up, not when the dice
@@ -117,17 +141,20 @@ impl Game {
                 continue;
             }
             self.volcano_active = Some(hex);
+            let spec = self.board.hexes[hex].terrain.spec();
             if self.setup_pick {
-                let count = if self.setup_is_city() { 2 } else { 1 };
+                let each = spec.pick_on(Trigger::LastSetupSettlement).unwrap_or(1);
+                let count = each * if self.setup_is_city() { 2 } else { 1 };
                 self.volcano_picks = vec![(self.current, count)];
             } else {
-                self.volcano_picks = self.volcano_owed(hex);
-                if hex == self.robber {
+                let each = spec.pick_on(Trigger::Roll).unwrap_or(0);
+                self.volcano_picks = self.volcano_owed(hex, each);
+                if each > 0 && self.yield_blocked(hex) {
                     // What the robber cost the players on it: the picks they would have had.
-                    for (p, cards) in self.volcano_cards(hex) {
+                    for (p, cards) in self.volcano_cards(hex, each) {
                         self.players[p].stats.blocked += u32::from(cards);
                     }
-                    if self.board.hexes[hex].terrain.is_gold() {
+                    if self.logs_as_gold(hex) {
                         self.log(LogEvent::GoldBlocked { hex });
                     } else {
                         self.log(LogEvent::VolcanoBlocked { hex });
@@ -162,7 +189,7 @@ impl Game {
         if self.volcano_picks[0].1 == 0 {
             self.volcano_picks.remove(0);
         }
-        let from_gold = matches!(self.volcano_active, Some(h) if self.board.hexes[h].terrain.is_gold());
+        let from_gold = matches!(self.volcano_active, Some(h) if self.logs_as_gold(h));
         if self.mist_pick.is_some() {
             self.log(LogEvent::MistPicked { player: p, resource: r });
         } else if from_gold {

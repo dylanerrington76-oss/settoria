@@ -13,70 +13,11 @@ use crate::types::Resource;
 use crate::validate;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Terrain {
-    Hills,
-    Forest,
-    Mountains,
-    Fields,
-    Pasture,
-    Desert,
-    /// Produces no resource of its own. When its number is rolled, each player with a building on it
-    /// picks free resources and then the lava flows (see `Game::erupt`). It is a numbered hex that receives
-    /// the best available token (6/8 first, then 5/9, etc.) — see `deal_layout`.
-    Volcano,
-    /// Produces no resource of its own. When its number is rolled, each player with a building on it
-    /// picks free resources, just like at a volcano, but no lava flows: a building on gold is never at risk.
-    /// It is a numbered hex that receives the best available token, just like a volcano — see `deal_layout`.
-    Gold,
-}
-
-impl Terrain {
-    /// The name used in map files and messages.
-    pub fn name(self) -> &'static str {
-        match self {
-            Terrain::Forest => "forest",
-            Terrain::Hills => "hills",
-            Terrain::Mountains => "mountains",
-            Terrain::Fields => "fields",
-            Terrain::Pasture => "pasture",
-            Terrain::Desert => "desert",
-            Terrain::Volcano => "volcano",
-            Terrain::Gold => "gold",
-        }
-    }
-}
-
-impl Terrain {
-    pub fn resource(self) -> Option<Resource> {
-        match self {
-            Terrain::Hills => Some(Resource::Brick),
-            Terrain::Forest => Some(Resource::Lumber),
-            Terrain::Mountains => Some(Resource::Ore),
-            Terrain::Fields => Some(Resource::Grain),
-            Terrain::Pasture => Some(Resource::Wool),
-            Terrain::Desert | Terrain::Volcano | Terrain::Gold => None,
-        }
-    }
-
-    pub fn is_volcano(self) -> bool {
-        self == Terrain::Volcano
-    }
-
-    pub fn is_gold(self) -> bool {
-        self == Terrain::Gold
-    }
-
-    /// A hex that makes no resource of its own but gives its buildings a free card of their choice when its
-    /// number is rolled (see `Game::start_volcanoes`): a volcano or a gold field.
-    pub fn gives_free_pick(self) -> bool {
-        self.is_volcano() || self.is_gold()
-    }
-}
+pub use crate::terrain::Terrain;
+use crate::terrain::{SpotRule, TokenPriority};
 
 // `Hex`, `Vertex` and `Edge` are not `Serialize` on purpose: the browser is never sent them one by one. It is
 // sent a board in a short form (`impl Serialize for Board`, in board_wire.rs) and works out where the hexes are
@@ -210,7 +151,8 @@ pub struct Board {
     pub vertices: Vec<Vertex>,
     pub edges: Vec<Edge>,
     pub ports: Vec<Port>,
-    /// The hex the robber starts on: the map's `robber_start`, else a random desert.
+    /// The hex the robber starts on: the map's `robber_start`, else a random hex of a terrain the robber may start on
+    /// (`TerrainSpec::robber_start_eligible`: the desert). (Named for the desert, and so on the wire, for what it was.)
     pub desert: usize,
 }
 
@@ -436,14 +378,30 @@ fn deal_tokens<R: Rng>(
     Err(MapError::TokenPlacementFailed { attempts: DEAL_RESTARTS })
 }
 
-/// Where a desert from the terrain pool may go: a hex whose terrain is random and that has no number
-/// written on it (and, if the map asks, that doesn't touch a desert written into the map).
-pub(crate) fn desert_spots(def: &MapDef, coords: &[(i32, i32)]) -> Vec<usize> {
-    let fixed_deserts: Vec<usize> = (0..def.hexes.len()).filter(|&i| def.hexes[i].terrain == Slot::Fixed(Terrain::Desert)).collect();
+/// Where a hex of `terrain` from the terrain pool may go: a hex whose terrain is random and, for a terrain that has no
+/// number, that has no number written on it (and, if the terrain's `spot_rule` is `AvoidFixedSame` and the map asks, that
+/// doesn't touch a hex of that terrain written into the map).
+pub(crate) fn pool_spots(def: &MapDef, coords: &[(i32, i32)], terrain: Terrain) -> Vec<usize> {
+    let spec = terrain.spec();
+    let avoid: Vec<usize> = if spec.spot_rule == SpotRule::AvoidFixedSame && def.constraints.deserts_avoid_fixed_deserts {
+        (0..def.hexes.len()).filter(|&i| def.hexes[i].terrain == Slot::Fixed(terrain)).collect()
+    } else {
+        vec![]
+    };
     (0..def.hexes.len())
-        .filter(|&i| def.hexes[i].terrain.is_random() && !matches!(def.hexes[i].number, Slot::Fixed(_)))
-        .filter(|&i| !def.constraints.deserts_avoid_fixed_deserts || fixed_deserts.iter().all(|&d| hex_distance(coords[i], coords[d]) > 1))
+        .filter(|&i| def.hexes[i].terrain.is_random() && (spec.has_number || !matches!(def.hexes[i].number, Slot::Fixed(_))))
+        .filter(|&i| avoid.iter().all(|&d| hex_distance(coords[i], coords[d]) > 1))
         .collect()
+}
+
+/// The terrains that carry no number, in the order they are dealt (the order of `Terrain`).
+pub(crate) fn unnumbered_terrains() -> impl Iterator<Item = Terrain> {
+    Terrain::ALL.into_iter().filter(|t| !t.has_number())
+}
+
+/// How many hexes of `terrain` the map's terrain pool deals.
+pub(crate) fn pooled(def: &MapDef, terrain: Terrain) -> usize {
+    def.terrain_pool.get(&terrain).copied().unwrap_or(0) as usize
 }
 
 /// Number tokens grouped by probability tier in best-first order: 6 and 8 (5 pips), 5 and 9 (4 pips),
@@ -566,7 +524,8 @@ fn pick_priority_spots<R: Rng>(
 
 /// Deal terrain and number tokens to every hex of a map that has passed `validate::check_content`.
 ///
-/// Both volcanoes and gold fields are "priority hexes": any unnumbered volcano or gold hex receives the
+/// Terrains with `TokenPriority::BestAvailable` (volcanoes and gold fields) are "priority hexes": any of them
+/// that has no number written in the map receives the
 /// best available number token before the rest of the board is dealt, starting and alternating with
 /// 6 and 8, then 5 and 9, 4 and 10, 3 and 11, and 2 and 12. With `spread_tokens` on, if taking a
 /// token would clash with a neighbour, the next best non-clashing token is chosen instead. Priority
@@ -594,16 +553,18 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
     }
     // From here on the pool holds exactly `random_hexes.len()` (at most MAX_HEXES) terrains.
 
-    // Deserts from the pool go first, only where a number isn't written in and (if asked) away from
-    // the deserts written into the map.
-    let deserts_wanted = def.terrain_pool.get(&Terrain::Desert).copied().unwrap_or(0) as usize;
-    let mut spots = desert_spots(def, coords);
-    if spots.len() < deserts_wanted {
-        return Err(MapError::NotEnoughDesertSpots { wanted: deserts_wanted, available: spots.len() });
-    }
-    spots.shuffle(rng);
-    for &i in spots.iter().take(deserts_wanted) {
-        terrains[i] = Some(Terrain::Desert);
+    // The terrains that carry no number (the desert) from the pool go first, only where a number isn't written in
+    // and (if asked) where their `spot_rule` allows.
+    for terrain in unnumbered_terrains() {
+        let wanted = pooled(def, terrain);
+        let mut spots: Vec<usize> = pool_spots(def, coords, terrain).into_iter().filter(|&i| terrains[i].is_none()).collect();
+        if spots.len() < wanted {
+            return Err(MapError::NotEnoughSpots { terrain, wanted, available: spots.len() });
+        }
+        spots.shuffle(rng);
+        for &i in spots.iter().take(wanted) {
+            terrains[i] = Some(terrain);
+        }
     }
 
     // --- number tokens -------------------------------------------------------
@@ -613,10 +574,10 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
             fixed[i] = Some(v);
         }
     }
-    // Hexes still waiting for a token. A hex whose terrain is still open is not a desert (the deserts are
-    // all placed by now), so it needs one.
+    // Hexes still waiting for a token. A hex whose terrain is still open is not one that carries no number (those
+    // are all placed by now), so it needs one.
     let waiting = |fixed: &[Option<u8>], terrains: &[Option<Terrain>]| -> Vec<usize> {
-        (0..n).filter(|&i| terrains[i] != Some(Terrain::Desert) && fixed[i].is_none()).collect()
+        (0..n).filter(|&i| terrains[i].map_or(true, Terrain::has_number) && fixed[i].is_none()).collect()
     };
     let pool = pool_total(&def.token_pool);
     let needed = waiting(&fixed, &terrains).len();
@@ -626,9 +587,10 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
     let spread = def.constraints.spread_tokens;
 
     // --- priority terrains (volcanoes and gold) from the terrain pool --------
-    let mut priority_bag: Vec<Terrain> = [Terrain::Volcano, Terrain::Gold]
+    let mut priority_bag: Vec<Terrain> = Terrain::ALL
         .into_iter()
-        .flat_map(|t| std::iter::repeat(t).take(def.terrain_pool.get(&t).copied().unwrap_or(0) as usize))
+        .filter(|t| t.spec().token_priority == TokenPriority::BestAvailable)
+        .flat_map(|t| std::iter::repeat(t).take(pooled(def, t)))
         .collect();
     priority_bag.shuffle(rng);
     let priority_spots = pick_priority_spots(rng, adj, &fixed, &terrains, priority_bag.len(), spread);
@@ -640,7 +602,7 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
     let mut bag: Vec<Terrain> = def
         .terrain_pool
         .iter()
-        .filter(|(&t, _)| t != Terrain::Desert && !t.gives_free_pick())
+        .filter(|(&t, _)| t.has_number() && t.spec().token_priority != TokenPriority::BestAvailable)
         .flat_map(|(&t, &count)| std::iter::repeat(t).take(count as usize))
         .collect();
     bag.shuffle(rng);
@@ -656,7 +618,8 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
         .collect::<Result<_, _>>()?;
 
     // --- priority tokens (volcanoes and gold) then the rest ------------------
-    let mut priority_cells: Vec<usize> = (0..n).filter(|&i| terrains[i].gives_free_pick() && fixed[i].is_none()).collect();
+    let mut priority_cells: Vec<usize> =
+        (0..n).filter(|&i| terrains[i].spec().token_priority == TokenPriority::BestAvailable && fixed[i].is_none()).collect();
     let attempts = if priority_cells.is_empty() { 1 } else { DEAL_RESTARTS };
     let mut last_err = MapError::TokenPlacementFailed { attempts: DEAL_RESTARTS };
 
@@ -670,7 +633,7 @@ fn deal_layout<R: Rng>(def: &MapDef, coords: &[(i32, i32)], adj: &[HexNeighbors]
                 attempt_fixed[i] = Some(tok);
             }
         }
-        let cells: Vec<usize> = (0..n).filter(|&i| terrains[i] != Terrain::Desert && attempt_fixed[i].is_none()).collect();
+        let cells: Vec<usize> = (0..n).filter(|&i| terrains[i].has_number() && attempt_fixed[i].is_none()).collect();
         let tokens: Vec<u8> = left.iter().flat_map(|(&v, &count)| std::iter::repeat(v).take(count as usize)).collect();
         if tokens.len() != cells.len() {
             return Err(MapError::Internal("the token pool and the hexes waiting for one disagree"));
@@ -998,10 +961,10 @@ impl Board {
         let desert = match def.robber_start {
             Some(HexRef { q, r }) => *geo.at.get(&(q, r)).ok_or(MapError::RobberStartMissing { q, r })?,
             None => {
-                let deserts: Vec<usize> = (0..terrains.len()).filter(|&i| terrains[i] == Terrain::Desert).collect();
-                // The robber's hex is in plain sight, so a desert under mist is only picked when every desert is.
-                let open: Vec<usize> = deserts.iter().copied().filter(|&i| !def.hexes[i].mist).collect();
-                let from = if open.is_empty() { &deserts } else { &open };
+                let eligible: Vec<usize> = (0..terrains.len()).filter(|&i| terrains[i].spec().robber_start_eligible).collect();
+                // The robber's hex is in plain sight, so one under mist is only picked when every eligible hex is.
+                let open: Vec<usize> = eligible.iter().copied().filter(|&i| !def.hexes[i].mist).collect();
+                let from = if open.is_empty() { &eligible } else { &open };
                 *from.choose(rng).ok_or(MapError::NoRobberStart)?
             }
         };
@@ -1509,7 +1472,7 @@ mod tests {
         // a number on a written-in desert
         let mut d = flower();
         d.hexes[0].number = Slot::Fixed(6);
-        assert_eq!(err(&d), MapError::NumberOnDesert { q: 0, r: 0 });
+        assert_eq!(err(&d), MapError::NumberOnUnnumbered { q: 0, r: 0, terrain: Terrain::Desert });
 
         // no desert anywhere: the robber needs somewhere to start
         let mut d = flower();
@@ -1533,7 +1496,7 @@ mod tests {
             d.hexes[i].number = Slot::Fixed(3 + 6 * (i as u8 % 2)); // 9 and 3, alternating round the ring
         }
         d.token_pool = BTreeMap::from([(4, 1)]);
-        assert!(matches!(err(&d), MapError::NotEnoughDesertSpots { wanted: 2, available: 1 }));
+        assert!(matches!(err(&d), MapError::NotEnoughSpots { terrain: Terrain::Desert, wanted: 2, available: 1 }));
     }
 
     #[test]

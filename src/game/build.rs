@@ -1,6 +1,7 @@
 //! Building roads, bridges, settlements and cities, and what each costs.
 
 use crate::log_event::LogEvent;
+use crate::terrain::Trigger;
 use crate::types::{PlayerId, Res};
 use super::{Building, Game, Phase};
 
@@ -163,13 +164,14 @@ impl Game {
             let amount: u8 = if city { 2 } else { 1 };
             let hexes = self.board.vertices[v].hexes;
             for h in hexes {
-                if let Some(r) = self.board.hexes[h].terrain.resource() {
+                let spec = self.board.hexes[h].terrain.spec();
+                if let Some(r) = spec.fixed_on(Trigger::LastSetupSettlement) {
                     let take = amount.min(self.bank[r]);
                     if take > 0 {
                         self.bank[r] -= take;
                         self.players[p].hand[r] += take;
                     }
-                } else if self.board.hexes[h].terrain.gives_free_pick() {
+                } else if spec.pick_on(Trigger::LastSetupSettlement).is_some() {
                     volcanoes.push(h);
                 }
             }

@@ -20,13 +20,14 @@
 //
 // Everything the server checks that can be checked here is checked here as well (`checkMap`, which follows
 // src/validate.rs), so a map that is offered for download is one the lobby will accept.
+import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
 import type { Terrain } from './types';
 import { MAX_PLAYERS, MIN_PLAYERS } from './types';
 
 export type PortKind = 'any' | 'brick' | 'lumber' | 'ore' | 'grain' | 'wool';
 
 /**
- * A land hex. `terrain` null = dealt at random; `number` null = dealt at random (a desert never has one). `mist`: the hex
+ * A land hex. `terrain` null = dealt at random; `number` null = dealt at random (a terrain without a number, the desert, never has one). `mist`: the hex
  * starts face down in the game, so nobody knows what it is until a road or bridge reaches one of its corners (left out when not).
  */
 export interface EdHex {
@@ -77,7 +78,10 @@ export interface Meta {
 }
 
 export const PORT_KINDS: PortKind[] = ['any', 'brick', 'lumber', 'ore', 'grain', 'wool'];
-export const TERRAINS: Terrain[] = ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold'];
+/** Every terrain a map can use, in the order of a map file's `terrain_pool` (the server's table of terrains: terrainSpecs.ts). */
+export const terrainKeys = (): Terrain[] => terrainSpecs().map((s) => s.key);
+/** Whether the robber may start on a hex of this terrain (`robber_start_eligible`), which is what a map with none must say where it starts for. */
+const robberMayStart = (t: Terrain): boolean => terrainSpec(t).robber_start_eligible;
 /** The order in which leftover hexes go to resources when the pool can't be split evenly (as in Standard). */
 const SPARE_ORDER: Terrain[] = ['forest', 'fields', 'pasture', 'hills', 'mountains'];
 /** The 18 tokens of the standard board, in the order they are handed out when a map has fewer (or more). */
@@ -369,16 +373,16 @@ function coastRings(hexes: EdHex[]): Spot[][] {
 
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
-/** How many hexes get a random terrain, and how many deserts there can be among them. */
+/** How many hexes get a random terrain, and how many hexes without a number (deserts) there can be among them. */
 function counts(layout: Layout) {
   const wild = layout.hexes.filter((h) => h.terrain === null);
-  const fixedDeserts = layout.hexes.filter((h) => h.terrain === 'desert').length;
-  const fixedProducing = layout.hexes.filter((h) => h.terrain !== null && h.terrain !== 'desert');
+  const fixedUnnumbered = layout.hexes.filter((h) => h.terrain !== null && !hasNumber(h.terrain)).length;
+  const fixedProducing = layout.hexes.filter((h) => h.terrain !== null && hasNumber(h.terrain));
   /** Hexes a dealt desert may go on: random terrain and no number written on them. */
   const spots = wild.filter((h) => h.number === null).length;
   return {
     wild: wild.length,
-    fixedDeserts,
+    fixedUnnumbered,
     fixedProducing: fixedProducing.length,
     spots,
     waitingFixed: fixedProducing.filter((h) => h.number === null).length,
@@ -395,8 +399,13 @@ export function maxRandomDeserts(layout: Layout) {
 /** One desert for a map without any, a few more for a very big one; none if the player placed their own. */
 function autoRandomDeserts(layout: Layout) {
   const c = counts(layout);
-  if (c.wild === 0 || c.fixedDeserts > 0) return 0;
+  if (c.wild === 0 || c.fixedUnnumbered > 0) return 0;
   return Math.min(maxRandomDeserts(layout), Math.max(1, Math.round(c.wild / 19)));
+}
+
+/** Whether some hex of the map can be the robber's start: a hex written in, or one the pool deals, of a terrain the robber may start on. */
+function robberHasAStart(layout: Layout, pools: Pools): boolean {
+  return layout.hexes.some((h) => h.terrain !== null && robberMayStart(h.terrain)) || Object.entries(pools.terrain).some(([t, n]) => (n ?? 0) > 0 && robberMayStart(t as Terrain));
 }
 
 export interface Pools {
@@ -453,7 +462,8 @@ export function planPools(layout: Layout, meta: Meta): Pools {
     const want = meta.randomDeserts === null ? autoRandomDeserts(layout) : meta.randomDeserts;
     terrain = terrainPool(c.wild, Math.max(0, Math.min(want, maxRandomDeserts(layout))));
   }
-  const deserts = terrain.desert ?? 0;
+  // Hexes the pool deals that carry no number (the deserts): they take no token.
+  const deserts = Object.entries(terrain).reduce((n, [t, count]) => (hasNumber(t as Terrain) ? n : n + (count ?? 0)), 0);
   const tokenHexes = c.waitingFixed + c.waitingRandom - Math.min(deserts, c.waitingRandom);
   const tokens = im && sum(im.tokenPool) === tokenHexes && (keepOwn || meta.randomDeserts === null) ? { ...im.tokenPool } : tokenPool(tokenHexes);
   const wildPorts = layout.ports.filter((p) => p.kind === null).length;
@@ -494,13 +504,13 @@ export function buildMapFile(layout: Layout, meta: Meta): { [k: string]: Json } 
   file.hexes = layout.hexes.map((h) => {
     const o: { [k: string]: Json } = { q: h.q, r: h.r };
     if (h.terrain !== null) o.terrain = h.terrain;
-    if (h.number !== null && h.terrain !== 'desert') o.number = h.number;
+    if (h.number !== null && hasNumber(h.terrain)) o.number = h.number;
     if (h.mist) o.mist = true;
     return o;
   });
   const ordered = <T extends string>(keys: readonly T[], pool: Partial<Record<T, number>>) =>
     Object.fromEntries(keys.filter((k) => (pool[k] ?? 0) > 0).map((k) => [k, pool[k]!]));
-  file.terrain_pool = ordered(TERRAINS, pools.terrain);
+  file.terrain_pool = ordered(terrainKeys(), pools.terrain);
   file.token_pool = Object.fromEntries(
     Object.keys(pools.tokens)
       .map(Number)
@@ -521,8 +531,8 @@ export function buildMapFile(layout: Layout, meta: Meta): { [k: string]: Json } 
   const here = (q: number, r: number) => layout.hexes.some((h) => h.q === q && h.r === r);
   if (im?.robberStart && here(im.robberStart.q, im.robberStart.r)) {
     file.robber_start = { q: im.robberStart.q, r: im.robberStart.r };
-  } else if (layout.hexes.length && counts(layout).fixedDeserts + pools.deserts === 0) {
-    // No desert anywhere for the robber to start on, so the file has to say where.
+  } else if (layout.hexes.length && !robberHasAStart(layout, pools)) {
+    // No hex anywhere for the robber to start on (no desert), so the file has to say where.
     const mid = centroid(layout.hexes);
     const near = [...layout.hexes].sort((a, b) => hexDistance(a, mid) - hexDistance(b, mid))[0];
     file.robber_start = { q: near.q, r: near.r };
@@ -609,7 +619,7 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
 
   const pools = planPools(layout, meta);
   const c = counts(layout);
-  const desertTotal = c.fixedDeserts + pools.deserts;
+  const desertTotal = c.fixedUnnumbered + pools.deserts;
   if (hexes.length - desertTotal <= 0) issues.push({ level: 'error', text: 'Every hex is a desert, so nothing would ever be produced. Add a striped hex.' });
 
   if ((meta.imported?.constraints?.spread_tokens ?? true) !== false) {
@@ -617,14 +627,14 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
       for (let j = i + 1; j < hexes.length; j++) {
         const a = hexes[i];
         const b = hexes[j];
-        if (a.number !== null && b.number !== null && a.terrain !== 'desert' && b.terrain !== 'desert' && hexDistance(a, b) === 1 && clash(a.number, b.number)) {
+        if (a.number !== null && b.number !== null && hasNumber(a.terrain) && hasNumber(b.terrain) && hexDistance(a, b) === 1 && clash(a.number, b.number)) {
           issues.push({ level: 'error', text: `Touching hexes (${a.q}, ${a.r}) and (${b.q}, ${b.r}) have fixed numbers that are not allowed to touch.` });
         }
       }
     }
     // A volcano is always a 6 or 8, whatever number it is given, so it clashes with any 6 or 8 it touches
     // (`VolcanoTouchesHot` in src/validate.rs). Two written-in 6/8s that touch are reported just above.
-    const writtenHot = (h: EdHex) => h.terrain !== 'desert' && h.number !== null && isHot(h.number);
+    const writtenHot = (h: EdHex) => hasNumber(h.terrain) && h.number !== null && isHot(h.number);
     const willBeHot = (h: EdHex) => h.terrain === 'volcano' || writtenHot(h);
     const reported = new Set<EdHex>();
     for (let i = 0; i < hexes.length; i++) {
@@ -681,7 +691,7 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
         }
       }
     }
-    if (island.every((i) => hexes[i].terrain === 'desert')) {
+    if (island.every((i) => hexes[i].terrain !== null && !hasNumber(hexes[i].terrain))) {
       issues.push({ level: 'warning', text: `The island near (${hexes[s].q}, ${hexes[s].r}) has ${island.length} hexes and all of them are desert.` });
     }
   }
@@ -743,7 +753,7 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
     seen.add(cellKey(h.q, h.r));
     let terrain: Terrain | null = null;
     if (h.terrain !== undefined && h.terrain !== '?') {
-      if (typeof h.terrain !== 'string' || !TERRAINS.includes(h.terrain as Terrain)) return errors.push(`${where} (${h.q}, ${h.r}) has an unknown terrain ${JSON.stringify(h.terrain)}.`);
+      if (typeof h.terrain !== 'string' || !terrainKeys().includes(h.terrain as Terrain)) return errors.push(`${where} (${h.q}, ${h.r}) has an unknown terrain ${JSON.stringify(h.terrain)}.`);
       terrain = h.terrain as Terrain;
     }
     let number: number | null = null;
@@ -751,8 +761,8 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
       if (!isInt(h.number) || h.number < 2 || h.number > 12 || h.number === 7) return errors.push(`${where} (${h.q}, ${h.r}) has number ${JSON.stringify(h.number)}, but tokens are 2 to 12 except 7.`);
       number = h.number;
     }
-    if (terrain === 'desert' && number !== null) {
-      notes.push(`The desert at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
+    if (terrain !== null && !hasNumber(terrain) && number !== null) {
+      notes.push(`The ${terrainSpec(terrain).name} at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
       number = null;
     }
     let mist = false;
@@ -842,7 +852,7 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
           }
         : null,
       recommendedSettings: isObj(raw.recommended_settings) ? raw.recommended_settings : null,
-      terrainPool: readPool<Terrain>(raw.terrain_pool, (k) => TERRAINS.includes(k as Terrain)),
+      terrainPool: readPool<Terrain>(raw.terrain_pool, (k) => terrainKeys().includes(k as Terrain)),
       tokenPool: readPool<string>(raw.token_pool, (k) => /^\d+$/.test(k) && +k >= 2 && +k <= 12 && +k !== 7) as Record<string, number>,
       portPool,
     },

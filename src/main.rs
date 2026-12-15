@@ -10,6 +10,7 @@ mod map_loader;
 mod maps;
 mod patch;
 mod rooms;
+mod terrain;
 mod types;
 mod validate;
 
@@ -32,6 +33,7 @@ use log_event::LogEvent;
 use maps::SharedMaps;
 use rand::Rng;
 use rooms::{CreateError, RoomCode, Table};
+use terrain::{TerrainSpec, TERRAIN_SPECS};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -147,6 +149,11 @@ enum ServerMsg<'a> {
     /// The table of numeric settings (`NUM_SETTINGS`). Sent to everyone who joins or rejoins, right after `maps`, so a
     /// seat that comes back to a game in progress (and is never sent a lobby) can still label the rules. The lobby carries it too.
     SettingSpecs { specs: &'static [NumSetting] },
+    /// The table of terrains (`TERRAIN_SPECS`): what each is called, the colors it is drawn in, whether it has a number
+    /// and what resource it makes, and the reminder for it. Sent right after `setting_specs`, to the same connections and for
+    /// the same reason: a seat that comes back to a game in progress is sent no lobby, and the board and the log are drawn
+    /// and worded from it. It never changes, and is not part of a lobby.
+    TerrainSpecs { specs: &'static [TerrainSpec] },
     /// The whole view, board and log included. A seat that asked for patches is sent one first (`seq` 0) and
     /// again whenever it asks (`resync`) or reconnects; it counts the patches after it from there. A seat that
     /// didn't ask is sent one each time, with no `seq`.
@@ -454,9 +461,11 @@ impl Room {
         send(tx, &ServerMsg::Maps { maps: &maps::infos(&self.maps) });
     }
 
-    /// Tell one connection the table of numeric settings (see `ServerMsg::SettingSpecs`).
+    /// Tell one connection the table of numeric settings and the table of terrains (see `ServerMsg::SettingSpecs` and
+    /// `ServerMsg::TerrainSpecs`).
     fn send_specs(&self, tx: &Tx) {
         send(tx, &ServerMsg::SettingSpecs { specs: NUM_SETTINGS });
+        send(tx, &ServerMsg::TerrainSpecs { specs: TERRAIN_SPECS });
     }
 
     /// Tell everyone at the table about a map that has just been added, whether they are in the lobby or in a game:
@@ -1400,7 +1409,7 @@ mod tests {
     fn the_maps_are_sent_once_when_a_player_joins_and_the_lobby_does_not_carry_them() {
         let mut room = Room::default();
         let (mut ada, heard) = join_and_hear(&mut room, "Ada", false);
-        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "lobby"]);
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "terrain_specs", "lobby"]);
         let maps = &heard[1]["maps"];
         assert_eq!(ids(maps), builtin::ids_then(&[]));
         let earth = &maps[1];
@@ -1412,14 +1421,16 @@ mod tests {
         assert_eq!(usa["name"], "USA");
         assert_eq!((usa["hexes"].as_u64(), usa["players_min"].as_u64(), usa["players_max"].as_u64()), (Some(140), Some(2), Some(15)));
         assert_eq!(usa["builtin"], true);
-        let lobby = &heard[3];
+        let lobby = &heard[4];
         assert_eq!(lobby["map"], "standard");
         assert_eq!(lobby["setting_specs"], heard[2]["specs"], "the lobby carries the same table the seat was sent after welcome");
+        assert!(lobby.get("terrain_specs").is_none(), "the table of terrains is sent once, apart from the lobby");
+        assert_eq!(heard[3]["specs"], serde_json::to_value(TERRAIN_SPECS).unwrap());
         assert!(lobby.get("maps").is_none(), "the lobby names the chosen map and nothing more of them");
 
         // Every change to the lobby after that is sent without them, to a seat that asks for patches and to one that doesn't.
         let (mut bo, heard) = join_and_hear(&mut room, "Bo", true);
-        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "lobby"], "a seat that asks for patches is sent the maps, the table of settings and a whole lobby to begin with");
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "terrain_specs", "lobby"], "a seat that asks for patches is sent the maps, the table of settings and a whole lobby to begin with");
         ada.heard();
         for message in [json!({ "type": "set_timer", "mode": "fast" }), json!({ "type": "set_map", "map": "earth" }), json!({ "type": "add_bot" })] {
             ada.say(&mut room, message);
@@ -1436,7 +1447,7 @@ mod tests {
         let token = c[1].token.clone().unwrap();
         let mut again = Client::new();
         again.say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
-        assert_eq!(kinds(&again.heard()), ["welcome", "maps", "setting_specs", "lobby"]);
+        assert_eq!(kinds(&again.heard()), ["welcome", "maps", "setting_specs", "terrain_specs", "lobby"]);
     }
 
     #[test]
@@ -1447,10 +1458,16 @@ mod tests {
         let mut again = Client::new();
         again.say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
         let heard = again.heard();
-        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "game"], "{heard:?}");
+        assert_eq!(kinds(&heard), ["welcome", "maps", "setting_specs", "terrain_specs", "game"], "{heard:?}");
         let specs = heard[2]["specs"].as_array().expect("the table");
         assert_eq!(specs.len(), game::NUM_SETTINGS.len());
         assert_eq!(specs[0], json!({ "key": "points_to_win", "label": "Points to win", "default": 15, "min": 3, "max": 99, "group": "Winning" }));
+        // ... and the table of terrains, which the board is drawn from, one row for each.
+        let terrains = heard[3]["specs"].as_array().expect("the table of terrains");
+        assert_eq!(terrains.len(), terrain::Terrain::ALL.len());
+        let desert = terrains.iter().find(|t| t["key"] == "desert").expect("a row for the desert");
+        assert_eq!((&desert["has_number"], &desert["resource"], &desert["article_name"]), (&json!(false), &Value::Null, &json!("a desert")));
+        assert_eq!(terrains.iter().find(|t| t["key"] == "hills").unwrap()["resource"], 0);
     }
 
     /// What a client that asks for patches does with a lobby message (web/src/useGame.ts does the same).
@@ -2757,9 +2774,9 @@ mod tests {
         let app = app();
         let (mut ada, code, room) = open(&app, "Ada");
         let heard = ada.heard();
-        assert_eq!(kinds(&heard), ["room_created", "welcome", "maps", "setting_specs", "lobby"], "{heard:?}");
+        assert_eq!(kinds(&heard), ["room_created", "welcome", "maps", "setting_specs", "terrain_specs", "lobby"], "{heard:?}");
         assert_eq!(heard[0]["code"], code.as_str());
-        assert_eq!(heard[4]["you"], 0, "whoever creates the room is the host");
+        assert_eq!(heard[5]["you"], 0, "whoever creates the room is the host");
         assert_eq!(code.as_str().len(), 4);
         assert_eq!(room.lock().unwrap().seats.len(), 1);
         // anyone with the code finds it, however it was typed

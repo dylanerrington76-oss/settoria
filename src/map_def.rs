@@ -141,7 +141,7 @@ pub struct HexDef {
     pub r: i32,
     #[serde(default = "Slot::random", skip_serializing_if = "Slot::is_random")]
     pub terrain: Slot<Terrain>,
-    /// A fixed token (2-12, not 7), or random. A desert never has one, whatever this says.
+    /// A fixed token (2-12, not 7), or random. A hex of a terrain with no number (the desert) never has one, whatever this says.
     #[serde(default = "Slot::random", skip_serializing_if = "Slot::is_random")]
     pub number: Slot<u8>,
     /// Face down: nobody sees what this hex is (or its token) until a road or bridge reaches one of its corners, and no
@@ -243,7 +243,8 @@ impl Default for PlayerRange {
 pub struct Constraints {
     /// No two touching hexes share a number, and no 6/8 touches another 6/8 (default: on).
     pub spread_tokens: bool,
-    /// Deserts dealt from the terrain pool never touch a desert written into the map.
+    /// Hexes dealt from the terrain pool never touch a hex of the same terrain written into the map, for each terrain whose
+    /// `spot_rule` is `AvoidFixedSame` (the desert: hence the name, kept for the map files).
     pub deserts_avoid_fixed_deserts: bool,
 }
 
@@ -346,8 +347,10 @@ pub enum MapError {
     TokenPoolMismatch { needed: usize, pool: u64 },
     /// `at` is the hex it was written on, or `None` when it is in `token_pool`.
     InvalidToken { value: u8, at: Option<(i32, i32)> },
-    NumberOnDesert { q: i32, r: i32 },
-    NotEnoughDesertSpots { wanted: usize, available: usize },
+    /// A number is written on a hex of a terrain that has none (`TerrainSpec::has_number`): the desert.
+    NumberOnUnnumbered { q: i32, r: i32, terrain: Terrain },
+    /// The terrain pool holds `wanted` hexes of a terrain that carries no number, but only `available` hexes can take one.
+    NotEnoughSpots { terrain: Terrain, wanted: usize, available: usize },
     FixedTokensClash { a: (i32, i32), b: (i32, i32) },
     TokenPlacementFailed { attempts: usize },
     PortHexMissing { q: i32, r: i32 },
@@ -387,8 +390,8 @@ impl fmt::Display for MapError {
             TokenPoolMismatch { needed, pool } => write!(f, "{needed} hexes need a random number token, but token_pool holds {pool}"),
             InvalidToken { value, at: Some((q, r)) } => write!(f, "hex ({q}, {r}) has number {value}, but tokens are 2 to 12 except 7"),
             InvalidToken { value, at: None } => write!(f, "token_pool has number {value}, but tokens are 2 to 12 except 7"),
-            NumberOnDesert { q, r } => write!(f, "hex ({q}, {r}) is a desert, so it cannot have a number"),
-            NotEnoughDesertSpots { wanted, available } => write!(f, "terrain_pool has {wanted} deserts to place, but only {available} hexes can take one"),
+            NumberOnUnnumbered { q, r, terrain } => write!(f, "hex ({q}, {r}) is {}, so it cannot have a number", terrain.spec().article_name),
+            NotEnoughSpots { terrain, wanted, available } => write!(f, "terrain_pool has {wanted} {} hexes to place, but only {available} hexes can take one", terrain.name()),
             FixedTokensClash { a, b } => write!(f, "touching hexes ({}, {}) and ({}, {}) have fixed numbers that are not allowed to touch", a.0, a.1, b.0, b.1),
             TokenPlacementFailed { attempts } => write!(f, "could not spread the number tokens out after {attempts} attempts; the token pool may be impossible on this layout"),
             PortHexMissing { q, r } => write!(f, "a harbour is on hex ({q}, {r}), which is not part of the map"),

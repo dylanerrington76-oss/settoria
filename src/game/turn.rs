@@ -1,6 +1,7 @@
 //! The turn cycle: whose turn it is, rolling the dice, production, and ending the turn.
 
 use crate::log_event::LogEvent;
+use crate::terrain::Trigger;
 use crate::types::{DevCard, PerPlayer, PlayerId, Res, Resource};
 use rand::Rng;
 use std::time::Duration;
@@ -137,7 +138,8 @@ impl Game {
             return;
         }
         for (hi, hex) in self.board.hexes.iter().enumerate() {
-            if hi == self.robber || !(hex.terrain.resource().is_some() || hex.terrain.gives_free_pick()) {
+            let spec = hex.terrain.spec();
+            if (hi == self.robber && spec.robber_blocks_yield) || (spec.fixed_on(Trigger::Roll).is_none() && spec.pick_on(Trigger::Roll).is_none()) {
                 continue;
             }
             let Some(number) = hex.number else { continue };
@@ -176,11 +178,12 @@ impl Game {
             if hex.number != Some(roll) {
                 continue;
             }
-            let Some(r) = hex.terrain.resource() else { continue };
+            let spec = hex.terrain.spec();
+            let Some(r) = spec.fixed_on(Trigger::Roll) else { continue };
             for &v in &hex.vertices {
                 if let Some(b) = self.buildings[v] {
                     let cards: u32 = if b.city { 2 } else { 1 };
-                    if hi == self.robber {
+                    if hi == self.robber && spec.robber_blocks_yield {
                         // The robber stops the hex paying: those cards are what it cost the owner.
                         blocked[b.owner] += cards;
                     } else {

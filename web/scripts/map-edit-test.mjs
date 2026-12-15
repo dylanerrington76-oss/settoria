@@ -19,7 +19,7 @@ const result = await build({
   build: {
     ssr: true,
     write: false,
-    rollupOptions: { input: { mapEdit: resolve(root, 'src/mapEdit.ts'), mapModel: resolve(root, 'src/mapModel.ts') }, output: { format: 'es', entryFileNames: '[name].mjs', chunkFileNames: '[name]-[hash].mjs' } },
+    rollupOptions: { input: { mapEdit: resolve(root, 'src/mapEdit.ts'), mapModel: resolve(root, 'src/mapModel.ts'), terrainSpecs: resolve(root, 'src/terrainSpecs.ts') }, output: { format: 'es', entryFileNames: '[name].mjs', chunkFileNames: '[name]-[hash].mjs' } },
   },
 });
 const outputs = (Array.isArray(result) ? result[0] : result).output;
@@ -29,6 +29,7 @@ for (const o of outputs) if (o.type === 'chunk') writeFileSync(resolve(dir, o.fi
 
 const E = await import(pathToFileURL(resolve(dir, 'mapEdit.mjs')).href);
 const M = await import(pathToFileURL(resolve(dir, 'mapModel.mjs')).href);
+const T = await import(pathToFileURL(resolve(dir, 'terrainSpecs.mjs')).href);
 const { STEPS, hexDistance, cellKey } = M;
 
 const hex = (id, q, r, extra = {}) => ({ id, q, r, terrain: null, number: null, ...extra });
@@ -350,4 +351,63 @@ test('a stamped harbour that ends up covered by a neighbour is dropped and count
   assert.ok(r.ok);
   assert.equal(r.removedPorts, 2);
   assert.equal(r.layout.ports.length, 0);
+});
+
+// ------------------------------------------------------------------------------ the table of terrains
+
+/** A made-up terrain with no number, like the desert but not the desert: what the server's table would say of an oasis. */
+const OASIS = {
+  key: 'oasis', name: 'oasis', article_name: 'an oasis', has_number: false, robber_start_eligible: true, resource: null, free_pick: false,
+  palette: { center: '#00aa99', edge: '#008877', border: '#006655', hi: '#44ddcc' }, glyph: null, reminder: null,
+};
+/** Run `body` with the table of terrains the server would send if it had an oasis, and put the table back after. */
+const withOasis = (body) => {
+  const was = T.terrainSpecs();
+  T.setTerrainSpecs([...was, OASIS]);
+  try {
+    return body();
+  } finally {
+    T.setTerrainSpecs(was);
+  }
+};
+
+test('which hexes carry a number is the table\'s say: only the desert is without one until the table says otherwise', () => {
+  assert.deepEqual(T.terrainSpecs().filter((s) => !s.has_number).map((s) => s.key), ['desert']);
+  assert.deepEqual(M.terrainKeys(), ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold']);
+  assert.equal(T.hasNumber(null), true, 'a hex whose terrain is open is not one that is known to have none');
+});
+
+test('a terrain the server says has no number is treated as the desert is: no token, none written to the file, no robber problem', () => {
+  withOasis(() => {
+    const l = { hexes: [hex(1, 0, 0, { terrain: 'forest', number: 8 }), hex(2, 1, 0, { terrain: 'oasis' }), hex(3, 0, 1, { terrain: 'gold', number: 6 })], ports: [] };
+    // painting or setting it takes the number off, as it does for a desert
+    const r = E.setTerrainOf(l, ids(1), 'oasis');
+    assert.equal(r.hexes[0].number, null);
+    assert.equal(E.paintCells(l, E.brushCells({ q: 0, r: 0 }, 1), 'oasis', true, counter()).layout.hexes[0].number, null);
+    // the map file says no number for it, even if the editor was holding one, and lists it in the pool in the table's order
+    const held = { ...l, hexes: [{ ...l.hexes[0], terrain: 'oasis', number: 8 }, ...l.hexes.slice(1)] };
+    const file = M.buildMapFile(held, M.defaultMeta());
+    assert.equal(file.hexes[0].number, undefined);
+    assert.equal(file.hexes[2].number, 6);
+    // it is somewhere the robber may start, so the file doesn't have to say where he starts
+    assert.equal(file.robber_start, undefined);
+    // and a file with a number on it is read with the number dropped, saying which terrain it was
+    const text = JSON.stringify({ version: 1, name: 'x', players: { min: 2, max: 4 }, hexes: [{ q: 0, r: 0, terrain: 'oasis', number: 8 }] });
+    const parsed = M.parseMapJson(text);
+    assert.equal(parsed.layout.hexes[0].number, null);
+    assert.ok(parsed.notes.some((n) => /The oasis at \(0, 0\) had a number on it/.test(n)), parsed.notes.join('|'));
+  });
+  // without the row, the same file's terrain is unknown, as it was
+  const unknown = M.parseMapJson(JSON.stringify({ version: 1, name: 'x', players: { min: 2, max: 4 }, hexes: [{ q: 0, r: 0, terrain: 'oasis' }] }));
+  assert.ok(unknown.errors.some((e) => /unknown terrain "oasis"/.test(e)));
+});
+
+test('a map of hexes without numbers is "every hex a desert", and an island of them a warning, whichever terrain they are', () => {
+  withOasis(() => {
+    const l = { hexes: [hex(1, 0, 0, { terrain: 'oasis' }), hex(2, 1, 0, { terrain: 'desert' })], ports: [] };
+    const issues = M.checkMap(l, M.defaultMeta());
+    assert.ok(issues.some((i) => i.level === 'error' && /Every hex is a desert/.test(i.text)));
+    const far = { hexes: [hex(1, 0, 0, { terrain: 'forest', number: 8 }), hex(2, 1, 0, { terrain: 'forest', number: 9 }), hex(3, 6, 0, { terrain: 'oasis' }), hex(4, 7, 0, { terrain: 'desert' })], ports: [] };
+    assert.ok(M.checkMap(far, M.defaultMeta()).some((i) => /has 2 hexes and all of them are desert/.test(i.text)));
+  });
 });

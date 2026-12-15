@@ -166,23 +166,17 @@ fn pips(number: Option<u8>) -> i32 {
     }
 }
 
-/// What a hex yields to a building on it, in score units. A volcano gives a free pick of any resource when its
-/// number is rolled, but its lava can wreck the building, so it counts for half. Gold gives the same free pick
-/// with no lava, so it counts in full. A hex under mist is worth what an ordinary hex is (three pips): a bot knows
-/// no more of it than a player does.
+/// What a hex yields to a building on it, in score units: its pips times `pip`, scaled by what its row in `TERRAIN_SPECS`
+/// says a roll of it is worth (`bot_yield_half_cards`: 2 for a whole card, 0 for a desert). A volcano gives a free pick
+/// of any resource when its number is rolled, but its lava can wreck the building, so it counts for half. Gold gives the
+/// same free pick with no lava, so it counts in full. A hex under mist is worth what an ordinary hex is (three pips): a
+/// bot knows no more of it than a player does.
 fn hex_value_with(g: &Game, hex: usize, pip: i32) -> i32 {
     if g.hex_hidden(hex) {
         return 3 * pip;
     }
     let h = &g.board.hexes[hex];
-    let value = pips(h.number) * pip;
-    if h.terrain.is_volcano() {
-        value
-    } else if h.terrain.is_gold() || h.terrain.resource().is_some() {
-        value
-    } else {
-        0
-    }
+    pips(h.number) * pip * h.terrain.spec().bot_yield_half_cards / 2
 }
 
 /// Production at a corner, in score units: what a settlement there yields, and what a city there yields extra.
@@ -547,16 +541,11 @@ impl<'a> Mind<'a> {
         let g = self.g;
         let (mut mine, mut others) = (0, 0);
         for (hi, hex) in g.board.hexes.iter().enumerate() {
-            if hex.number != Some(total) || hi == g.robber {
+            let spec = hex.terrain.spec();
+            if hex.number != Some(total) || (hi == g.robber && spec.robber_blocks_yield) {
                 continue;
             }
-            let weight = if hex.terrain.is_volcano() {
-                1
-            } else if hex.terrain.is_gold() || hex.terrain.resource().is_some() {
-                2
-            } else {
-                0
-            };
+            let weight = spec.bot_yield_half_cards;
             for &v in &hex.vertices {
                 if let Some(b) = g.buildings[v] {
                     let half_cards = weight * if b.city { 2 } else { 1 };

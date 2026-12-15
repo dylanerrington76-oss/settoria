@@ -9,5 +9,6 @@ pub mod map_files;
 pub mod map_loader;
 pub mod maps;
 pub mod patch;
+pub mod terrain;
 pub mod types;
 pub mod validate;

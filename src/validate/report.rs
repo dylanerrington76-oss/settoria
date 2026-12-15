@@ -61,7 +61,7 @@ impl fmt::Display for MapWarning {
 pub struct MapStats {
     pub hexes: usize,
     pub islands: usize,
-    /// Hexes that are not deserts.
+    /// Hexes that carry a number (not deserts).
     pub producing_hexes: usize,
     pub harbours: usize,
     /// The most settlements that fit under the distance rule.

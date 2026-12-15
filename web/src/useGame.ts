@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { expandBoard } from './boardGeometry';
 import { applyOps, applyPatch } from './patch';
 import { forgetSeat, loadSeat, saveSeat } from './roomStore';
+import { setTerrainSpecs } from './terrainSpecs';
 import type { GameView, LobbyState, MapInfo, ServerMsg, SettingSpec } from './types';
 
 export type Screen =
@@ -40,7 +41,8 @@ function wantFor(room: string | null): Want {
  * The lobby is kept the same way (`lobby`, then `lobby_patch`es), and the maps to choose from are sent once (`maps`),
  * then one at a time as they are uploaded (`map_added`), apart from it. So is the table of numeric settings
  * (`setting_specs`, which the lobby carries too): it outlasts the lobby, because a game labels its rules from it and a seat
- * that rejoins a game is sent no lobby.
+ * that rejoins a game is sent no lobby. The table of terrains (`terrain_specs`) comes right after it, and is kept apart from
+ * the screen, in `terrainSpecs.ts`: the board, the log and the map editor all read it, and the editor has no connection.
  */
 export function useGame(room: string | null, goRoom: (code: string | null, how?: 'push' | 'replace') => void) {
   const [screen, setScreen] = useState<Screen>(IDLE);
@@ -135,6 +137,10 @@ export function useGame(room: string | null, goRoom: (code: string | null, how?:
             break;
           case 'setting_specs':
             specs = m.specs;
+            break;
+          case 'terrain_specs':
+            // Before any lobby or game is drawn (they come after it), so nothing is drawn from the table this replaces.
+            setTerrainSpecs(m.specs);
             break;
           case 'map_added':
             // (A map uploaded just as this page joined can be in both `maps` and here: it is listed once.)

@@ -33,7 +33,7 @@ writeFileSync(file, code);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const ui = await import(pathToFileURL(file).href);
-const { Lobby, GameScreen, InfoDialog, Board, Log, settingsDifferences, standardSettings, SETTING_SPECS, STANDARD, fixture, seenBoard } = ui;
+const { Lobby, GameScreen, InfoDialog, Board, Log, settingsDifferences, standardSettings, SETTING_SPECS, STANDARD, fixture, seenBoard, setTerrainSpecs, terrainSpecs } = ui;
 
 globalThis.location = { host: 'localhost:3000', search: '' }; // the lobby tells friends where to join
 
@@ -489,6 +489,57 @@ test('the log tells what a road found under the mist', () => {
   assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'gold', card: null }), /turned over a gold field under the mist and picks a free resource/);
   assert.match(text({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'fields', card: null }), /the bank had none left/);
   assert.match(text({ type: 'mist_picked', player: 0, resource: 2 }), /took a free .* for the hex they turned over/);
+});
+
+// ---------------------------------------------------------------- the table of terrains
+
+/** The mid-game fixture with hexes 0, 1, ... turned into the terrains given (each numbered 8). */
+function withTerrains(...terrains) {
+  const v = fixture('main').view;
+  const hexes = v.board.hexes.map((h, i) => (terrains[i] ? { ...h, terrain: terrains[i], number: terrains[i] === 'desert' ? null : 8 } : h));
+  return { ...v, board: { ...v.board, hexes } };
+}
+
+test('the game info lists the reminder of each terrain the board has, and only those', () => {
+  const info = (v) => text(renderToStaticMarkup(createElement(InfoDialog, { v, specs: SETTING_SPECS, onClose() {} })));
+  const none = info(fixture('main').view);
+  assert.ok(!none.includes('Volcano: when its number') && !none.includes('Gold: when its number'));
+  const volcano = info(withTerrains('volcano'));
+  assert.ok(volcano.includes('Volcano: when its number is rolled'));
+  assert.ok(!volcano.includes('Gold: when its number'));
+  const both = info(withTerrains('volcano', 'gold'));
+  assert.ok(both.indexOf('Volcano: when') < both.indexOf('Gold: when'), 'in the order of the table');
+  assert.ok(both.includes('Gold: when its number is rolled'));
+  // they are the table's words, not the page's own
+  const was = terrainSpecs();
+  try {
+    setTerrainSpecs(was.map((s) => (s.key === 'gold' ? { ...s, reminder: 'Gold is sent by the server.' } : s)));
+    assert.ok(info(withTerrains('gold')).includes('Gold is sent by the server.'));
+  } finally {
+    setTerrainSpecs(was);
+  }
+});
+
+test('the board, the log and the colors come from the table of terrains the server sent', () => {
+  const was = terrainSpecs();
+  const oasis = {
+    key: 'oasis', name: 'oasis', article_name: 'an oasis', has_number: false, robber_start_eligible: false, resource: null, free_pick: false,
+    palette: { center: '#00aa99', edge: '#008877', border: '#006655', hi: '#44ddcc' }, glyph: null, reminder: null,
+  };
+  try {
+    const v = withTerrains('forest', 'oasis');
+    // a terrain this page has no row for yet is drawn plain, not as a crash
+    assert.doesNotThrow(() => drawBoard(v));
+    setTerrainSpecs([...was.map((s) => (s.key === 'forest' ? { ...s, palette: { ...s.palette, center: '#123456' } } : s)), oasis]);
+    const html = drawBoard(v);
+    assert.ok(html.includes('stop-color="#123456"'), "the forest's gradient is the table's");
+    assert.ok(html.includes('id="g-oasis"') && html.includes('stop-color="#00aa99"'), "a terrain only the table knows has a gradient too");
+    const log = (event) => plain(renderToStaticMarkup(createElement(Log, { lines: [event], v: fixture("roll").view })));
+    assert.match(log({ type: 'mist_lifted', player: 0, hex: 1, terrain: 'oasis', card: null }), /turned over an oasis under the mist: nothing there/);
+  } finally {
+    setTerrainSpecs(was);
+  }
+  assert.ok(!drawBoard(withTerrains('forest')).includes('stop-color="#123456"'), 'and the table is put back');
 });
 
 // ---------------------------------------------------------------- Harbourmaster

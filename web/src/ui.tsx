@@ -46,6 +46,7 @@ import {
   SettingSpec,
   Settings,
   SPEED_ROLL_SECS,
+  Terrain,
   TIMER_MODES,
   total,
   Trade,
@@ -53,7 +54,8 @@ import {
 import { THEME_PREFS, useThemePref } from './theme';
 import { changedCount, settingsRows } from './GameSettings';
 import { formatPostgame, postgamePercent } from './postgame';
-import { TERRAIN_NAMES, seenTerrain } from './mist';
+import { seenTerrain } from './mist';
+import { terrainSpec, terrainSpecs } from './terrainSpecs';
 
 /** Small color swatch; with no color it is an empty outline (an open seat). */
 export function Chip({ color, name }: { color?: string; name?: string }) {
@@ -442,7 +444,7 @@ export function AlchemistDialog({ onClose, onPick }: { onClose: () => void; onPi
 const pts = (n: number): string => `${n} point${n === 1 ? '' : 's'}`;
 
 /** What things cost, and the rules worth remembering during a game. They sit in the Game info dialog, under the bank. */
-function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settings; volcano?: boolean; gold?: boolean; mist?: boolean }) {
+function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /** The terrains the board has a hex of (what the players can see of it): each one's reminder is listed. */ terrains: readonly Terrain[]; mist?: boolean }) {
   const row = (label: ReactNode, cost: Res) => (
     <div className="cost-row">
       <span>{label}</span>
@@ -499,22 +501,11 @@ function CostsAndReminders({ settings, volcano, gold, mist }: { settings: Settin
           {settings.friendly_robber &&
             ` Friendly Robber is on: it can't go next to a player with ${friendlyRobberMaxVp(settings)} points or fewer.`}
         </li>
-        {volcano && (
-          <li>
-            Volcano: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Then a die
-            decides which of its six numbered corners the lava runs down: a settlement there is destroyed, a city is reduced to a
-            settlement. If you have no settlement piece left to put in a city's place, the settlement is still built, and you can't build
-            another city until you upgrade it again. The robber on the volcano stops the free cards but not the eruption. A volcano with no settlement or city next to it doesn't erupt. A volcano
-            makes no cards of its own, so your last starting placement gets 1 free card of your choice (2 for a city) for each volcano it touches.
-          </li>
-        )}
-        {gold && (
-          <li>
-            Gold: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Nothing
-            erupts, so buildings next to gold are never at risk. The robber on the gold stops the free cards. Gold makes no cards of its own,
-            so your last starting placement gets 1 free card of your choice (2 for a city) for each gold field it touches.
-          </li>
-        )}
+        {terrainSpecs()
+          .filter((t) => t.reminder && terrains.includes(t.key))
+          .map((t) => (
+            <li key={t.key}>{t.reminder}</li>
+          ))}
         {mist && (
           <li>
             Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement or city may be next to
@@ -607,8 +598,9 @@ export function InfoDialog({ v, specs, onClose }: { v: GameView; specs: SettingS
       </div>
       <CostsAndReminders
         settings={v.settings}
-        volcano={seen.hexes.some((h) => h.terrain === 'volcano')}
-        gold={seen.hexes.some((h) => h.terrain === 'gold')}
+        terrains={terrainSpecs()
+          .map((t) => t.key)
+          .filter((k) => seen.hexes.some((h) => h.terrain === k))}
         mist={v.board.hexes.some((h) => h.terrain === 'mist')}
       />
       <details className="rules-list">
@@ -1070,13 +1062,13 @@ function describe(e: LogEvent, v: GameView): ReactNode {
     case 'mist_lifted':
       return (
         <>
-          {` turned over ${TERRAIN_NAMES[e.terrain]} under the mist`}
+          {` turned over ${terrainSpec(e.terrain).article_name} under the mist`}
           {e.card !== null ? (
             <>
               {' and took a '}
               <MiniCard res={e.card} />
             </>
-          ) : e.terrain === 'gold' || e.terrain === 'volcano' ? ' and picks a free resource' : e.terrain === 'desert' ? ': nothing there' : ': the bank had none left'}
+          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
         </>
       );
     case 'mist_picked':
