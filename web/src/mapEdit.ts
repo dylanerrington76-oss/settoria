@@ -5,6 +5,7 @@
 // Cells are axial (q, r), pointy-top, as everywhere else (see mapModel.ts). Directions, clockwise from the east:
 // 0 east, 1 south-east, 2 south-west, 3 west, 4 north-west, 5 north-east; a harbour's `side` uses the same numbers.
 import { EdHex, Layout, MAX_HEXES, S, cellKey, hexCenter, inRange, normalizePorts, pixelToHex } from './mapModel';
+import { hasNumber } from './terrainSpecs';
 
 export interface Cell {
   q: number;
@@ -41,8 +42,8 @@ export function cellsAlong(ax: number, ay: number, bx: number, by: number): Cell
   return out;
 }
 
-/** A hex with a new terrain. A desert never carries a number. */
-const retype = (h: EdHex, terrain: EdHex['terrain']): EdHex => (terrain === 'desert' ? { ...h, terrain, number: null } : { ...h, terrain });
+/** A hex with a new terrain. A terrain without a number (the desert) never carries one. */
+const retype = (h: EdHex, terrain: EdHex['terrain']): EdHex => (hasNumber(terrain) ? { ...h, terrain } : { ...h, terrain, number: null });
 
 export interface Painted {
   layout: Layout;

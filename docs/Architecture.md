@@ -40,6 +40,7 @@ is built per seat).
 | `src/main.rs` | The `Room` (seats, host choices, the game, the bots), one per room code and each behind its own `Mutex`; `AppState` (the rooms and the maps a new room is copied from); the WebSocket handler (which room a connection is for, `create_room`, and closing the room when the last person leaves); the lobby and game messages; the lobby and game messages; `update_seat` (whole views or patches); `GET /api/lobby?room=`, `GET /api/rooms` (the open lobbies), `POST /api/maps?room=`; static file serving (the `.br` and `.gz` copies the build writes, and cache headers: `immutable` for `/assets`, `no-cache` for `index.html`); each room's 200 ms clock (a task that stops when its room closes); startup and the `validate` subcommand. |
 | `src/game.rs` | **The rules and clocks, start here.** The `Game` struct (the state of one game), `Phase`, and the module list for `src/game/`, which holds everything else: see below. Re-exports what the rest of the program uses, so it says `game::Action`, not `game::action::Action`. |
 | `src/game/` | One file per part of the rules, each an `impl Game` block: `settings.rs` (`Settings`), `setup.rs` (constructors, the setup phase), `action.rs` (`Action`, `Game::apply`: validates and carries out every action), `turn.rs` (dice, production, ending the turn), `legal.rs` (where things may go: for the bots and the timeouts, the client has its own copy, `legal.ts`), `build.rs`, `dev_cards.rs`, `robber.rs`, `volcano.rs` (volcanoes and gold), `mist.rs` (hexes that start face down, and what a road earns by turning one over), `trade.rs` (harbours, bank trades, offers), `scoring.rs` (points, awards including Harbourmaster, winning; `longest_road` picks its search by `max_roads`), `road_treewidth.rs` (the Longest Road search for games with `TREEWIDTH_MIN_ROADS` (40) or more road pieces: dynamic programming over a tree decomposition of the player's roads; below that, `scoring.rs` tries every trail), `clock.rs` and `timeout.rs` (the countdowns, and `Game::tick` firing one), `player.rs`, `view.rs` (`Game::view`: what one seat sees). The unit and random-play tests are in `src/game/tests/`, in groups by topic. |
+| `src/terrain.rs` | `Terrain` and `TERRAIN_SPECS`, the one table of what each terrain is and does (see *A new hex type* below): whether it carries a number, how its token is dealt, where it may go, whether the robber may start on it, what it yields and when, what follows a roll, what the robber stops, what a bot thinks it is worth, and the name, colors and reminder the client is sent (`terrain_specs`). |
 | `src/board.rs` | `Board::from_def` deals a map's random parts (terrain, tokens, harbours, volcano spots) and builds the hex, corner and side geometry (`Geometry::build`) and the harbours and bridge sites. A bad map is a `MapError`, never a panic or a hang. |
 | `src/board_wire.rs` | The short form a board goes over the wire in, and the test that keeps the browser's corner and side numbering true to the server's. |
 | `src/types.rs` | The small types the rules are written in: `Resource`, `Res` (a bundle of cards), `DevCard`, `PlayerId`, `PerPlayer<T>`. They exist so a resource can't be mistaken for a hex or a seat number. |
@@ -131,6 +132,7 @@ the Open Sans font.
 | `legal.ts`, `useLegal.ts` | Where the player may build or put the robber, worked out from the view: a port of `src/game/legal.rs` that must change with it (`web/scripts/legal-test.mjs` checks it). `legal.ts` has no React; `useLegal` is the hook that keeps the lists the same arrays while they don't change. |
 | `types.ts` | The message and view types, mirroring the server (`PALETTE`, `SettingSpec`, `Terrain`, the log events). Keep in step with `src/game/` (`view.rs`, `settings.rs`, `player.rs`). |
 | `boardGeometry.ts`, `patch.ts` | No React: the corner and side numbering, worked out from a board's hexes, and the patch applier (`LOG_WINDOW` must equal the server's). |
+| `terrainSpecs.ts`, `terrainSpecs.json` | The table of terrains on the client (names, colors, `has_number`, the resource), read by the board, the log, the reminders and the map editor. It starts as the JSON, a copy of the server's table that a Rust test keeps true (the editor and the Node tests have no server), and `useGame` replaces it with what the server sends. |
 | `Board.tsx`, `art.tsx`, `DesertArt.tsx` | The SVG board (hexes, tokens, harbours, pieces, robber, lava) and the shared vector art. |
 | `ui.tsx`, `Mobile.tsx` | The panels, dialogs, trade and log views; the phone layout (600 px and under). |
 | `GameSettings.tsx` | The host's game-rules panel in the lobby, drawn from the server's table of settings (`setting_specs`). |
@@ -161,16 +163,23 @@ the Open Sans font.
 
 ## Recipes: adding things
 
-**A new hex type** (as volcano and gold were added). Search for `gold` to find every place a terrain is handled:
-- `src/board.rs`: the `Terrain` enum, its name and `resource()`, any predicate such as `gives_free_pick`, and how the
-  deal treats its number (see `deal_layout`).
-- `src/game/`: what the hex does when its number is rolled (`volcano.rs`), and its clock and phase if it needs one
-  (`clock.rs`; `Phase` is in `game.rs`).
-- `src/log_event.rs` and `src/bot.rs` (the log event; `hex_value` and any pick the bot must make).
-- `src/validate/` if a map needs a new rule about it.
-- The client: `types.ts` (`Terrain`, the log event), `Board.tsx` (colour, art, `RES_OF`), `art.tsx`/`style.css`, `ui.tsx`
-  (the log line), `mapModel.ts`, `MapEditor.tsx` and `MapPieces.tsx` (the editor piece and its checks), and
-  `boardGeometry.ts`.
+**A new hex type** (as volcano and gold were added). A terrain is one variant of `Terrain` and one row of `TERRAIN_SPECS`
+in `src/terrain.rs`, the way a numeric setting is one row of `NUM_SETTINGS`; the row says what the hex is, in separate
+capabilities, and the rest of the program reads them rather than asking "is it the desert?":
+- *Map and dealing* (`board.rs`, `validate/`, `mapModel.ts`): `has_number` (a hex without one, like an oasis or a chasm, is
+  never given a token or counted when tokens are needed, can't have one written on it, and counts as producing nothing),
+  `token_priority` (`BestAvailable` takes the best token before the rest are dealt), `spot_rule` (where a pooled hex may go)
+  and `robber_start_eligible`.
+- *Gameplay* (`game/`, `bot.rs`): `yield_kind` (nothing, a fixed resource, or a free pick of `count` cards), `triggers_on` (a
+  roll, the last starting settlement, a road turning it over from mist), `post_roll_effect` (`LavaFlow`; a new effect is a
+  variant of `PostRollEffect` and a match arm in `advance_volcano`), `robber_blocks_yield`, `robber_blocks_post_effect` and
+  `bot_yield_half_cards` (what the bots think a roll of it is worth).
+- *Wire and UI*: `name`, `article_name`, `palette`, `glyph`, `reminder`. They go to the client as `terrain_specs`.
+- Then run `UPDATE_GOLDEN=1 cargo test terrain` to write `web/src/terrainSpecs.json` again, add the name to `Terrain` in
+  `types.ts`, and draw it if it needs more than a color (`Board.tsx`, `MapPieces.tsx`, `art.tsx`: the pictures are the one
+  part not in the table), with a button in the editor's `TILES` (`MapEditor.tsx`).
+- Still by hand: the log event if it has its own (`src/log_event.rs`; the two pick events are named for volcano and gold),
+  its clock and phase if it needs one (`clock.rs`; `Phase` is in `game.rs`), and `validate/` if a map needs a new rule about it.
 - Mist hides a hex: anything that reads a hex's terrain or token on behalf of a player must not leak what is face down
   (`Game::hex_hidden`): the board sent to clients says `"mist"` (`board_wire.rs`), bots are blinded (`bot.rs`), and the
   robber may not go there (`legal.rs`). The client works out what it shows from the board and `revealed` (`mist.ts`).

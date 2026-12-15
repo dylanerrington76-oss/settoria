@@ -16,6 +16,7 @@
 
 use crate::board::Terrain;
 use crate::log_event::LogEvent;
+use crate::terrain::Trigger;
 use crate::types::PlayerId;
 use super::{Game, Phase};
 
@@ -74,14 +75,15 @@ impl Game {
         for h in lifted {
             self.mist[h] = false;
             let terrain = self.board.hexes[h].terrain;
+            let spec = terrain.spec();
             let mut card = None;
-            if let Some(r) = terrain.resource() {
+            if let Some(r) = spec.fixed_on(Trigger::MistReveal) {
                 if self.bank[r] > 0 {
                     self.bank[r] -= 1;
                     self.players[p].hand[r] += 1;
                     card = Some(r);
                 }
-            } else if terrain.gives_free_pick() {
+            } else if spec.pick_on(Trigger::MistReveal).is_some() {
                 picks.push(h);
             }
             self.log(LogEvent::MistLifted { player: p, hex: h, terrain, card });

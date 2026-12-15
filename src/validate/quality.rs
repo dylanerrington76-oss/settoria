@@ -60,11 +60,11 @@ fn resource_warnings(stats: &MapStats) -> Vec<MapWarning> {
     warnings
 }
 
-/// An island that is certainly all desert (only terrain written into the map is certain).
+/// An island that is certainly all hexes without a number (desert; only terrain written into the map is certain).
 fn desert_island_warnings(def: &MapDef, geo: &Geometry) -> Vec<MapWarning> {
     islands(geo)
         .into_iter()
-        .filter(|island| island.iter().all(|&i| def.hexes[i].terrain == Slot::Fixed(Terrain::Desert)))
+        .filter(|island| island.iter().all(|&i| matches!(def.hexes[i].terrain, Slot::Fixed(t) if !t.has_number())))
         .map(|island| MapWarning::IslandWithoutResources { near: geo.coords[island[0]], hexes: island.len() })
         .collect()
 }

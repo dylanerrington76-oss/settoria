@@ -9,11 +9,12 @@ use std::collections::BTreeMap;
 /// The facts for a summary line. `room` is the figure `settlement_room` gave, or 0 if it gave none.
 pub(super) fn gather(def: &MapDef, geo: &Geometry, room: usize) -> MapStats {
     let terrain = terrain_counts(def);
-    let deserts = terrain.get(&Terrain::Desert).copied().unwrap_or(0);
+    // Hexes that carry no number are never rolled, so they produce nothing.
+    let unnumbered: usize = terrain.iter().filter(|(t, _)| !t.has_number()).map(|(_, &c)| c).sum();
     MapStats {
         hexes: def.hexes.len(),
         islands: islands(geo).len(),
-        producing_hexes: def.hexes.len().saturating_sub(deserts),
+        producing_hexes: def.hexes.len().saturating_sub(unnumbered),
         harbours: harbour_count(def),
         settlement_room: room,
         terrain,

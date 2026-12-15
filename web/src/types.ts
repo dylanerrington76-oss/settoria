@@ -293,6 +293,48 @@ export interface TimerView {
 export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold';
 /** What the board says a hex is: a terrain, or `'mist'` for a hex that is face down (see mist.ts). */
 export type HexTerrain = Terrain | 'mist';
+
+/** The colors a hex is drawn in (`Palette` in src/terrain.rs): its gradient runs from `center` to `edge`. */
+export interface TerrainPalette {
+  center: string;
+  edge: string;
+  border: string;
+  hi: string;
+}
+
+/** The colors of the resource symbol on a hex that makes a resource (`GlyphColors` in src/terrain.rs). */
+export interface TerrainGlyph {
+  fill: string;
+  fill2: string;
+  stroke?: string;
+}
+
+/**
+ * One terrain as the server describes it (a row of `TERRAIN_SPECS` in src/terrain.rs), sent as `terrain_specs` right after
+ * `setting_specs`. The board is drawn and the log and the reminders worded from it, and the map editor asks it which hexes
+ * carry a number. Only what the browser needs is sent: the rules (what a hex pays, when, and what the robber stops) stay
+ * on the server. `terrainSpecs.ts` holds the table and a copy of it (terrainSpecs.json) to start from.
+ */
+export interface TerrainSpec {
+  key: Terrain;
+  /** The name used in map files (equal to `key`). */
+  name: string;
+  /** The name for a sentence: "a forest", "hills". */
+  article_name: string;
+  /** Whether a hex of this terrain carries a number token. One that doesn't is never rolled. */
+  has_number: boolean;
+  /** The robber may start on a hex of this terrain, when a map doesn't say where he starts (the desert). */
+  robber_start_eligible: boolean;
+  /** The resource it makes (an index into the five resources), or null for a hex that makes none. */
+  resource: number | null;
+  /** It gives its buildings a free card of their choice instead (volcano, gold). */
+  free_pick: boolean;
+  palette: TerrainPalette;
+  /** The resource symbol's colors, for a hex that makes a resource. */
+  glyph: TerrainGlyph | null;
+  /** A paragraph for the game's info dialog while a board has a hex of this terrain, or null. */
+  reminder: string | null;
+}
 export type Phase =
   | 'setup'
   | 'roll'
@@ -643,6 +685,8 @@ export type ServerMsg =
   | { type: 'map_added'; map: MapInfo }
   /** The table of numeric settings. Sent after `welcome` (and `maps`) to everyone who joins or rejoins, so a seat that comes back to a game in progress, and is sent no lobby, still has it. */
   | { type: 'setting_specs'; specs: SettingSpec[] }
+  /** The table of terrains (see `TerrainSpec`). Sent right after `setting_specs`, to the same connections; never part of a lobby. */
+  | { type: 'terrain_specs'; specs: TerrainSpec[] }
   /** The whole view, with the board. `seq` (0) is there when the server is sending patches, which count on from it. */
   | { type: 'game'; seq?: number; view: WireGameView }
   | GamePatch

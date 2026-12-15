@@ -3,14 +3,14 @@
 //! These checks need the map's geometry (which side of which hex is coast), built by `Geometry::build`.
 //! The sections run in a fixed order, and so do the errors they report.
 
-use crate::board::{coast_rings, desert_spots, pool_total, port_edge, tokens_clash, valid_token, Geometry, Terrain};
+use crate::board::{coast_rings, pool_spots, pool_total, pooled, port_edge, tokens_clash, unnumbered_terrains, valid_token, Geometry, Terrain};
 use crate::map_def::{HexRef, MapDef, MapError, PortsDef, Slot};
 use std::collections::HashSet;
 
 /// Everything that is wrong with the terrain, tokens, harbours and robber start, given a usable hex list.
 /// Independent problems are all reported; one problem is only reported once, not again for each thing
 /// that follows from it (a terrain pool of the wrong size doesn't also get its tokens counted, because
-/// how many tokens are needed depends on how many deserts get dealt).
+/// how many tokens are needed depends on how many hexes without a number get dealt).
 pub(crate) fn check_content(def: &MapDef, geo: &Geometry) -> Vec<MapError> {
     let mut errors = vec![];
     let terrain_pool_fits = check_terrain(def, geo, &mut errors);
@@ -20,18 +20,19 @@ pub(crate) fn check_content(def: &MapDef, geo: &Geometry) -> Vec<MapError> {
     errors
 }
 
-fn is_fixed_desert(def: &MapDef, hex: usize) -> bool {
-    def.hexes[hex].terrain == Slot::Fixed(Terrain::Desert)
+/// Whether the map writes a terrain that carries no number (`TerrainSpec::has_number`) on `hex`.
+fn is_fixed_unnumbered(def: &MapDef, hex: usize) -> bool {
+    matches!(def.hexes[hex].terrain, Slot::Fixed(t) if !t.has_number())
 }
 
-/// How many deserts the terrain pool deals.
-fn deserts_wanted(def: &MapDef) -> usize {
-    def.terrain_pool.get(&Terrain::Desert).copied().unwrap_or(0) as usize
+/// How many hexes of terrains that carry no number the terrain pool deals.
+fn unnumbered_wanted(def: &MapDef) -> usize {
+    unnumbered_terrains().map(|t| pooled(def, t)).sum()
 }
 
 // --- terrain ---------------------------------------------------------------
 
-/// The terrain pool against the hexes that take a random terrain, and room for the deserts it deals.
+/// The terrain pool against the hexes that take a random terrain, and room for the hexes without a number that it deals.
 /// Says whether the pool is the right size, which the token count depends on.
 fn check_terrain(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) -> bool {
     let random_terrain = def.hexes.iter().filter(|h| h.terrain.is_random()).count();
@@ -40,10 +41,13 @@ fn check_terrain(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) -> bo
     if !terrain_pool_fits {
         errors.push(MapError::TerrainPoolMismatch { random_hexes: random_terrain, pool: terrain_total });
     } else {
-        let wanted = deserts_wanted(def);
-        let available = desert_spots(def, &geo.coords).len();
-        if available < wanted {
-            errors.push(MapError::NotEnoughDesertSpots { wanted, available });
+        // (Each terrain on its own: with the desert the only one that carries no number, that is exactly what the deal needs.)
+        for terrain in unnumbered_terrains() {
+            let wanted = pooled(def, terrain);
+            let available = pool_spots(def, &geo.coords, terrain).len();
+            if available < wanted {
+                errors.push(MapError::NotEnoughSpots { terrain, wanted, available });
+            }
         }
     }
     terrain_pool_fits
@@ -59,14 +63,16 @@ fn check_tokens(def: &MapDef, geo: &Geometry, terrain_pool_fits: bool, errors: &
     }
 }
 
-/// The numbers written into the map must be real tokens, and not on a desert.
+/// The numbers written into the map must be real tokens, and not on a hex that carries none.
 fn check_written_numbers(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) {
     for (i, h) in def.hexes.iter().enumerate() {
         if let Slot::Fixed(v) = h.number {
             if !valid_token(v) {
                 errors.push(MapError::InvalidToken { value: v, at: Some(geo.coords[i]) });
-            } else if is_fixed_desert(def, i) {
-                errors.push(MapError::NumberOnDesert { q: h.q, r: h.r });
+            } else if let Slot::Fixed(terrain) = h.terrain {
+                if !terrain.has_number() {
+                    errors.push(MapError::NumberOnUnnumbered { q: h.q, r: h.r, terrain });
+                }
             }
         }
     }
@@ -75,12 +81,12 @@ fn check_written_numbers(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError
 /// The token pool must hold real tokens, and (once the terrain pool is known to fit) as many as are needed.
 fn check_token_pool(def: &MapDef, terrain_pool_fits: bool, errors: &mut Vec<MapError>) {
     if terrain_pool_fits {
-        // Producing hexes still waiting for a token: those with a fixed terrain, plus the random-terrain
-        // ones less the ones that turn out to be deserts (deserts only go where no number is written).
+        // Numbered hexes still waiting for a token: those with a fixed terrain, plus the random-terrain
+        // ones less the ones that turn out to carry none (those only go where no number is written).
         let waiting_fixed =
-            def.hexes.iter().filter(|h| h.number.is_random() && matches!(h.terrain, Slot::Fixed(t) if t != Terrain::Desert)).count();
+            def.hexes.iter().filter(|h| h.number.is_random() && matches!(h.terrain, Slot::Fixed(t) if t.has_number())).count();
         let waiting_random = def.hexes.iter().filter(|h| h.number.is_random() && h.terrain.is_random()).count();
-        let needed = waiting_fixed + waiting_random - deserts_wanted(def).min(waiting_random);
+        let needed = waiting_fixed + waiting_random - unnumbered_wanted(def).min(waiting_random);
         let pool = pool_total(&def.token_pool);
         if pool != needed as u64 {
             errors.push(MapError::TokenPoolMismatch { needed, pool });
@@ -98,7 +104,7 @@ fn check_token_spread(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) 
     let n = def.hexes.len();
     let fixed: Vec<Option<u8>> = (0..n)
         .map(|i| match def.hexes[i].number {
-            Slot::Fixed(v) if valid_token(v) && !is_fixed_desert(def, i) => Some(v),
+            Slot::Fixed(v) if valid_token(v) && !is_fixed_unnumbered(def, i) => Some(v),
             _ => None,
         })
         .collect();
@@ -173,8 +179,10 @@ fn check_robber(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) {
             }
         }
         None => {
-            let any_desert = (0..def.hexes.len()).any(|i| is_fixed_desert(def, i)) || deserts_wanted(def) > 0;
-            if !any_desert {
+            // The robber may start on any terrain whose row says so (the desert), written into the map or dealt from its pool.
+            let written = def.hexes.iter().any(|h| matches!(h.terrain, Slot::Fixed(t) if t.spec().robber_start_eligible));
+            let dealt = Terrain::ALL.into_iter().any(|t| t.spec().robber_start_eligible && pooled(def, t) > 0);
+            if !written && !dealt {
                 errors.push(MapError::NoRobberStart);
             }
         }

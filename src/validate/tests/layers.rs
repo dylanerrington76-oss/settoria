@@ -128,7 +128,7 @@ fn deserts_from_the_pool_need_room_to_go() {
         d.hexes[i].number = Slot::Fixed(if i % 2 == 0 { 9 } else { 3 });
     }
     d.token_pool.clear();
-    assert_only_error(&d, MapError::NotEnoughDesertSpots { wanted: 2, available: 1 });
+    assert_only_error(&d, MapError::NotEnoughSpots { terrain: Terrain::Desert, wanted: 2, available: 1 });
     // the same map is fine with one desert fewer to place (and then no token is needed: the 1 random hex is the desert)
     d.terrain_pool = BTreeMap::from([(Terrain::Desert, 1), (Terrain::Forest, 5)]);
     assert!(check(&d).errors.is_empty(), "{:?}", check(&d).errors);
@@ -144,7 +144,7 @@ fn fixed_numbers_must_be_real_tokens_and_not_on_a_desert() {
     }
     let mut d = flower();
     d.hexes[0].number = Slot::Fixed(6);
-    assert_only_error(&d, MapError::NumberOnDesert { q: 0, r: 0 });
+    assert_only_error(&d, MapError::NumberOnUnnumbered { q: 0, r: 0, terrain: Terrain::Desert });
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn independent_problems_are_all_reported_in_one_pass() {
         vec![
             MapError::BadPlayerRange { min: 4, max: 2 },
             MapError::TerrainPoolMismatch { random_hexes: 6, pool: 9 },
-            MapError::NumberOnDesert { q: 0, r: 0 },
+            MapError::NumberOnUnnumbered { q: 0, r: 0, terrain: Terrain::Desert },
             MapError::InvalidToken { value: 7, at: None },
             MapError::PortHexMissing { q: 2, r: 2 },
             MapError::PortNotOnCoast { q: 0, r: 0, side: 0 },

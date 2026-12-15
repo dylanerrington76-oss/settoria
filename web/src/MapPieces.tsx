@@ -3,15 +3,13 @@
 // stripe: a hex or harbour drawn in stripes is one the game deals at random.
 import { memo } from 'react';
 import { Glyph, PortLabel, shade } from './art';
-import { ART, GoldArt, MistArt, RES_OF, STYLE, VolcanoArt, hexPoints } from './Board';
+import { GoldArt, MistArt, VolcanoArt, hexPoints } from './Board';
 import { DesertArt, DesertDefs } from './DesertArt';
 import { EdHex, PortKind, S } from './mapModel';
-import type { Terrain } from './types';
+import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
 
 export const STRIPE_RED = '#d8322b';
 export const STRIPE_BLACK = '#1b1b1f';
-
-const TERRAIN_LIST = Object.keys(STYLE) as Terrain[];
 
 /**
  * The gradients and the stripe pattern the pieces use. Ids are shared by everything in one document, so each
@@ -21,10 +19,10 @@ export function PieceDefs({ uid }: { uid: string }) {
   return (
     <defs>
       <DesertDefs uid={uid} scale={S} />
-      {TERRAIN_LIST.map((t) => (
-        <radialGradient key={t} id={`${uid}-g-${t}`} cx="50%" cy="46%" r="62%">
-          <stop offset="0" stopColor={STYLE[t].center} />
-          <stop offset="1" stopColor={STYLE[t].edge} />
+      {terrainSpecs().map((t) => (
+        <radialGradient key={t.key} id={`${uid}-g-${t.key}`} cx="50%" cy="46%" r="62%">
+          <stop offset="0" stopColor={t.palette.center} />
+          <stop offset="1" stopColor={t.palette.edge} />
         </radialGradient>
       ))}
       <pattern id={`${uid}-stripes`} patternUnits="userSpaceOnUse" width="26" height="26" patternTransform="rotate(45)">
@@ -47,9 +45,10 @@ export function PieceDefs({ uid }: { uid: string }) {
 /** One land hex centred on (0, 0), `S` units from corner to centre, as the game board draws it. */
 export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 'terrain' | 'number' | 'mist'>; uid: string }) {
   const t = hex.terrain;
-  const st = t ? STYLE[t] : null;
-  const res = t ? RES_OF[t] : null;
-  const art = t ? ART[t] : null;
+  const spec = t ? terrainSpec(t) : null;
+  const st = spec ? spec.palette : null;
+  const res = spec ? spec.resource : null;
+  const art = spec ? spec.glyph : null;
   const hot = hex.number === 6 || hex.number === 8;
   return (
     <g>
@@ -86,7 +85,7 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
       )}
       {t === 'volcano' && <VolcanoArt cx={0} cy={0} scale={S} lift={false} />}
       {t === 'gold' && <GoldArt cx={0} cy={0} scale={S} lift={false} />}
-      {hex.number !== null && t !== 'desert' && (
+      {hex.number !== null && hasNumber(t) && (
         <g>
           <rect x={-21} y={0.31 * S - 20} width="42" height="40" rx="6.5" fill="#eae9e5" stroke="#00000033" />
           <text x={0} y={0.31 * S} dy="0.36em" textAnchor="middle" fontSize="29" fontWeight="800" fill={hot ? '#cc0000' : '#114613'}>

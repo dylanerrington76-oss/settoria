@@ -6,3 +6,4 @@ export { settingsDifferences } from '../src/GameSettings';
 export { fixture, SETTING_SPECS, STANDARD } from '../src/mock/fixtures';
 export { standardSettings } from '../src/types';
 export { seenBoard } from '../src/mist';
+export { setTerrainSpecs, terrainSpecs } from '../src/terrainSpecs';

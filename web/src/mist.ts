@@ -1,4 +1,4 @@
-import type { BoardData, GameView, Hex, HexTerrain, Terrain } from './types';
+import type { BoardData, GameView, Hex, HexTerrain } from './types';
 
 /**
  * Mist: hexes that start face down. The board the server sends never says what such a hex is (it says `"mist"` and no
@@ -23,18 +23,6 @@ export function seenBoard(board: BoardData, revealed: Revealed | undefined): Boa
   }
   return { ...board, hexes };
 }
-
-/** How the log names what a hex turned out to be. */
-export const TERRAIN_NAMES: Record<Terrain, string> = {
-  hills: 'hills',
-  forest: 'a forest',
-  mountains: 'mountains',
-  fields: 'fields',
-  pasture: 'pasture',
-  desert: 'a desert',
-  volcano: 'a volcano',
-  gold: 'a gold field',
-};
 
 /** What hex `hex` is as far as the players know: what it was turned over as, else what the board says (`'mist'` while face down). */
 export function seenTerrain(board: BoardData, revealed: Revealed | undefined, hex: number): HexTerrain | undefined {

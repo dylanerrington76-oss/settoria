@@ -58,7 +58,7 @@ fn gold_is_a_numbered_hex_that_produces_nothing_by_itself() {
     assert_eq!(serde_json::to_string(&Terrain::Gold).unwrap(), "\"gold\"");
     assert_eq!(Terrain::Gold.name(), "gold");
     assert_eq!(Terrain::Gold.resource(), None);
-    assert!(Terrain::Gold.is_gold() && !Terrain::Gold.is_volcano() && Terrain::Gold.gives_free_pick());
+    assert!(Terrain::Gold.gives_free_pick() && Terrain::Gold.spec().post_roll_effect == crate::terrain::PostRollEffect::None);
     // gold dealt from the pool gets the best available token (6/8 first, then 5/9, etc.)
     let mut pooled = crate::builtin::flower();
     pooled.hexes[0].terrain = Slot::Random;

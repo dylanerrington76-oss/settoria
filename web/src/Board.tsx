@@ -5,39 +5,16 @@ import { DesertArt, DesertDefs, DesertRobberShade } from './DesertArt';
 import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
-import { GameView, Terrain, Vertex } from './types';
+import { terrainSpec, terrainSpecs } from './terrainSpecs';
+import { GameView, Vertex } from './types';
 
 const S = 64; // pixels per hex radius (board units are multiples of this)
 
-interface Style {
-  center: string;
-  edge: string;
-  border: string;
-  hi: string;
-}
-export const STYLE: Record<Terrain, Style> = {
-  hills: { center: '#f07d38', edge: '#dd5924', border: '#c43e25', hi: '#f6a064' },
-  mountains: { center: '#bcc0bd', edge: '#9a9f9b', border: '#80868a', hi: '#d6dad7' },
-  pasture: { center: '#a9d02c', edge: '#86b50f', border: '#6c9610', hi: '#d6e440' },
-  fields: { center: '#ffd75f', edge: '#f0b412', border: '#bb850b', hi: '#ffe58f' },
-  forest: { center: '#17a047', edge: '#08893c', border: '#066a2d', hi: '#69d252' },
-  desert: { center: '#F5EDDC', edge: '#E9DAC0', border: '#C2AB84', hi: '#FBF6EA' },
-  volcano: { center: '#6b5b55', edge: '#4a3c38', border: '#2f2421', hi: '#9a7f74' },
-  gold: { center: '#d9a63c', edge: '#c48a2e', border: '#b46f22', hi: '#f2c747' },
-};
-/** A hex that is face down: cool grey, with the fog drawn over it (`MistArt`). It is not a terrain, so it is not in `STYLE`. */
-const MIST_STYLE: Style = { center: '#d3dce2', edge: '#a8b6c0', border: '#7f909c', hi: '#eef3f6' };
-export const RES_OF: Record<Terrain, number | null> = { hills: 0, forest: 1, mountains: 2, fields: 3, pasture: 4, desert: null, volcano: null, gold: null };
-export const ART: Record<Terrain, { fill: string; fill2: string; stroke?: string }> = {
-  hills: { fill: '#f9d3c4', fill2: '#f0b3a0', stroke: '#e48b72' },
-  mountains: { fill: '#f6f8f7', fill2: '#dfe4e2', stroke: '#a7aeab' },
-  pasture: { fill: '#ffffff', fill2: '#ffffff', stroke: '#c9d79a' },
-  fields: { fill: '#cf9021', fill2: '#e8b13a', stroke: '#a26d0c' },
-  forest: { fill: '#3aa24a', fill2: '#58bd5c', stroke: '#176d2b' },
-  desert: { fill: '#000', fill2: '#000' },
-  volcano: { fill: '#000', fill2: '#000' },
-  gold: { fill: '#000', fill2: '#000' },
-};
+// What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
+// (`terrainSpecs.ts`, which the server sends): this file draws it, and keeps only the pictures.
+
+/** A hex that is face down: cool grey, with the fog drawn over it (`MistArt`). It is not a terrain, so it has no row in the table of terrains. */
+const MIST_STYLE = { center: '#d3dce2', edge: '#a8b6c0', border: '#7f909c', hi: '#eef3f6' };
 
 /** The fog on a hex under mist: soft white clouds and a question mark. Centred on the hex at (cx, cy), at the board's scale. */
 export function MistArt({ cx, cy, scale = S }: { cx: number; cy: number; scale?: number }) {
@@ -479,10 +456,10 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
   return (
     <>
       <defs>
-        {(Object.keys(STYLE) as Terrain[]).map((t) => (
-          <radialGradient key={t} id={`g-${t}`} cx="50%" cy="46%" r="62%">
-            <stop offset="0" stopColor={STYLE[t].center} />
-            <stop offset="1" stopColor={STYLE[t].edge} />
+        {terrainSpecs().map((t) => (
+          <radialGradient key={t.key} id={`g-${t.key}`} cx="50%" cy="46%" r="62%">
+            <stop offset="0" stopColor={t.palette.center} />
+            <stop offset="1" stopColor={t.palette.edge} />
           </radialGradient>
         ))}
         <radialGradient id="g-mist" cx="50%" cy="46%" r="62%">
@@ -567,9 +544,10 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
         const cx = h.x * S;
         const cy = h.y * S;
         const under = h.terrain === 'mist';
-        const st = h.terrain === 'mist' ? MIST_STYLE : STYLE[h.terrain];
-        const res = h.terrain === 'mist' ? null : RES_OF[h.terrain];
-        const art = h.terrain === 'mist' ? ART.desert : ART[h.terrain];
+        const spec = h.terrain === 'mist' ? null : terrainSpec(h.terrain);
+        const st = spec ? spec.palette : MIST_STYLE;
+        const res = spec ? spec.resource : null;
+        const art = spec?.glyph ?? null;
         const hot = h.number === 6 || h.number === 8;
         const pips = h.number ? 6 - Math.abs(7 - h.number) : 0;
         const ty = cy + 0.31 * S;
@@ -603,7 +581,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
             )}
 
             {/* terrain symbol */}
-            {res !== null && (
+            {res !== null && art && (
               <>
                 <use href={`#gs-${res}`} transform={`translate(${cx} ${cy - 0.5 * S + SHADOW_DY}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`} fillOpacity={SHADOW_OPACITY} strokeOpacity={SHADOW_OPACITY} />
                 <g transform={`translate(${cx} ${cy - 0.5 * S}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`}>

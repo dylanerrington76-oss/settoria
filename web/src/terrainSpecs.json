@@ -1,0 +1,158 @@
+[
+  {
+    "article_name": "hills",
+    "free_pick": false,
+    "glyph": {
+      "fill": "#f9d3c4",
+      "fill2": "#f0b3a0",
+      "stroke": "#e48b72"
+    },
+    "has_number": true,
+    "key": "hills",
+    "name": "hills",
+    "palette": {
+      "border": "#c43e25",
+      "center": "#f07d38",
+      "edge": "#dd5924",
+      "hi": "#f6a064"
+    },
+    "reminder": null,
+    "resource": 0,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "a forest",
+    "free_pick": false,
+    "glyph": {
+      "fill": "#3aa24a",
+      "fill2": "#58bd5c",
+      "stroke": "#176d2b"
+    },
+    "has_number": true,
+    "key": "forest",
+    "name": "forest",
+    "palette": {
+      "border": "#066a2d",
+      "center": "#17a047",
+      "edge": "#08893c",
+      "hi": "#69d252"
+    },
+    "reminder": null,
+    "resource": 1,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "mountains",
+    "free_pick": false,
+    "glyph": {
+      "fill": "#f6f8f7",
+      "fill2": "#dfe4e2",
+      "stroke": "#a7aeab"
+    },
+    "has_number": true,
+    "key": "mountains",
+    "name": "mountains",
+    "palette": {
+      "border": "#80868a",
+      "center": "#bcc0bd",
+      "edge": "#9a9f9b",
+      "hi": "#d6dad7"
+    },
+    "reminder": null,
+    "resource": 2,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "fields",
+    "free_pick": false,
+    "glyph": {
+      "fill": "#cf9021",
+      "fill2": "#e8b13a",
+      "stroke": "#a26d0c"
+    },
+    "has_number": true,
+    "key": "fields",
+    "name": "fields",
+    "palette": {
+      "border": "#bb850b",
+      "center": "#ffd75f",
+      "edge": "#f0b412",
+      "hi": "#ffe58f"
+    },
+    "reminder": null,
+    "resource": 3,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "pasture",
+    "free_pick": false,
+    "glyph": {
+      "fill": "#ffffff",
+      "fill2": "#ffffff",
+      "stroke": "#c9d79a"
+    },
+    "has_number": true,
+    "key": "pasture",
+    "name": "pasture",
+    "palette": {
+      "border": "#6c9610",
+      "center": "#a9d02c",
+      "edge": "#86b50f",
+      "hi": "#d6e440"
+    },
+    "reminder": null,
+    "resource": 4,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "a desert",
+    "free_pick": false,
+    "glyph": null,
+    "has_number": false,
+    "key": "desert",
+    "name": "desert",
+    "palette": {
+      "border": "#C2AB84",
+      "center": "#F5EDDC",
+      "edge": "#E9DAC0",
+      "hi": "#FBF6EA"
+    },
+    "reminder": null,
+    "resource": null,
+    "robber_start_eligible": true
+  },
+  {
+    "article_name": "a volcano",
+    "free_pick": true,
+    "glyph": null,
+    "has_number": true,
+    "key": "volcano",
+    "name": "volcano",
+    "palette": {
+      "border": "#2f2421",
+      "center": "#6b5b55",
+      "edge": "#4a3c38",
+      "hi": "#9a7f74"
+    },
+    "reminder": "Volcano: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Then a die decides which of its six numbered corners the lava runs down: a settlement there is destroyed, a city is reduced to a settlement. If you have no settlement piece left to put in a city's place, the settlement is still built, and you can't build another city until you upgrade it again. The robber on the volcano stops the free cards but not the eruption. A volcano with no settlement or city next to it doesn't erupt. A volcano makes no cards of its own, so your last starting placement gets 1 free card of your choice (2 for a city) for each volcano it touches.",
+    "resource": null,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "a gold field",
+    "free_pick": true,
+    "glyph": null,
+    "has_number": true,
+    "key": "gold",
+    "name": "gold",
+    "palette": {
+      "border": "#b46f22",
+      "center": "#d9a63c",
+      "edge": "#c48a2e",
+      "hi": "#f2c747"
+    },
+    "reminder": "Gold: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Nothing erupts, so buildings next to gold are never at risk. The robber on the gold stops the free cards. Gold makes no cards of its own, so your last starting placement gets 1 free card of your choice (2 for a city) for each gold field it touches.",
+    "resource": null,
+    "robber_start_eligible": false
+  }
+]
