@@ -15,6 +15,8 @@ pub enum Action {
     BuildSettlement { vertex: usize },
     BuildCity { vertex: usize },
     BuyDev,
+    /// A development card for one diamond (from a diamond mine) instead of 1 ore, 1 grain and 1 wool.
+    BuyDevWithDiamond,
     PlayKnight,
     PlayRoadBuilding,
     PlayYearOfPlenty { a: Resource, b: Resource },
@@ -96,6 +98,7 @@ impl Game {
             Action::BuildSettlement { vertex } => self.do_build_settlement(p, vertex),
             Action::BuildCity { vertex } => self.do_build_city(p, vertex),
             Action::BuyDev => self.do_buy_dev(p),
+            Action::BuyDevWithDiamond => self.do_buy_dev_with_diamond(p),
             Action::PlayKnight => self.do_knight(p),
             Action::PlayRoadBuilding => self.do_road_building_card(p),
             Action::PlayYearOfPlenty { a, b } => self.do_year_of_plenty(p, a, b),

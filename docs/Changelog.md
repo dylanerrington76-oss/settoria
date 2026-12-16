@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.14]
+- new hex **Diamond Mine**: it pays diamonds instead of cards when its number is rolled, 1 for each settlement next to it and 2 for each city. One diamond can be exchanged for a development card (the **Exchange a diamond** button). Diamonds are not cards: they don't count toward the hand limit and the robber can't steal them. A last starting settlement or city on a diamond mine pays diamonds too. Diamond mines come with custom maps made in the map editor
+
 ### [v2026.12.12]
 - new game rule **Harbourmaster** (off by default, in the lobby under Awards): each settlement on a harbour is 1 harbour point and each city on a harbour 2. The first player to reach 3 takes the Harbourmaster card, worth 2 points, and anyone with more harbour points than its holder steals it. Harbour points are shown beside each player's Longest Road and Largest Army, and bots play for the card
 

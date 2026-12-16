@@ -281,7 +281,7 @@ input::placeholder { color: var(--mute); opacity: 0.8; }
   .table.rail-collapsed .rail { transition: visibility 0s 0.22s; }
 }
 
-.bottom { display: grid; grid-template-columns: minmax(0, 1fr) 510px; grid-template-rows: 80px; gap: 0 6px; padding: 5px 2px 3px 3px; }
+.bottom { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: 80px; gap: 0 6px; padding: 5px 2px 3px 3px; }
 .status { display: flex; justify-content: flex-end; gap: 6px; }
 .pill {
   height: 40px; display: flex; align-items: center; background: var(--cream); border: 0; border-radius: 5px;
@@ -348,15 +348,10 @@ button.turn-chip:focus-visible { outline: 3px solid #ffd84a; outline-offset: 1px
 
 .handwrap { grid-column: 1; grid-row: 1; position: relative; min-width: 0; }
 .handbar { height: 80px; background: var(--cream); border-radius: 5px; box-shadow: 0 0 0 1px var(--ring); padding: 0 12px; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; }
-.actions { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: repeat(6, 80px); gap: 6px; }
-
-.bottom.with-bridge { grid-template-columns: minmax(0, 1fr) 596px; }
-.actions.with-bridge { grid-template-columns: repeat(7, 80px); }
-/* Speed mode has no End turn button, so the action bar is one button shorter. */
-.bottom.speed { grid-template-columns: minmax(0, 1fr) 424px; }
-.bottom.speed.with-bridge { grid-template-columns: minmax(0, 1fr) 510px; }
-.actions.speed { grid-template-columns: repeat(5, 80px); }
-.actions.speed.with-bridge { grid-template-columns: repeat(6, 80px); }
+/* One column per button, however many there are: the bar grows with the optional buttons (bridge, diamond exchange)
+   and loses End turn in Speed mode. A fixed column count wraps the last button, End turn, onto a second row that is
+   cut off (this happened on boards with diamond mines). */
+.actions { grid-column: 2; grid-row: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 80px; gap: 6px; }
 
 .act {
   position: relative; width: 80px; height: 80px; padding: 0; display: grid; place-items: center;
@@ -674,12 +669,7 @@ button.stack:disabled { opacity: 1; cursor: default; }
   /* the floating controls are taller than the bottom of the map is, so the steal and volcano bars ride above them */
   .stage > .steal-bar, .stage > .volcano-bar { bottom: 190px; }
   .actions, .handwrap { grid-column: 1; grid-row: auto; }
-  .actions { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .bottom.with-bridge { grid-template-columns: minmax(0, 1fr); }
-  .actions.with-bridge { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .bottom.speed, .bottom.speed.with-bridge { grid-template-columns: minmax(0, 1fr); }
-  .actions.speed { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .actions.speed.with-bridge { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .actions { grid-auto-columns: minmax(0, 1fr); }
   .act { width: 100%; height: 64px; }
   .act svg { width: 40px; height: 40px; }
   .rail { padding: 3px; }
@@ -849,3 +839,10 @@ button.stack:disabled { opacity: 1; cursor: default; }
 :root[data-theme='dark'] .wave-deep { stroke: #17628f; }
 :root[data-theme='dark'] .wave-shallow { stroke: #4fa6cf; }
 :root[data-theme='dark'] .changelog-bg { background: linear-gradient(rgba(5, 12, 26, 0.5), rgba(5, 12, 26, 0.5)), #3b4660 url('./assets/changelog-bg.webp') center / cover no-repeat; }
+
+/* diamonds: the gem as a small inline picture, and the line in the game info that says what one buys */
+.gem-icon { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+.diamond-cost { display: inline-flex; align-items: center; gap: 4px; }
+.prow-cards:has(.pcard:nth-child(3)) { gap: 4px; }
+.prow-cards:has(.pcard:nth-child(3)) .cc { --cw: 27px; --ch: 38px; }
+.prow-cards:has(.pcard:nth-child(3)) .cc-badge { width: 16px; height: 16px; font-size: 11px; padding: 1px 1px 0 0; }

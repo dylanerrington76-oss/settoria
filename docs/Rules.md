@@ -10,6 +10,7 @@ change in the lobby.
 - [A turn](#a-turn)
 - [Building](#building)
 - [Special hexes: volcano and gold](#special-hexes-volcano-and-gold)
+- [Diamond mines](#diamond-mines)
 - [Mist](#mist)
 - [Bridges](#bridges)
 - [Trading](#trading)
@@ -137,6 +138,30 @@ destroys the settlement that is on loan, there is no piece to return and the loa
 of your settlements while you have a loan, the piece that comes home clears the loan instead of going to your stock.
 
 **Gold** works like a volcano without the lava: the same picks, the same 15 seconds, the same robber rule. Like a volcano, an unnumbered gold field receives the best available number from the pool in setup (6/8, then 5/9, and so on), and a building on gold is never at risk.
+
+## Diamond mines
+
+A **diamond mine** is a numbered hex that pays **diamonds** instead of resource cards. Like volcano and gold, none of the
+built-in maps has one: they come with custom maps (the [map editor](Maps.md#the-map-editor) has a piece for it).
+
+- When its number is rolled (not on a 7), each player with buildings on the mine is paid **1 diamond for each settlement
+  and 2 for each city**, added up over their buildings on that hex. There is no pick and no lava, and nothing is taken from
+  the bank: the supply of diamonds is **unlimited**.
+- The **robber** on the mine blocks its diamonds, as it blocks production anywhere else.
+- A player who chooses a diamond mine for their **last starting settlement** (or city, with `starting_cities`) is paid
+  diamonds for it the same way, in setup: 1 per settlement and 2 per city next to a mine. Settlements placed earlier in
+  setup do not pay.
+- A mine under [mist](#mist) that a road turns over pays its builder **1 diamond**.
+- **Exchange:** one diamond buys one development card, in place of the card's price. It works like buying a development
+  card: in your main phase (at any time in Speed mode), taken from the same deck, not playable until your next turn (after
+  the next roll in Speed mode), and refused when the deck is empty. It also counts as a card bought for the statistics and
+  gives the same turn-clock bonus as buying one.
+- Diamonds are **not cards**. They don't count toward the hand limit, so they are never discarded, and the robber and a
+  Knight can't steal them, so a player holding only diamonds is not someone the robber can rob. A Monopoly does not take
+  them. They can't be traded or exchanged with the bank.
+- Diamond counts are **public**: everyone sees each player's diamonds. A mine's diamonds are not counted as dice income
+  or in Luck and Blocked.
+- A mine takes its number token like any resource hex (no special priority).
 
 ## Mist
 

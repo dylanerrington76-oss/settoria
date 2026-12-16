@@ -41,5 +41,5 @@ export function hasNumber(t: HexTerrain | null | undefined): boolean {
 
 const FALLBACK = { center: '#cccccc', edge: '#aaaaaa', border: '#888888', hi: '#eeeeee' };
 function unknown(t: string): TerrainSpec {
-  return { key: t as Terrain, name: t, article_name: t, has_number: true, robber_start_eligible: false, resource: null, free_pick: false, palette: FALLBACK, glyph: null, reminder: null };
+  return { key: t as Terrain, name: t, article_name: t, has_number: true, robber_start_eligible: false, resource: null, free_pick: false, diamonds: false, palette: FALLBACK, glyph: null, reminder: null };
 }

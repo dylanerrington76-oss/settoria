@@ -12,6 +12,7 @@
 //! | `legal.rs` | where things may go (free corners and sides, the robber's hexes) |
 //! | `build.rs` | roads, bridges, settlements, cities, and their costs |
 //! | `dev_cards.rs` | buying and playing development cards, the Monopoly lock |
+//! | `diamonds.rs` | diamond mines' diamonds, and exchanging one for a development card |
 //! | `robber.rs` | the 7: discarding, moving the robber, stealing |
 //! | `volcano.rs` | volcanoes and gold: the free picks, the lava |
 //! | `mist.rs` | mist: hexes that start face down, and the free card a road earns by turning one over |
@@ -29,6 +30,7 @@ mod action;
 mod build;
 mod clock;
 mod dev_cards;
+mod diamonds;
 mod legal;
 mod mist;
 mod player;

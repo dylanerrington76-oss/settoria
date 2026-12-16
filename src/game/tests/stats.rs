@@ -118,6 +118,7 @@ fn stats_are_revealed_only_when_the_game_is_over() {
         dice_income: 7,
         dice_by_resource: ByResource([1, 2, 0, 3, 1]),
         dev_cards_bought: 2,
+        diamonds_earned: 3,
         trades: 3,
         robber_gained: 4,
         robber_lost: 1,
@@ -134,14 +135,14 @@ fn stats_are_revealed_only_when_the_game_is_over() {
     assert_eq!(
         json["players"][0]["stats"],
         serde_json::json!({
-            "dice_income": 7, "dice_by_resource": [1, 2, 0, 3, 1], "dev_cards_bought": 2, "trades": 3,
+            "dice_income": 7, "dice_by_resource": [1, 2, 0, 3, 1], "dev_cards_bought": 2, "diamonds_earned": 3, "trades": 3,
             "robber_gained": 4, "robber_lost": 1, "dice_discarded": 6, "blocked": 5, "luck": 1.5,
         })
     );
     assert_eq!(
         json["players"][1]["stats"],
         serde_json::json!({
-            "dice_income": 0, "dice_by_resource": [0, 0, 0, 0, 0], "dev_cards_bought": 0, "trades": 0,
+            "dice_income": 0, "dice_by_resource": [0, 0, 0, 0, 0], "dev_cards_bought": 0, "diamonds_earned": 0, "trades": 0,
             "robber_gained": 0, "robber_lost": 0, "dice_discarded": 0, "blocked": 0, "luck": -0.14,
         })
     );

@@ -3,7 +3,7 @@
 // stripe: a hex or harbour drawn in stripes is one the game deals at random.
 import { memo } from 'react';
 import { Glyph, PortLabel, shade } from './art';
-import { GoldArt, MistArt, VolcanoArt, hexPoints } from './Board';
+import { DiamondMineArt, GoldArt, MistArt, VolcanoArt, hexPoints } from './Board';
 import { DesertArt, DesertDefs } from './DesertArt';
 import { EdHex, PortKind, S } from './mapModel';
 import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
@@ -85,6 +85,7 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
       )}
       {t === 'volcano' && <VolcanoArt cx={0} cy={0} scale={S} lift={false} />}
       {t === 'gold' && <GoldArt cx={0} cy={0} scale={S} lift={false} />}
+      {t === 'diamond_mine' && <DiamondMineArt cx={0} cy={0} scale={S} lift={false} />}
       {hex.number !== null && hasNumber(t) && (
         <g>
           <rect x={-21} y={0.31 * S - 20} width="42" height="40" rx="6.5" fill="#eae9e5" stroke="#00000033" />

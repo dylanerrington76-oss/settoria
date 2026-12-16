@@ -15,6 +15,7 @@ import { GameSettingsPanel, settingsDifferences } from './GameSettings';
 import {
   BankRow,
   Chip,
+  diamondsInPlay,
   Hand,
   InfoDialog,
   Log,
@@ -755,7 +756,7 @@ function SpeedHud({ name, color, timer, override }: { name: string; color: strin
 }
 
 /** The actions that build or buy something: when one of these can be done right now its button gets a green outline. */
-const BUILD_KINDS = new Set(['dev', 'road', 'bridge', 'settlement', 'city']);
+const BUILD_KINDS = new Set(['dev', 'diamond', 'road', 'bridge', 'settlement', 'city']);
 
 function ActBtn({
   kind,
@@ -766,7 +767,7 @@ function ActBtn({
   on,
   onClick,
 }: {
-  kind: 'trade' | 'dev' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn';
+  kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn';
   badge?: number;
   label: string;
   title: string;
@@ -956,6 +957,16 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
         disabled={!afford(COST_DEV) || v.deck_left === 0}
         onClick={() => act({ type: 'buy_dev' })}
       />
+      {diamondsInPlay(v) && (
+        <ActBtn
+          kind="diamond"
+          label="Exchange a diamond for a development card"
+          title={`Exchange a diamond for a development card (${me.diamonds} diamond${me.diamonds === 1 ? '' : 's'}, ${v.deck_left} card${v.deck_left === 1 ? '' : 's'} left)`}
+          badge={me.diamonds}
+          disabled={!main || me.diamonds === 0 || v.deck_left === 0}
+          onClick={() => act({ type: 'buy_dev_with_diamond' })}
+        />
+      )}
       <ActBtn
         kind="road"
         label="Build road"
@@ -1173,13 +1184,13 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
           </div>
         </main>
 
-        <div className={'bottom' + (v.settings.bridges ? ' with-bridge' : '') + (speed ? ' speed' : '')}>
+        <div className="bottom">
           <div className="handwrap">
             {discardEl}
             <div className="handbar">{handEl}</div>
           </div>
 
-          <div className={'actions' + (v.settings.bridges ? ' with-bridge' : '') + (speed ? ' speed' : '')}>{actionEls}</div>
+          <div className="actions">{actionEls}</div>
         </div>
       </div>
 
@@ -1257,6 +1268,8 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
   const [tab, setTab] = useState<EndTab>('results');
   const winner = v.winner !== null ? v.players[v.winner] : null;
   const ranked = [...v.players].sort((a, b) => (b.vp_total ?? 0) - (a.vp_total ?? 0));
+  // The Diamonds column shows only in a game where somebody earned one.
+  const showDiamonds = v.players.some((p) => (p.stats?.diamonds_earned ?? 0) > 0);
   const tabs = (
     <div className="tabs final-tabs" role="tablist" aria-label="Game summary">
       {END_TABS.map((t) => (
@@ -1341,7 +1354,8 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                 <tr>
                   <th scope="col">Player</th>
                   <th scope="col">Dice income</th>
-                  <th scope="col">Dev cards</th>
+                  <th scope="col" title="Bought from the deck, with resources or with a diamond">Dev cards</th>
+                  {showDiamonds && <th scope="col" title="Diamonds collected from diamond mines">Diamonds</th>}
                   <th scope="col">Trades</th>
                   <th scope="col" title="Resources gained from robs">Robber+</th>
                   <th scope="col" title="Resources lost from robs">Robber-</th>
@@ -1362,6 +1376,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                     </th>
                     <td>{p.stats?.dice_income ?? '–'}</td>
                     <td>{p.stats?.dev_cards_bought ?? '–'}</td>
+                    {showDiamonds && <td>{p.stats?.diamonds_earned ?? '–'}</td>}
                     <td>{p.stats?.trades ?? '–'}</td>
                     <td>{p.stats?.robber_gained ?? '–'}</td>
                     <td>{p.stats?.robber_lost ?? '–'}</td>
@@ -1375,7 +1390,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
             </table>
           </div>
           <p className="final-note">
-            Dice income: resource cards received from dice rolls, volcano picks included. Dev cards: bought from the deck. Trades: completed trades with other players.
+            Dice income: resource cards received from dice rolls, volcano picks included. Dev cards: bought from the deck, with resources or a diamond. Diamonds: diamonds collected from diamond mines. Trades: completed trades with other players.
             Robber+: cards gained from robs. Robber-: cards lost to robs. Dice-: cards lost by discarding after a 7. Blocked: cards the robber kept your hexes from paying.
           </p>
         </div>

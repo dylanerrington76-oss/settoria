@@ -757,3 +757,15 @@ html[data-theme='dark'].m-lock body,
 :root[data-theme='dark'] .m-table .m-log {
   background: #0a1a2b;
 }
+
+/* with the diamond card there are three cards in a chip: a little smaller, so the knights and road still show */
+.m-table .m-pmain:has(.m-pc:nth-child(3)) .m-pc {
+  --cw: 18px;
+  --ch: 26px;
+}
+.m-table .m-pmain:has(.m-pc:nth-child(3)) .m-pc .cc-badge {
+  width: 13px;
+  height: 13px;
+  font-size: 9px;
+  padding: 1px 1px 0 0;
+}

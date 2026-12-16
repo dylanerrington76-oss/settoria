@@ -2,6 +2,7 @@
 
 mod alchemist;
 mod bridges;
+mod diamonds;
 mod gold;
 mod harbourmaster;
 mod log;

@@ -48,6 +48,10 @@ pub enum LogEvent {
     RobberMoved { player: PlayerId },
     Stole { player: PlayerId, victim: PlayerId },
 
+    // ---- diamonds ----------------------------------------------------------------------
+    /// `player` was paid `count` diamonds: by a roll, by a last starting placement, or by a road that turned a diamond mine over.
+    DiamondsCollected { player: PlayerId, count: u32 },
+
     // ---- volcanoes ---------------------------------------------------------------------
     /// `player` took a free card from an erupting volcano.
     VolcanoPicked { player: PlayerId, resource: Resource },
@@ -82,6 +86,8 @@ pub enum LogEvent {
     BuiltBridge { player: PlayerId },
     BuiltCity { player: PlayerId },
     BoughtDevCard { player: PlayerId },
+    /// A development card paid for with a diamond (see `Action::BuyDevWithDiamond`).
+    BoughtDevCardWithDiamond { player: PlayerId },
     PlayedKnight { player: PlayerId },
     PlayedRoadBuilding { player: PlayerId },
     PlayedYearOfPlenty { player: PlayerId, first: Resource, second: Resource },
@@ -162,6 +168,18 @@ mod tests {
             json!({ "type": "gold_picked", "player": 1, "resource": 2 })
         );
         assert_eq!(wire(&LogEvent::GoldBlocked { hex: 3 }), json!({ "type": "gold_blocked", "hex": 3 }));
+        assert_eq!(
+            wire(&LogEvent::DiamondsCollected { player: PlayerId::new(1), count: 2 }),
+            json!({ "type": "diamonds_collected", "player": 1, "count": 2 })
+        );
+        assert_eq!(
+            wire(&LogEvent::BoughtDevCardWithDiamond { player: PlayerId::new(0) }),
+            json!({ "type": "bought_dev_card_with_diamond", "player": 0 })
+        );
+        assert_eq!(
+            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 4, terrain: Terrain::DiamondMine, card: None }),
+            json!({ "type": "mist_lifted", "player": 0, "hex": 4, "terrain": "diamond_mine", "card": null })
+        );
         assert_eq!(
             wire(&LogEvent::MistLifted { player: PlayerId::new(1), hex: 5, terrain: Terrain::Forest, card: Some(Resource::Lumber) }),
             json!({ "type": "mist_lifted", "player": 1, "hex": 5, "terrain": "forest", "card": 1 })

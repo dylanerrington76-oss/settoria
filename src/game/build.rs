@@ -158,9 +158,11 @@ impl Game {
         }
         self.setup_vertex = Some(v);
         let mut volcanoes = vec![];
+        let mut diamonds = 0u32;
         if self.setup_idx / self.n == self.settings.starting_buildings() - 1 {
             // Each player's very last starting placement pays out: 1 card per adjacent producing hex for a
-            // settlement, 2 for a city. A volcano or gold field gives free picks instead (1 or 2 per hex).
+            // settlement, 2 for a city. A volcano or gold field gives free picks instead (1 or 2 per hex), and a diamond mine
+            // gives diamonds (1 or 2 per mine).
             let amount: u8 = if city { 2 } else { 1 };
             let hexes = self.board.vertices[v].hexes;
             for h in hexes {
@@ -173,6 +175,8 @@ impl Game {
                     }
                 } else if spec.pick_on(Trigger::LastSetupSettlement).is_some() {
                     volcanoes.push(h);
+                } else if let Some(each) = spec.diamonds_on(Trigger::LastSetupSettlement) {
+                    diamonds += u32::from(each) * u32::from(amount);
                 }
             }
         }
@@ -182,6 +186,7 @@ impl Game {
             LogEvent::PlacedSettlement { player: p }
         });
         self.update_harbourmaster();
+        self.award_diamonds(p, diamonds);
         if !volcanoes.is_empty() {
             // Free picks for each volcano or gold field, then back to setup for the road (see `advance_volcano`).
             self.setup_pick = true;

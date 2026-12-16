@@ -46,6 +46,7 @@ pip is worth 10, so a spot's production is in the same units as a point (worth 1
 | City | the extra point(s), plus the spot's pips again (a city doubles production) |
 | Road, bridge | the best corner it newly opens up: half that corner's score if a settlement could go there as soon as the road is built, a quarter if one more road is needed, an eighth for two more; a quarter of that again while a settlement can already be built |
 | Development card | a middling baseline (30), more (+30) when ore, grain and wool are spare after saving for its best build, and more again (+30) when nothing else is affordable |
+| Exchange a diamond for a development card | the same score as buying one (baseline, spare-resource and idle bonuses), but it costs no cards; made whenever a bot holds a diamond and the deck is not empty |
 | Bank trade | 6/10 of the build it makes affordable this turn, and only for a build worth at least 30; never otherwise |
 | Robber | the production of the other players' buildings on a hex, doubled for cities and weighted toward whoever is ahead; a heavy penalty (1000 per building) for its own |
 | Steal | the player with the most cards, then the most public points |
@@ -83,7 +84,7 @@ whoever has the most public points among the others.
 
 ## Special hexes and bridges
 
-- A **volcano's** production counts for **half**, because its lava can wreck the building, and a **gold** field counts in
+- A **diamond mine's** roll counts as 4 half-cards (`bot_yield_half_cards`); its diamonds are spent on development cards. A **volcano's** production counts for **half**, because its lava can wreck the building, and a **gold** field counts in
   full, because gold gives the same free pick with no lava. Both are valued by their number's pips. See
   [Rules](Rules.md#special-hexes-volcano-and-gold).
 - A **volcano or gold pick** takes the resource that is furthest from completing the bot's current target (any, if it is
