@@ -10,6 +10,7 @@
 //   desert        a land hex that is always a desert:            { "q": 0, "r": 0, "terrain": "desert" }
 //   volcano       a numbered hex that is always a volcano (its number is always a 6 or 8): { "q": 0, "r": 0, "terrain": "volcano" }
 //   gold          a numbered hex that is always gold (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "gold" }
+//   diamond_mine  a numbered hex that pays diamonds (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "diamond_mine" }
 //   mist          any land hex can also be under mist (face down in the game until a road reaches it): add "mist": true
 //   port          a harbour on a coast edge, kind dealt at random: { "q": 0, "r": 0, "side": 4 }
 //
@@ -762,7 +763,7 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
       number = h.number;
     }
     if (terrain !== null && !hasNumber(terrain) && number !== null) {
-      notes.push(`The ${terrainSpec(terrain).name} at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
+      notes.push(`The ${terrainSpec(terrain).name.replace('_', ' ')} at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
       number = null;
     }
     let mist = false;

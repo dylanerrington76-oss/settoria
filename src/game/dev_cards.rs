@@ -39,12 +39,19 @@ impl Game {
             return Err("A development card costs 1 ore, 1 grain and 1 wool".into());
         }
         self.pay(p, &COST_DEV);
-        let card = self.deck.pop().unwrap();
-        self.players[p].dev_new[card] += 1;
-        self.players[p].stats.dev_cards_bought += 1;
+        self.draw_dev_card(p);
         self.log(LogEvent::BoughtDevCard { player: p });
         self.add_bonus();
         Ok(())
+    }
+
+    /// Take the top card of the deck for `p`: it is theirs, but not playable until the next turn (the next roll in Speed
+    /// mode), and it counts as bought. Shared by buying with resources and with a diamond (`diamonds.rs`); the caller has
+    /// checked that the deck isn't empty and has taken the payment.
+    pub(super) fn draw_dev_card(&mut self, p: PlayerId) {
+        let card = self.deck.pop().expect("the caller checked that the deck is not empty");
+        self.players[p].dev_new[card] += 1;
+        self.players[p].stats.dev_cards_bought += 1;
     }
 
     fn check_dev_play(&self, p: PlayerId, kind: DevCard) -> Result<(), String> {

@@ -28,6 +28,35 @@ export const TONES: Tone[] = [
 ];
 export const DEV_TONE = { top: '#ad84dc', bottom: '#8a5cc4', edge: '#5d3b8c' };
 export const UNKNOWN_TONE = { top: '#2d86e6', bottom: '#1346ad', edge: '#0d2f78' };
+/** The diamond card: ice blue, so it never reads as one of the five resources or as a development card. */
+export const DIAMOND_TONE = { top: '#9aeafd', bottom: '#38b0e0', edge: '#176a94' };
+
+/**
+ * A cut diamond in a 40x40 box (a crown over a point, in six cyan facets with the game's dark outline), the symbol of
+ * the diamond card, the exchange button and the log. Drawn in the same flat, outlined way as the resource symbols.
+ */
+export function Gem() {
+  return (
+    <g strokeLinejoin="round" strokeLinecap="round">
+      <path d="M3 15 L12 5 L16 15Z" fill="#c4f1ff" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M12 5 H28 L25 15 H16Z" fill="#f1fcff" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M28 5 L37 15 H25Z" fill="#8edbf5" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M3 15 H16 L20 36Z" fill="#4cc0ea" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M16 15 H25 L20 36Z" fill="#92dcf6" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M25 15 H37 L20 36Z" fill="#2f9fd2" stroke="#17678f" strokeWidth="1.6" />
+      <path d="M6.5 14.5 L12.6 7.6" stroke="#fff" strokeWidth="1.5" opacity=".85" fill="none" />
+    </g>
+  );
+}
+
+/** The diamond on its own, for a line of text or a button: a 1em-high inline picture. */
+export function GemIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 1 40 38" className={'gem-icon ' + className} aria-hidden="true">
+      <Gem />
+    </svg>
+  );
+}
 
 /* Resource glyphs, drawn in a 40x40 box                               */
 /** A shadow is a flat, slightly translucent black copy of a piece, drawn a little lower and underneath it (no blur, no filter). */
@@ -114,9 +143,9 @@ function CardDefs({ id, top, bottom }: { id: string; top: string; bottom: string
 }
 
 /** Face of a resource card in a 44x60 box (no count badge). */
-export function CardFace({ res }: { res: number | 'dev' | 'unknown' }) {
+export function CardFace({ res }: { res: number | 'dev' | 'unknown' | 'diamond' }) {
   const id = useId('cf');
-  const tone = res === 'dev' ? DEV_TONE : res === 'unknown' ? UNKNOWN_TONE : TONES[res];
+  const tone = res === 'dev' ? DEV_TONE : res === 'unknown' ? UNKNOWN_TONE : res === 'diamond' ? DIAMOND_TONE : TONES[res];
   return (
     <svg viewBox="0 0 44 60" className="card-svg" aria-hidden="true">
       <defs>
@@ -126,6 +155,10 @@ export function CardFace({ res }: { res: number | 'dev' | 'unknown' }) {
       <rect x="3.4" y="3.4" width="37.2" height="53.2" rx="2.4" fill="none" stroke={tone.top} strokeWidth="1.2" opacity=".85" />
       {res === 'dev' ? (
         <DevEmblem />
+      ) : res === 'diamond' ? (
+        <g transform="translate(22 34) scale(0.98) translate(-20 -20)">
+          <Gem />
+        </g>
       ) : res === 'unknown' ? (
         <>
           
@@ -162,13 +195,13 @@ export function CountCard({
   alert,
   className = '',
 }: {
-  res: number | 'dev' | 'unknown';
+  res: number | 'dev' | 'unknown' | 'diamond';
   n: number;
   stack?: number;
   alert?: boolean;
   className?: string;
 }) {
-  const tone = alert || res === 'unknown' ? UNKNOWN_TONE : res === 'dev' ? DEV_TONE : TONES[res];
+  const tone = alert || res === 'unknown' ? UNKNOWN_TONE : res === 'dev' ? DEV_TONE : res === 'diamond' ? DIAMOND_TONE : TONES[res];
   return (
     <span className={'cc ' + className} style={{ ['--tone' as string]: tone.bottom, ['--edge' as string]: tone.edge }}>
       {Array.from({ length: stack }).map((_, i) => (
@@ -184,7 +217,7 @@ export function CountCard({
 }
 
 /** Tiny card used inline in the log. */
-export function MiniCard({ res }: { res: number | 'dev' }) {
+export function MiniCard({ res }: { res: number | 'dev' | 'diamond' }) {
   return (
     <span className="mini-card">
       <CardFace res={res} />
@@ -473,7 +506,7 @@ export function ToolIcon({ kind }: { kind: 'gear' | 'book' | 'expand' | 'info' |
 const BR = '#8a3b2e';
 const BR2 = '#b9604e';
 
-export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn' }) {
+export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn' }) {
   let body: ReactNode;
   switch (kind) {
     case 'trade':
@@ -498,6 +531,19 @@ export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'road' | 'bridge'
           <path d="M13.5 26 Q24 20 34.5 26 A11 11 0 0 1 13.5 26Z" fill="#79c23a" />
           <path d="M18 33 L30 17" stroke="#8d4f28" strokeWidth="2.6" strokeLinecap="round" />
           <path d="M28 13.5 L35 18.5 L32 21.5 L25 16.5Z" fill="#dfe6ea" stroke="#51606a" strokeWidth="1" strokeLinejoin="round" />
+        </>
+      );
+      break;
+    case 'diamond':
+      // the diamond over the development card it buys
+      body = (
+        <>
+          <rect x="17" y="2" width="27" height="38" rx="3" fill="#2b4d8f" stroke="#17306a" strokeWidth="2" />
+          <circle cx="30.5" cy="17" r="7.5" fill="#7fd0ea" stroke="#ecfbff" strokeWidth="1.5" />
+          <path d="M23.5 18.5 Q30.5 14 37.5 18.5 A7.5 7.5 0 0 1 23.5 18.5Z" fill="#79c23a" />
+          <g transform="translate(1 14) scale(0.74)">
+            <Gem />
+          </g>
         </>
       );
       break;

@@ -3,8 +3,8 @@
 //! A map can mark hexes with `mist` (`HexDef::mist`). Nobody is told what such a hex is, or what token it carries,
 //! until a road or bridge is built with one of its ends on a corner of the hex; then the hex is turned over for
 //! everybody and its builder gets a card for it: 1 of the hex's resource, or, for a gold field or a volcano (which
-//! make no resource of their own), a free card of their choice. A desert gives nothing. If the bank has none of
-//! the resource, nothing is given.
+//! make no resource of their own), a free card of their choice, or, for a diamond mine, a diamond. A desert gives
+//! nothing. If the bank has none of the resource, nothing is given.
 //!
 //! The pick of a gold field or volcano uses the volcano's own phase and queue (see `Game::advance_volcano`), with
 //! `mist_pick` set so that no lava flows, nothing counts as dice income, and the game goes back to what the
@@ -87,6 +87,10 @@ impl Game {
                 picks.push(h);
             }
             self.log(LogEvent::MistLifted { player: p, hex: h, terrain, card });
+            if let Some(each) = spec.diamonds_on(Trigger::MistReveal) {
+                // A diamond mine turned over pays its diamond to whoever's road did it (there is no bank to run short).
+                self.award_diamonds(p, u32::from(each));
+            }
         }
         if !picks.is_empty() {
             self.mist_pick = Some(MistPick { player: p, resume: self.phase });

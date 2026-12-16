@@ -373,8 +373,19 @@ const withOasis = (body) => {
 
 test('which hexes carry a number is the table\'s say: only the desert is without one until the table says otherwise', () => {
   assert.deepEqual(T.terrainSpecs().filter((s) => !s.has_number).map((s) => s.key), ['desert']);
-  assert.deepEqual(M.terrainKeys(), ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold']);
+  assert.deepEqual(M.terrainKeys(), ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold', 'diamond_mine']);
   assert.equal(T.hasNumber(null), true, 'a hex whose terrain is open is not one that is known to have none');
+});
+
+test('a diamond mine is a numbered hex that is written to the map file and read back as it is', () => {
+  const l = { hexes: [hex(1, 0, 0, { terrain: 'diamond_mine', number: 9 }), hex(2, 1, 0, { terrain: 'forest', number: 8 })], ports: [] };
+  const file = M.buildMapFile(l, M.defaultMeta());
+  assert.equal(file.hexes[0].terrain, 'diamond_mine');
+  assert.equal(file.hexes[0].number, 9);
+  const back = M.parseMapJson(JSON.stringify(file));
+  assert.equal(back.layout.hexes[0].terrain, 'diamond_mine');
+  assert.equal(back.layout.hexes[0].number, 9);
+  assert.equal(T.hasNumber('diamond_mine'), true);
 });
 
 test('a terrain the server says has no number is treated as the desert is: no token, none written to the file, no robber problem', () => {

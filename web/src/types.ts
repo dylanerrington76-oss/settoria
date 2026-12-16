@@ -290,7 +290,7 @@ export interface TimerView {
   sent?: number;
 }
 
-export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold';
+export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold' | 'diamond_mine';
 /** What the board says a hex is: a terrain, or `'mist'` for a hex that is face down (see mist.ts). */
 export type HexTerrain = Terrain | 'mist';
 
@@ -317,7 +317,7 @@ export interface TerrainGlyph {
  */
 export interface TerrainSpec {
   key: Terrain;
-  /** The name used in map files (equal to `key`). */
+  /** The name used in map files (equal to `key`; it may have an underscore where a sentence has a space: `diamond_mine`). */
   name: string;
   /** The name for a sentence: "a forest", "hills". */
   article_name: string;
@@ -329,6 +329,8 @@ export interface TerrainSpec {
   resource: number | null;
   /** It gives its buildings a free card of their choice instead (volcano, gold). */
   free_pick: boolean;
+  /** It pays its buildings diamonds, not cards (diamond mine): 1 for a settlement, 2 for a city. */
+  diamonds: boolean;
   palette: TerrainPalette;
   /** The resource symbol's colors, for a hex that makes a resource. */
   glyph: TerrainGlyph | null;
@@ -424,8 +426,10 @@ export interface PlayerStats {
   dice_income: number;
   /** `dice_income` split by resource, in RES_NAMES order (brick, lumber, ore, grain, wool). The five add up to `dice_income`. */
   dice_by_resource: number[];
-  /** Development cards bought from the deck. */
+  /** Development cards bought from the deck, with resources or with a diamond. */
   dev_cards_bought: number;
+  /** Diamonds ever paid to this player (dice, a last starting placement, a hex turned over from mist), spent or not. Not part of `dice_income`. */
+  diamonds_earned: number;
   /** Completed player-to-player trades (bank trades are not counted). */
   trades: number;
   /** Robber+: cards taken from other players with the robber (a 7 or a Knight). */
@@ -449,6 +453,8 @@ export interface PlayerView {
   color: string;
   connected: boolean;
   cards: number;
+  /** Diamonds held (from diamond mines). Public, and not part of `cards`: they are never discarded or stolen. */
+  diamonds: number;
   dev_cards: number;
   knights: number;
   roads_left: number;
@@ -527,6 +533,7 @@ export type LogEvent =
   /** Speed mode: the server rolled, so nobody is the roller. */
   | { type: 'dice_rolled'; dice: [number, number] }
   | { type: 'collected'; player: number; cards: Res }
+  | { type: 'diamonds_collected'; player: number; count: number }
   | { type: 'bank_short'; resource: number }
   | { type: 'must_discard'; limit: number }
   | { type: 'discarded'; player: number; count: number }
@@ -549,6 +556,7 @@ export type LogEvent =
   | { type: 'built_bridge'; player: number }
   | { type: 'built_city'; player: number }
   | { type: 'bought_dev_card'; player: number }
+  | { type: 'bought_dev_card_with_diamond'; player: number }
   | { type: 'played_knight'; player: number }
   | { type: 'played_road_building'; player: number }
   | { type: 'played_year_of_plenty'; player: number; first: number; second: number }

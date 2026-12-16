@@ -81,6 +81,8 @@ pub struct PlayerView {
     pub color: String,
     pub connected: bool,
     pub cards: u32,
+    /// Diamonds held (from diamond mines). Public all game, and not part of `cards`: they are never discarded or stolen.
+    pub diamonds: u32,
     pub dev_cards: u32,
     pub knights: u8,
     pub roads_left: u8,
@@ -194,6 +196,7 @@ impl Game {
                     color: self.colors[i].clone(),
                     connected: connected.get(i).copied().unwrap_or(true),
                     cards: pl.hand.total(),
+                    diamonds: pl.diamonds,
                     dev_cards: pl.dev.total() + pl.dev_new.total(),
                     knights: pl.knights,
                     roads_left: pl.roads_left,

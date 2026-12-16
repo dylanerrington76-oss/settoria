@@ -9,6 +9,7 @@ import {
   DiscardArrow,
   DieFace,
   KnightsIcon,
+  GemIcon,
   MiniCard,
   PersonIcon,
   PieceIcon,
@@ -440,6 +441,15 @@ export function AlchemistDialog({ onClose, onPick }: { onClose: () => void; onPi
   );
 }
 
+/**
+ * Whether diamonds are part of this game as the players know it: the board has a diamond mine in view (a hex still under
+ * the mist does not count) or somebody already holds a diamond. The diamond counters and the exchange button show only then.
+ */
+export function diamondsInPlay(v: GameView): boolean {
+  const seen = seenBoard(v.board, v.revealed);
+  return seen.hexes.some((h) => h.terrain !== 'mist' && terrainSpec(h.terrain).diamonds) || v.players.some((p) => p.diamonds > 0);
+}
+
 /** "1 point", "2 points". */
 const pts = (n: number): string => `${n} point${n === 1 ? '' : 's'}`;
 
@@ -459,6 +469,14 @@ function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /
       {row('Settlement', COST_SETTLEMENT)}
       {row('City', COST_CITY)}
       {row('Development card', COST_DEV)}
+      {terrains.some((k) => terrainSpec(k).diamonds) && (
+        <div className="cost-row">
+          <span>Development card, with a diamond</span>
+          <b className="diamond-cost">
+            1 <GemIcon />
+          </b>
+        </div>
+      )}
       <details className="rules-list reminders">
         <summary>Reminders</summary>
         <ul className="tips">
@@ -699,6 +717,7 @@ export function Hand({
   onPlayDev: (kind: number) => void;
 }) {
   const devKinds = [0, 1, 2, 3, 4, 5].filter((k) => v.dev[k] + v.dev_new[k] > 0);
+  const diamonds = v.players[v.you].diamonds;
   return (
     <div className="hand" aria-label="Your cards">
       {RES_ORDER.map((i) => {
@@ -716,6 +735,11 @@ export function Hand({
           </div>
         );
       })}
+      {diamonds > 0 && (
+        <div className="stack diamond-stack" title="Diamonds: exchange one for a development card">
+          <CountCard res="diamond" n={diamonds} />
+        </div>
+      )}
       {devKinds.length > 0 && <span className="hand-sep" />}
       {devKinds.map((k) => {
         const n = v.dev[k] + v.dev_new[k];
@@ -845,6 +869,7 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
         <div className="prow-cards">
           <CountCard res="unknown" n={cards} alert={me && cards > v.discard_limit_now} className="pcard" />
           <CountCard res="dev" n={devs} className="pcard" />
+          {diamondsInPlay(v) && <CountCard res="diamond" n={p.diamonds} className="pcard" />}
         </div>
         <div className="prow-stats">
           <Stat slot="a" icon={<KnightsIcon />} n={p.knights} held={v.largest_army_holder === id} title={v.largest_army_holder === id ? 'Largest Army: knights played' : 'Knights played'} />
@@ -1057,6 +1082,29 @@ function describe(e: LogEvent, v: GameView): ReactNode {
           {' from the gold field'}
         </>
       );
+    case 'diamonds_collected':
+      return (
+        <>
+          {' got '}
+          {e.count > LOG_MAX_CARDS_SHOWN ? (
+            <>
+              <b>{e.count}×</b>
+              <MiniCard res="diamond" />
+            </>
+          ) : (
+            Array.from({ length: e.count }, (_, k) => <MiniCard key={k} res="diamond" />)
+          )}
+        </>
+      );
+    case 'bought_dev_card_with_diamond':
+      return (
+        <>
+          {' exchanged a diamond '}
+          <MiniCard res="diamond" />
+          {' for a development card '}
+          <MiniCard res="dev" />
+        </>
+      );
     case 'gold_blocked':
       return 'gold resources blocked by robber';
     case 'mist_lifted':
@@ -1068,7 +1116,7 @@ function describe(e: LogEvent, v: GameView): ReactNode {
               {' and took a '}
               <MiniCard res={e.card} />
             </>
-          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
+          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).diamonds ? '' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
         </>
       );
     case 'mist_picked':

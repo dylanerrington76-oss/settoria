@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { AnchorIcon, Avatar, Chevron, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
-import { BankRow, harbourTitle, Log, WinBar } from './ui';
+import { BankRow, diamondsInPlay, harbourTitle, Log, WinBar } from './ui';
 import type { ZoomEdge } from './mapZoom';
 import { GameView, luminance, total } from './types';
 
@@ -171,6 +171,7 @@ function MobilePlayer({ v, id, pieces, below }: { v: GameView; id: number; piece
           <div className="m-pmain">
             <CountCard res="unknown" n={cards} alert={me && cards > v.discard_limit_now} className="m-pc" />
             <CountCard res="dev" n={devs} className="m-pc" />
+            {diamondsInPlay(v) && <CountCard res="diamond" n={p.diamonds} className="m-pc" />}
             <div className="m-stats">
               <Stat icon={<KnightsIcon />} n={p.knights} held={army} title={army ? 'Largest Army: knights played' : 'Knights played'} />
               <Stat icon={<RoadLenIcon />} n={p.longest_road} held={road} title={road ? 'Longest Road: roads in a row' : 'Longest connected road'} />

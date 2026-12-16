@@ -19,6 +19,7 @@
 //! | City | `(city_points - settlement_points) * 100` + the spot's pips (a city doubles production), and the Harbourmaster card's points if the upgrade would take it |
 //! | Road, bridge | the best vertex it newly unlocks, discounted by how many more roads that vertex is away; kept low while a settlement can already be built |
 //! | Development card | a mid-range baseline, raised when the bot holds spare ore, grain and wool and nothing else is affordable |
+//! | Development card for a diamond | the development card's best score: a diamond is spent on nothing else, so it is exchanged whenever the deck has a card |
 //! | Bank trade | only if it leads to a build the bot can afford this turn; a share of what that build is worth |
 //! | Robber | the opponent pips on a hex, doubled for cities and weighted toward the public-points leader; a heavy penalty for the bot's own buildings |
 //! | Steal | the victim with the most cards, then the most public points |
@@ -663,6 +664,11 @@ impl<'a> Mind<'a> {
                     moves.push((b.value * self.w.trade_share_tenths / 10, Action::BankTrade { give, get }));
                 }
             }
+        }
+        // A diamond can only buy a development card, and costs no card from the hand that a build needs, so the bot
+        // exchanges it at once (it scores what the best development card scores: see `dev_value`).
+        if self.g.players[self.me].diamonds > 0 && !self.g.deck.is_empty() {
+            moves.push((self.w.dev_base + self.w.dev_spare_bonus + self.w.dev_idle_bonus, Action::BuyDevWithDiamond));
         }
         self.play_dev_cards(&builds, &mut moves);
         pick(moves, rng)

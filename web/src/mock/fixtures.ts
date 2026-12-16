@@ -135,7 +135,7 @@ function pieces(extra: boolean) {
 }
 
 const pv = (id: number, cards: number, vp: number, road: number, left: [number, number, number], knights = 0, dice_income = 0) => ({
-  id, name: NAMES[id], color: PALETTE[[5, 4, 3, 0][id]].hex, connected: true, cards, dev_cards: 0, knights,
+  id, name: NAMES[id], color: PALETTE[[5, 4, 3, 0][id]].hex, connected: true, cards, diamonds: 0, dev_cards: 0, knights,
   roads_left: left[0], settlements_left: left[1], cities_left: left[2], vp, longest_road: road, harbour_points: 0, dice_income, vp_total: null, vp_breakdown: null, stats: null,
 });
 
@@ -224,6 +224,21 @@ export function fixture(name: string): { view: GameView; clock?: number } {
         : { kind: 'turn', player: 0, remaining_ms: 83_000, total_ms: 120_000 };
     return { view: v, clock: name === 'steal' ? 11 : 83 };
   }
+  if (name === 'diamonds') {
+    // The main phase on a board with two diamond mines, you holding two diamonds (?s=diamonds).
+    const r = fixture('main');
+    const mines = [hexAt(0, 1), hexAt(-1, 0)];
+    r.view.board = { ...board, hexes: board.hexes.map((h, i) => (mines.includes(i) ? { ...h, terrain: 'diamond_mine' as Terrain } : h)) };
+    r.view.players[0].diamonds = 2;
+    r.view.players[2].diamonds = 1;
+    r.view.log = [
+      { type: 'bought_dev_card_with_diamond', player: 3 }, { type: 'rolled', player: 0, dice: [6, 4] },
+      { type: 'diamonds_collected', player: 0, count: 2 }, { type: 'collected', player: 0, cards: [2, 0, 0, 1, 0] },
+    ];
+    r.view.phase = 'main';
+    r.view.steal_candidates = [];
+    return r;
+  }
   if (name === 'speed') {
     // Speed mode, open table: the countdown to the next server roll and who places the robber on the next 7 (?s=speed).
     v.phase = 'main';
@@ -261,7 +276,7 @@ export function fixture(name: string): { view: GameView; clock?: number } {
         dice_income,
         vp_total: p.vp,
         vp_breakdown: { settlements, cities, dev_cards, largest_army, longest_road, harbourmaster: 0 },
-        stats: { dice_income, dice_by_resource: byResource[i], dev_cards_bought, trades, robber_gained, robber_lost, dice_discarded, blocked, luck },
+        stats: { dice_income, dice_by_resource: byResource[i], dev_cards_bought, diamonds_earned: 0, trades, robber_gained, robber_lost, dice_discarded, blocked, luck },
       };
     });
     return { view: v };

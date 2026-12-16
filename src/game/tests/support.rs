@@ -243,7 +243,7 @@ pub(super) fn play_random(g: &mut Game, rng: &mut impl Rng) {
                         }
                     }
                     8 => {
-                        let _ = g.apply(p, Action::BuyDev);
+                        let _ = g.apply(p, if rng.gen_bool(0.5) { Action::BuyDevWithDiamond } else { Action::BuyDev });
                     }
                     9 => {
                         let a = match rng.gen_range(0..4) {

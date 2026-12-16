@@ -1,6 +1,7 @@
 [
   {
     "article_name": "hills",
+    "diamonds": false,
     "free_pick": false,
     "glyph": {
       "fill": "#f9d3c4",
@@ -22,6 +23,7 @@
   },
   {
     "article_name": "a forest",
+    "diamonds": false,
     "free_pick": false,
     "glyph": {
       "fill": "#3aa24a",
@@ -43,6 +45,7 @@
   },
   {
     "article_name": "mountains",
+    "diamonds": false,
     "free_pick": false,
     "glyph": {
       "fill": "#f6f8f7",
@@ -64,6 +67,7 @@
   },
   {
     "article_name": "fields",
+    "diamonds": false,
     "free_pick": false,
     "glyph": {
       "fill": "#cf9021",
@@ -85,6 +89,7 @@
   },
   {
     "article_name": "pasture",
+    "diamonds": false,
     "free_pick": false,
     "glyph": {
       "fill": "#ffffff",
@@ -106,6 +111,7 @@
   },
   {
     "article_name": "a desert",
+    "diamonds": false,
     "free_pick": false,
     "glyph": null,
     "has_number": false,
@@ -123,6 +129,7 @@
   },
   {
     "article_name": "a volcano",
+    "diamonds": false,
     "free_pick": true,
     "glyph": null,
     "has_number": true,
@@ -140,6 +147,7 @@
   },
   {
     "article_name": "a gold field",
+    "diamonds": false,
     "free_pick": true,
     "glyph": null,
     "has_number": true,
@@ -152,6 +160,24 @@
       "hi": "#f2c747"
     },
     "reminder": "Gold: when its number is rolled, each settlement next to it takes 1 free card of your choice and each city 2. Nothing erupts, so buildings next to gold are never at risk. The robber on the gold stops the free cards. Gold makes no cards of its own, so your last starting placement gets 1 free card of your choice (2 for a city) for each gold field it touches.",
+    "resource": null,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "a diamond mine",
+    "diamonds": true,
+    "free_pick": false,
+    "glyph": null,
+    "has_number": true,
+    "key": "diamond_mine",
+    "name": "diamond_mine",
+    "palette": {
+      "border": "#1d4a2c",
+      "center": "#3f8a55",
+      "edge": "#2b6a3e",
+      "hi": "#7cc593"
+    },
+    "reminder": "Diamond mine: when its number is rolled, each settlement next to it is paid 1 diamond and each city 2, instead of cards. A diamond is exchanged for a development card in your own turn, with no ore, grain or wool to pay. Diamonds are kept apart from your cards: they never count towards the discard limit and the robber can't steal them. The robber on the mine stops its diamonds. Your last starting placement gets 1 diamond (2 for a city) for each diamond mine it touches, and a road that turns a mine over from mist gives 1 diamond.",
     "resource": null,
     "robber_start_eligible": false
   }

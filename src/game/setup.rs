@@ -105,6 +105,7 @@ impl Game {
 
         let players = PerPlayer::from_fn(n, |_| Player {
             hand: Res::ZERO,
+            diamonds: 0,
             dev: DevHand::ZERO,
             dev_new: DevHand::ZERO,
             knights: 0,

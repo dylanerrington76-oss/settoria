@@ -174,11 +174,25 @@ impl Game {
     pub(super) fn distribute(&mut self, roll: u8) {
         let mut gains: PerPlayer<Res> = PerPlayer::from_fn(self.n, |_| Res::ZERO);
         let mut blocked: PerPlayer<u32> = PerPlayer::from_fn(self.n, |_| 0);
+        // Diamonds are not cards and not from the bank: nobody has to share, so a mine pays every building beside it in full
+        // (unless the robber is on it).
+        let mut diamonds: PerPlayer<u32> = PerPlayer::from_fn(self.n, |_| 0);
         for (hi, hex) in self.board.hexes.iter().enumerate() {
             if hex.number != Some(roll) {
                 continue;
             }
             let spec = hex.terrain.spec();
+            if let Some(each) = spec.diamonds_on(Trigger::Roll) {
+                if hi == self.robber && spec.robber_blocks_yield {
+                    continue;
+                }
+                for &v in &hex.vertices {
+                    if let Some(b) = self.buildings[v] {
+                        diamonds[b.owner] += u32::from(each) * if b.city { 2 } else { 1 };
+                    }
+                }
+                continue;
+            }
             let Some(r) = spec.fixed_on(Trigger::Roll) else { continue };
             for &v in &hex.vertices {
                 if let Some(b) = self.buildings[v] {
@@ -224,6 +238,7 @@ impl Game {
             if received[p].total() > 0 {
                 self.log(LogEvent::Collected { player: p, cards: received[p] });
             }
+            self.award_diamonds(p, diamonds[p]);
         }
     }
 

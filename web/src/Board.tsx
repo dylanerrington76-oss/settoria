@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { Glyph, PieceShadow, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, isVeryDark, pieceEdge, shade } from './art';
+import { Gem, Glyph, PieceShadow, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, isVeryDark, pieceEdge, shade } from './art';
 import { DesertArt, DesertDefs, DesertRobberShade } from './DesertArt';
 import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
@@ -137,6 +137,88 @@ export function GoldArt({ cx, cy, lift = true, scale = S }: { cx: number; cy: nu
         <GoldBar x={11} y={-26} rot={-30} k={0.96} />
         <GoldBar x={-3} y={-14} rot={-2} k={0.84} />
       </g>
+    </g>
+  );
+}
+
+/* The diamond mine's palette: the greys of a rock face, timber, and the gem blues of the diamond card. */
+const MINE_ROCK = '#aea89d';
+const MINE_ROCK_DARK = '#948a80';
+const MINE_ROCK_LINE = '#5c5750';
+const MINE_WOOD = '#a2723a';
+const MINE_WOOD_LINE = '#4a2f16';
+const MINE_DARK = '#1d1b26';
+/** The rock face: a faceted hill, in hex-radius units. */
+const MINE_FACE = 'M-42,-4 L-40,-22 L-31,-30 L-23,-41 L-9,-47 L9,-47 L21,-41 L30,-30 L40,-22 L42,-4 Z';
+/** Its shaded right side. */
+const MINE_FACE_SHADE = 'M0,-47 L9,-47 L21,-41 L30,-30 L40,-22 L42,-4 L22,-4 L24,-26 L12,-40 Z';
+
+/** The game's cut diamond (`Gem`), centred on (x, y) and scaled by `k` (1 is 34 wide). */
+function MineGem({ x, y, k }: { x: number; y: number; k: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${k}) translate(-20 -20.5)`}>
+      <Gem />
+    </g>
+  );
+}
+
+/** A four-pointed glint. */
+function MineSparkle({ x, y, r }: { x: number; y: number; r: number }) {
+  const q = r * 0.18;
+  return <path d={`M${x},${y - r} Q${x + q},${y - q} ${x + r},${y} Q${x + q},${y + q} ${x},${y + r} Q${x - q},${y + q} ${x - r},${y} Q${x - q},${y - q} ${x},${y - r}Z`} fill="#fff" stroke="#8edbf5" strokeWidth=".6" />;
+}
+
+/** A timber beam along an open path: a dark stroke with a lighter one inside it. */
+function MineTimber({ d, w = 4.6 }: { d: string; w?: number }) {
+  return (
+    <>
+      <path d={d} fill="none" stroke={MINE_WOOD_LINE} strokeWidth={w + 2.8} />
+      <path d={d} fill="none" stroke={MINE_WOOD} strokeWidth={w} />
+      <path d={d} fill="none" stroke="#c99a5c" strokeWidth={1} opacity=".7" transform="translate(-0.8 -0.8)" />
+    </>
+  );
+}
+
+/**
+ * The diamond mine drawn on a hex: a faceted rock face above the number token, with a timber doorway (a lantern
+ * glowing inside) and a big cut diamond set into the lintel like a keystone, a few more gems on the ground and
+ * fir tufts on the dark green. Centred on the hex at (cx, cy), at the board's scale (`S` per hex radius). `lift`
+ * adds a flat, translucent shadow copy of the rock face underneath it.
+ */
+export function DiamondMineArt({ cx, cy, lift = true, scale = S }: { cx: number; cy: number; lift?: boolean; scale?: number }) {
+  return (
+    <g transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${(scale / S).toFixed(4)})`} strokeLinejoin="round" strokeLinecap="round">
+      <g fill="none" stroke="#17703a" strokeWidth="1.4">
+        {[
+          [-41, 6],
+          [41, 4],
+          [-39, -26],
+        ].map(([x, y]) => (
+          <path key={`${x},${y}`} d={`M${x - 3.5},${y + 2.5} L${x},${y - 2.5} L${x + 3.5},${y + 2.5}`} />
+        ))}
+      </g>
+      {lift && <path d={MINE_FACE} transform={`translate(0 ${SHADOW_DY})`} fill="#000" fillOpacity={SHADOW_OPACITY} />}
+      <path d={MINE_FACE} fill={MINE_ROCK} />
+      <path d={MINE_FACE_SHADE} fill={MINE_ROCK_DARK} />
+      <path d="M-40,-22 L-31,-30 L-23,-41 L-9,-47" fill="none" stroke="#d6d1c7" strokeWidth="2" opacity=".75" />
+      <path d={MINE_FACE} fill="none" stroke={MINE_ROCK_LINE} strokeWidth="1.5" />
+      <g fill="none" stroke={MINE_ROCK_LINE} strokeWidth="1" opacity=".7">
+        <path d="M-31,-30 L-27,-20 L-31,-10" />
+        <path d="M30,-30 L26,-18 L29,-9" />
+      </g>
+      {/* the doorway, with a lantern */}
+      <rect x="-11.5" y="-22.5" width="23" height="18.5" fill={MINE_DARK} />
+      <circle cx="-7.5" cy="-17" r="4.2" fill="#ffd731" opacity=".28" />
+      <circle cx="-7.5" cy="-17" r="2" fill="#ffe27a" stroke="#b5681a" strokeWidth="1" />
+      <path d="M-7.5,-22 L-7.5,-19.2" stroke="#b5681a" strokeWidth="1" />
+      <MineTimber d="M-19,-24.5 L19,-24.5" w={5.4} />
+      <path d="M-14,-19 L-9.5,-23 M14,-19 L9.5,-23" stroke={MINE_WOOD_LINE} strokeWidth="2.6" fill="none" />
+      <path d="M-14,-19 L-9.5,-23 M14,-19 L9.5,-23" stroke={MINE_WOOD} strokeWidth="1.2" fill="none" />
+      {/* the diamond set into the lintel */}
+      <circle cx="0" cy="-34" r="9.5" fill="#bff3ff" opacity=".18" />
+      <MineGem x={0} y={-37} k={0.5} />
+      <MineSparkle x={-24} y={-16} r={4} />
+      <MineSparkle x={33} y={-18} r={3} />
     </g>
   );
 }
@@ -591,6 +673,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
             )}
             {h.terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} numbers={false} />}
             {h.terrain === 'gold' && <GoldArt cx={cx} cy={cy} />}
+            {h.terrain === 'diamond_mine' && <DiamondMineArt cx={cx} cy={cy} />}
             {under && <MistArt cx={cx} cy={cy} />}
 
             {/* number token */}
