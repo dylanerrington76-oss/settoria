@@ -127,11 +127,17 @@ impl Game {
         }
     }
 
+    /// Whether the robber keeps the building on corner `v` from what `hex` yields: he is on the hex, its terrain
+    /// says he stops it, and the corner has no city wall.
+    pub(crate) fn robber_stops(&self, hex: usize, v: usize) -> bool {
+        hex == self.robber && self.board.hexes[hex].terrain.spec().robber_blocks_yield && !self.has_wall(v)
+    }
+
     /// Luck: before a roll is carried out, add what each player's buildings were expected to bring in on it to
     /// their (negative) running luck; `add_dice_income` adds what they actually got. Every roll is counted, a 7
     /// included, since a 7 pays nobody. A hex pays on a roll of its number `n` with chance `ways(n) / 36`, so
     /// a settlement on it is expected to bring in that many 36ths of a card and a city twice that. Resource hexes
-    /// and volcano/gold fields count alike (their picks are dice income too); hexes the robber sits on are left
+    /// and volcano/gold fields count alike (their picks are dice income too); buildings the robber stops are left
     /// out, because what they would have paid is counted as `PlayerStats::blocked` instead.
     fn expect_income(&mut self) {
         if !self.luck_counts {
@@ -139,7 +145,7 @@ impl Game {
         }
         for (hi, hex) in self.board.hexes.iter().enumerate() {
             let spec = hex.terrain.spec();
-            if (hi == self.robber && spec.robber_blocks_yield) || (spec.fixed_on(Trigger::Roll).is_none() && spec.pick_on(Trigger::Roll).is_none()) {
+            if spec.fixed_on(Trigger::Roll).is_none() && spec.pick_on(Trigger::Roll).is_none() {
                 continue;
             }
             let Some(number) = hex.number else { continue };
@@ -148,6 +154,9 @@ impl Game {
                 continue;
             }
             for &v in &hex.vertices {
+                if self.robber_stops(hi, v) {
+                    continue;
+                }
                 if let Some(b) = self.buildings[v] {
                     self.players[b.owner].stats.luck_36ths -= ways * if b.city { 2 } else { 1 };
                 }
@@ -183,10 +192,10 @@ impl Game {
             }
             let spec = hex.terrain.spec();
             if let Some(each) = spec.diamonds_on(Trigger::Roll) {
-                if hi == self.robber && spec.robber_blocks_yield {
-                    continue;
-                }
                 for &v in &hex.vertices {
+                    if self.robber_stops(hi, v) {
+                        continue;
+                    }
                     if let Some(b) = self.buildings[v] {
                         diamonds[b.owner] += u32::from(each) * if b.city { 2 } else { 1 };
                     }
@@ -197,7 +206,7 @@ impl Game {
             for &v in &hex.vertices {
                 if let Some(b) = self.buildings[v] {
                     let cards: u32 = if b.city { 2 } else { 1 };
-                    if hi == self.robber && spec.robber_blocks_yield {
+                    if self.robber_stops(hi, v) {
                         // The robber stops the hex paying: those cards are what it cost the owner.
                         blocked[b.owner] += cards;
                     } else {

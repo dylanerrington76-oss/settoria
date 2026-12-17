@@ -1,4 +1,4 @@
-//! Building roads, bridges, settlements and cities, and what each costs.
+//! Building roads, bridges, settlements, cities and city walls, and what each costs.
 
 use crate::log_event::LogEvent;
 use crate::terrain::Trigger;
@@ -9,6 +9,7 @@ pub const COST_ROAD: Res = Res::new(1, 1, 0, 0, 0);
 pub const COST_SETTLEMENT: Res = Res::new(1, 1, 0, 1, 1);
 pub const COST_CITY: Res = Res::new(0, 0, 3, 2, 0);
 pub const COST_BRIDGE: Res = Res::new(0, 1, 0, 0, 1);
+pub const COST_WALL: Res = Res::new(1, 1, 1, 1, 1);
 
 impl Game {
     /// Put one of `p`'s road pieces on `edge`. Callers have already checked the placement is legal and
@@ -264,6 +265,43 @@ impl Game {
         self.log(LogEvent::BuiltCity { player: p });
         self.add_bonus();
         self.update_harbourmaster();
+        Ok(())
+    }
+
+    /// Whether the city on corner `v` has a wall.
+    pub fn has_wall(&self, v: usize) -> bool {
+        self.walls.contains(&v)
+    }
+
+    /// Put a wall around one of `p`'s cities. Main phase only.
+    pub(super) fn do_build_wall(&mut self, p: PlayerId, v: usize) -> Result<(), String> {
+        if v >= self.buildings.len() {
+            return Err("Unknown city location".into());
+        }
+        if self.phase != Phase::Main {
+            return Err("You can't build a city wall right now".into());
+        }
+        if !self.settings.city_walls {
+            return Err("City walls are off in this game".into());
+        }
+        if self.players[p].walls_left == 0 {
+            return Err("You have no city walls left".into());
+        }
+        match self.buildings[v] {
+            Some(b) if b.owner == p && b.city => {}
+            _ => return Err("A city wall goes around one of your cities".into()),
+        }
+        if self.has_wall(v) {
+            return Err("That city already has a wall".into());
+        }
+        if !self.players[p].hand.covers(&COST_WALL) {
+            return Err("A city wall costs 1 brick, 1 lumber, 1 ore, 1 grain and 1 wool".into());
+        }
+        self.pay(p, &COST_WALL);
+        self.walls.push(v);
+        self.players[p].walls_left -= 1;
+        self.log(LogEvent::BuiltWall { player: p });
+        self.add_bonus();
         Ok(())
     }
 }

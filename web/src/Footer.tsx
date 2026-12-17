@@ -4,8 +4,7 @@ import { THEME_PREFS, useThemePref } from './theme';
 
 export const AUTHOR_NAME = 'Dylan Errington';
 export const GITHUB_URL = 'https://github.com/dylanerrington76-oss/settoria';
-export const DROPBOX_URL = 'https://www.dropbox.com/scl/fo/ocif8131i5kwiltcsrwt6/APjsNsMQU3npu6gxSD8yGoQ?rlkey=5keoen992lrb4hkz54ey18tae&st=do0b6zdx&dl=0';
-const CONTACT_EMAIL = 'dylan.errington23@icloud.com';
+export const DROPBOX_URL = 'https://www.dropbox.com/home/Settoria%20Maps';
 
 /** "theme: auto" and so on: a button that looks like the footer's links and steps through Auto, Light and Dark. */
 export function ThemeButton() {
@@ -34,10 +33,6 @@ export default function Footer({ onHome, onChangelog, onMapEditor }: { onHome: (
       <a href="/map-editor" onClick={linkClick(onMapEditor)}>
         map editor
       </a>
-      <a href={DROPBOX_URL} target="_blank" rel="noopener noreferrer">
-        more maps
-      </a>
-      <a href={`mailto:${CONTACT_EMAIL}`}>contact</a>
       <ThemeButton />
     </footer>
   );

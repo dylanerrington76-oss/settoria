@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { Gem, Glyph, PieceShadow, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, isVeryDark, pieceEdge, shade } from './art';
+import { Gem, Glyph, PieceShadow, CityWall, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, isVeryDark, pieceEdge, shade } from './art';
 import { DesertArt, DesertDefs, DesertRobberShade } from './DesertArt';
 import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
@@ -808,6 +808,12 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
               <g key={i} transform={`translate(${v.x * S} ${v.y * S - 6}) scale(${b.city ? 1.12 : 1.22})`}>
                 <PieceShadow city={b.city} />
                 <PieceShape color={view.players[b.owner].color} city={b.city} />
+                {view.walls.includes(i) && (
+                  <g className="city-wall">
+                    <CityWall />
+                    <title>City wall: the robber has no effect on this city</title>
+                  </g>
+                )}
               </g>
             );
           })}

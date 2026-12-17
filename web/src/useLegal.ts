@@ -32,11 +32,12 @@ export function useLegal(v: GameView): Legal {
   const roadsLeft = mine?.roads_left;
   const settlementsLeft = mine?.settlements_left;
   const citiesLeft = mine?.cities_left;
+  const wallsLeft = mine?.walls_left;
   const protectedMask = protectedSeats(v);
   return useMemo(() => {
     const next = stableLegal(last.current, computeLegal(v));
     last.current = next;
     return next;
     // `computeLegal` reads exactly these parts of the view; the rest of it (hands, log, clock) changes all the time.
-  }, [v.you, v.phase, v.current, v.setup_needs, v.robber, v.board, v.buildings, v.roads, roadsLeft, settlementsLeft, citiesLeft, protectedMask, v.damaged, v.revealed, v.settings]);
+  }, [v.you, v.phase, v.current, v.setup_needs, v.robber, v.board, v.buildings, v.roads, roadsLeft, settlementsLeft, citiesLeft, wallsLeft, protectedMask, v.damaged, v.walls, v.revealed, v.settings]);
 }

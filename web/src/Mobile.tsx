@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { AnchorIcon, Avatar, Chevron, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
+import { AnchorIcon, Avatar, Chevron, CityWall, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
 import { BankRow, diamondsInPlay, harbourTitle, Log, WinBar } from './ui';
 import type { ZoomEdge } from './mapZoom';
 import { GameView, luminance, total } from './types';
@@ -85,6 +85,14 @@ function PiecePip({ color, city }: { color: string; city?: boolean }) {
   return (
     <svg viewBox="-20 -19 40 36" className="m-piecepip" aria-hidden="true">
       <PieceShape color={color} city={city} />
+    </svg>
+  );
+}
+
+function WallPip() {
+  return (
+    <svg viewBox="-23 3 46 20" className="m-piecepip" aria-hidden="true">
+      <CityWall />
     </svg>
   );
 }
@@ -195,6 +203,12 @@ function MobilePlayer({ v, id, pieces, below }: { v: GameView; id: number; piece
                 <PiecePip color={p.color} city />
                 <b>{p.cities_left}</b>
               </span>
+              {v.settings.city_walls && (
+                <span title="City walls left">
+                  <WallPip />
+                  <b>{p.walls_left}</b>
+                </span>
+              )}
             </div>
           )}
         </div>

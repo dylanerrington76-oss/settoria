@@ -14,6 +14,8 @@ pub enum Action {
     BuildBridge { edge: usize },
     BuildSettlement { vertex: usize },
     BuildCity { vertex: usize },
+    /// A wall around one of your cities (see `Settings::city_walls`).
+    BuildWall { vertex: usize },
     BuyDev,
     /// A development card for one diamond (from a diamond mine) instead of 1 ore, 1 grain and 1 wool.
     BuyDevWithDiamond,
@@ -97,6 +99,7 @@ impl Game {
             Action::BuildBridge { edge } => self.do_build_bridge(p, edge),
             Action::BuildSettlement { vertex } => self.do_build_settlement(p, vertex),
             Action::BuildCity { vertex } => self.do_build_city(p, vertex),
+            Action::BuildWall { vertex } => self.do_build_wall(p, vertex),
             Action::BuyDev => self.do_buy_dev(p),
             Action::BuyDevWithDiamond => self.do_buy_dev_with_diamond(p),
             Action::PlayKnight => self.do_knight(p),

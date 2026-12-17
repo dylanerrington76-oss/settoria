@@ -288,11 +288,29 @@ export function PieceShadow({ city }: { city?: boolean }) {
   return <path d={d} transform={`translate(0 ${SHADOW_DY})`} fill="#000" fillOpacity={SHADOW_OPACITY} />;
 }
 
+/** A city wall: a stone rampart across the front of the city piece, in the same coordinates as `PieceShape`. */
+export function CityWall() {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M-22 20 V7 H-16 V11 H-10 V7 H-4 V11 H4 V7 H10 V11 H16 V7 H22 V20Z" fill="#cbc4b6" stroke="#453e35" strokeWidth="1.8" />
+      <path d="M-21 15.5 H21 M-13 11.5 V15.5 M0 11.5 V15.5 M13 11.5 V15.5 M-7 15.5 V19 M7 15.5 V19" fill="none" stroke="#8d8577" strokeWidth="1.1" />
+    </g>
+  );
+}
+
 /** Inline mini piece for the log / action bar. */
-export function PieceIcon({ color, kind }: { color: string; kind: 'settlement' | 'city' | 'road' }) {
+export function PieceIcon({ color, kind }: { color: string; kind: 'settlement' | 'city' | 'road' | 'wall' }) {
   if (kind === 'road') {
     return (
       <span className="road-pip" style={{ background: `linear-gradient(90deg, ${shade(color, 0.3)}, ${color})`, borderColor: shade(color, -0.45) }} />
+    );
+  }
+  if (kind === 'wall') {
+    return (
+      <svg viewBox="-23 -19 46 41" className="piece-pip" aria-hidden="true">
+        <PieceShape color={color} city />
+        <CityWall />
+      </svg>
     );
   }
   return (
@@ -506,7 +524,7 @@ export function ToolIcon({ kind }: { kind: 'gear' | 'book' | 'expand' | 'info' |
 const BR = '#8a3b2e';
 const BR2 = '#b9604e';
 
-export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn' }) {
+export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'wall' | 'turn' }) {
   let body: ReactNode;
   switch (kind) {
     case 'trade':
@@ -574,6 +592,14 @@ export function ActionIcon({ kind }: { kind: 'trade' | 'dev' | 'diamond' | 'road
           <path d="M5 24 L15 5 H24 V24Z" fill="#cf7b68" stroke="none" />
           <path d="M5 24 L15 5 H33 L43 24Z" fill="none" />
           <path d="M20.5 44 V35 Q24 31 27.5 35 V44Z" fill="#3a130d" stroke="none" />
+        </g>
+      );
+      break;
+    case 'wall':
+      body = (
+        <g strokeLinejoin="round" stroke="#5a2118" strokeWidth="2">
+          <path d="M4 43 V11 H12 V18 H20 V11 H28 V18 H36 V11 H44 V43Z" fill={BR} />
+          <path d="M4 26 H44 M4 35 H44 M16 18 V26 M32 18 V26 M10 26 V35 M24 26 V35 M38 26 V35 M16 35 V43 M32 35 V43" fill="none" stroke={BR2} />
         </g>
       );
       break;

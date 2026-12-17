@@ -21,10 +21,10 @@ import type { BoardData, GameView, Legal } from './types';
 /** The parts of a view that `computeLegal` reads. A whole `GameView` is one. */
 export type LegalInput = Pick<
   GameView,
-  'you' | 'phase' | 'current' | 'setup_needs' | 'robber' | 'board' | 'buildings' | 'roads' | 'players' | 'damaged' | 'revealed' | 'settings'
+  'you' | 'phase' | 'current' | 'setup_needs' | 'robber' | 'board' | 'buildings' | 'roads' | 'players' | 'damaged' | 'walls' | 'revealed' | 'settings'
 >;
 
-export const emptyLegal = (): Legal => ({ settlements: [], cities: [], roads: [], bridges: [], hexes: [] });
+export const emptyLegal = (): Legal => ({ settlements: [], cities: [], walls: [], roads: [], bridges: [], hexes: [] });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // What touches what
@@ -160,6 +160,13 @@ export function computeLegal(v: LegalInput): Legal {
     case 'main': {
       l.roads = legalRoads();
       l.bridges = legalBridges();
+      if (v.settings.city_walls && mine.walls_left > 0) {
+        const walled = new Set(v.walls);
+        l.walls = corner((c) => {
+          const b = buildings[c];
+          return !!b && b.owner === me && b.city && !walled.has(c);
+        });
+      }
       if (mine.settlements_left > 0) l.settlements = corner(settlementConnected);
       if (mine.cities_left > 0) {
         // Lava can leave a settlement on loan in place of a city; the next city must repair it before any other is built.

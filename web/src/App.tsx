@@ -41,6 +41,7 @@ import {
   COST_DEV,
   COST_ROAD,
   COST_SETTLEMENT,
+  COST_WALL,
   covers,
   DEV_ALCHEMIST,
   GameView,
@@ -78,7 +79,7 @@ const PageLoading = () => (
 );
 
 type Send = (msg: object) => void;
-type BuildMode = 'road' | 'bridge' | 'settlement' | 'city' | null;
+type BuildMode = 'road' | 'bridge' | 'settlement' | 'city' | 'wall' | null;
 type Dialog = null | 'trade' | 'plenty' | 'monopoly' | 'alchemist' | 'info' | 'settings';
 
 export default function App() {
@@ -756,7 +757,7 @@ function SpeedHud({ name, color, timer, override }: { name: string; color: strin
 }
 
 /** The actions that build or buy something: when one of these can be done right now its button gets a green outline. */
-const BUILD_KINDS = new Set(['dev', 'diamond', 'road', 'bridge', 'settlement', 'city']);
+const BUILD_KINDS = new Set(['dev', 'diamond', 'road', 'bridge', 'settlement', 'city', 'wall']);
 
 function ActBtn({
   kind,
@@ -767,7 +768,7 @@ function ActBtn({
   on,
   onClick,
 }: {
-  kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'turn';
+  kind: 'trade' | 'dev' | 'diamond' | 'road' | 'bridge' | 'settlement' | 'city' | 'wall' | 'turn';
   badge?: number;
   label: string;
   title: string;
@@ -826,7 +827,9 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
         ? legal.settlements
         : main && mode === 'city'
           ? legal.cities
-          : [];
+          : main && mode === 'wall'
+            ? legal.walls
+            : [];
   const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : [];
   const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : [];
 
@@ -886,7 +889,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
       hexTargets={hexTargets}
       onVertex={(i) => {
         const city = (mine && v.phase === 'setup' && v.setup_needs === 'city') || (mode === 'city' && main);
-        act({ type: city ? 'build_city' : 'build_settlement', vertex: i });
+        act({ type: main && mode === 'wall' ? 'build_wall' : city ? 'build_city' : 'build_settlement', vertex: i });
         setMode(null);
       }}
       onEdge={(i) => {
@@ -1005,6 +1008,17 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
         disabled={!afford(COST_CITY) || legal.cities.length === 0}
         onClick={() => pickMode('city')}
       />
+      {v.settings.city_walls && (
+        <ActBtn
+          kind="wall"
+          label="Build city wall"
+          title={costText('City wall', COST_WALL) + ' (the robber has no effect on a walled city)'}
+          badge={me.walls_left}
+          on={mode === 'wall'}
+          disabled={!afford(COST_WALL) || legal.walls.length === 0}
+          onClick={() => pickMode('wall')}
+        />
+      )}
       {!speed && (
         <ActBtn
           kind="turn"
@@ -1315,6 +1329,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                   <th scope="col">Total points</th>
                   <th scope="col">Settlements</th>
                   <th scope="col">Cities</th>
+                  {v.settings.city_walls && <th scope="col">City walls</th>}
                   <th scope="col">Dev cards</th>
                   <th scope="col">Largest army</th>
                   <th scope="col">Longest road</th>
@@ -1335,6 +1350,7 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
                       <td className="total">{p.vp_total ?? p.vp}</td>
                       <td>{b?.settlements ?? '–'}</td>
                       <td>{b?.cities ?? '–'}</td>
+                      {v.settings.city_walls && <td>{b?.city_walls ?? '–'}</td>}
                       <td>{b?.dev_cards ?? '–'}</td>
                       <td>{b?.largest_army ?? '–'}</td>
                       <td>{b?.longest_road ?? '–'}</td>

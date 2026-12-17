@@ -59,18 +59,15 @@ impl Game {
     }
 
     /// Free picks a hex owes after a roll: `each` cards for a settlement on it, twice that for a city, in turn order from
-    /// the player whose turn it is. Nothing is owed while the robber sits on a hex whose row says he stops its yield (he
-    /// stops production, not eruptions).
+    /// the player whose turn it is. While the robber sits on a hex whose row says he stops its yield, only walled cities
+    /// are owed anything (he stops production, not eruptions).
     fn volcano_owed(&self, hex: usize, each: u8) -> Vec<(PlayerId, u8)> {
-        if self.yield_blocked(hex) {
-            return vec![];
-        }
-        self.volcano_cards(hex, each)
+        self.volcano_cards(hex, each, |v| !self.robber_stops(hex, v))
     }
 
-    /// The cards the buildings on `hex` are worth when its number comes up (`each` for a settlement, twice that for a
-    /// city), whether or not the robber is on it.
-    fn volcano_cards(&self, hex: usize, each: u8) -> Vec<(PlayerId, u8)> {
+    /// The cards the buildings on the corners of `hex` that `counts` accepts are worth when its number comes up (`each`
+    /// for a settlement, twice that for a city).
+    fn volcano_cards(&self, hex: usize, each: u8, counts: impl Fn(usize) -> bool) -> Vec<(PlayerId, u8)> {
         let start = self.order.iter().position(|&x| x == self.current).unwrap_or(0);
         (0..self.n)
             .map(|i| self.order[(start + i) % self.n])
@@ -78,6 +75,7 @@ impl Game {
                 let cards: u8 = self.board.hexes[hex]
                     .vertices
                     .iter()
+                    .filter(|&&v| counts(v))
                     .filter_map(|&v| self.buildings[v])
                     .filter(|b| b.owner == p)
                     .map(|b| each * if b.city { 2 } else { 1 })
@@ -151,13 +149,17 @@ impl Game {
                 self.volcano_picks = self.volcano_owed(hex, each);
                 if each > 0 && self.yield_blocked(hex) {
                     // What the robber cost the players on it: the picks they would have had.
-                    for (p, cards) in self.volcano_cards(hex, each) {
+                    let lost = self.volcano_cards(hex, each, |v| self.robber_stops(hex, v));
+                    for &(p, cards) in &lost {
                         self.players[p].stats.blocked += u32::from(cards);
                     }
-                    if self.logs_as_gold(hex) {
-                        self.log(LogEvent::GoldBlocked { hex });
-                    } else {
-                        self.log(LogEvent::VolcanoBlocked { hex });
+                    // (with only walled cities on the hex the robber costs nobody anything, so there is nothing to say)
+                    if !lost.is_empty() {
+                        if self.logs_as_gold(hex) {
+                            self.log(LogEvent::GoldBlocked { hex });
+                        } else {
+                            self.log(LogEvent::VolcanoBlocked { hex });
+                        }
                     }
                 }
             }
@@ -213,6 +215,7 @@ impl Game {
     pub(super) fn erupt_with(&mut self, hex: usize, die: u8) {
         let vertex = self.board.hexes[hex].vertices[usize::from(die) - 1];
         self.lava = Some(Lava { hex, die, vertex });
+        let walled = self.has_wall(vertex);
         let (effect, owner) = match self.buildings[vertex] {
             None => (LavaEffect::Nothing, None),
             Some(Building { owner, city: false }) => {
@@ -240,6 +243,12 @@ impl Game {
             }
         };
         self.log(LogEvent::LavaFlow { hex, die, effect, owner });
+        // Only a city has a wall, so this is a city that has just been demoted: the wall goes back to stock.
+        if let (true, Some(owner)) = (walled, owner) {
+            self.walls.retain(|&v| v != vertex);
+            self.players[owner].walls_left += 1;
+            self.log(LogEvent::WallDestroyed { player: owner });
+        }
         // A destroyed settlement no longer blocks the roads that ran past it.
         self.update_longest_road();
         // A destroyed settlement or a demoted city on a harbour is harbour points lost.

@@ -85,6 +85,10 @@ pub enum LogEvent {
     /// A road over water (see `Settings::bridges`).
     BuiltBridge { player: PlayerId },
     BuiltCity { player: PlayerId },
+    /// A wall around one of the player's cities (see `Settings::city_walls`).
+    BuiltWall { player: PlayerId },
+    /// Lava reduced `player`'s walled city to a settlement, which took the wall with it.
+    WallDestroyed { player: PlayerId },
     BoughtDevCard { player: PlayerId },
     /// A development card paid for with a diamond (see `Action::BuyDevWithDiamond`).
     BoughtDevCardWithDiamond { player: PlayerId },

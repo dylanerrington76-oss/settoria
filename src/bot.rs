@@ -17,6 +17,7 @@
 //! |---|---|
 //! | Settlement | `settlement_points * 100` + the spot (its pips, a bonus for each resource the bot doesn't produce yet, a bonus for a harbour that matches something it produces), and the Harbourmaster card's points if a settlement on this harbour would take it |
 //! | City | `(city_points - settlement_points) * 100` + the spot's pips (a city doubles production), and the Harbourmaster card's points if the upgrade would take it |
+//! | City wall | `100` + a quarter of the spot's pips (the robber can't touch a walled city) |
 //! | Road, bridge | the best vertex it newly unlocks, discounted by how many more roads that vertex is away; kept low while a settlement can already be built |
 //! | Development card | a mid-range baseline, raised when the bot holds spare ore, grain and wool and nothing else is affordable |
 //! | Development card for a diamond | the development card's best score: a diamond is spent on nothing else, so it is exchanged whenever the deck has a card |
@@ -40,7 +41,7 @@
 //! `choose` is the whole brain: it looks at a `Game` and says what one seat would do. `Driver` is what the
 //! server runs: it gives the bots turns at a human pace, applies their moves, and counts their actions.
 
-use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT, HARBOURMASTER_MIN, HARBOURMASTER_POINTS};
+use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT, COST_WALL, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 use crate::types::{ByResource, DevCard, PlayerId, Res, Resource};
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -91,6 +92,9 @@ const PLENTY_SHARE_TENTHS: i32 = 5;
 /// Cheapest Monopoly (in expected cards, times ten) the bot bothers to play, and Road Building (in road value).
 const MONOPOLY_MIN: i32 = 56;
 const ROAD_BUILDING_MIN: i32 = 17;
+
+/// A city wall is worth its point, plus this fraction (one over it) of the city's production for keeping the robber off.
+const WALL_PRODUCTION_DIVISOR: i32 = 4;
 
 /// Moving the robber onto a hex that holds one of the bot's own buildings costs this much, per building.
 const OWN_HEX_PENALTY: i32 = 1000;
@@ -217,6 +221,7 @@ fn city_sites(g: &Game, me: PlayerId) -> Vec<usize> {
 enum Kind {
     Settlement(usize),
     City(usize),
+    Wall(usize),
     Road(usize),
     Bridge(usize),
     Dev,
@@ -235,6 +240,7 @@ impl Build {
         match self.kind {
             Kind::Settlement(vertex) => Action::BuildSettlement { vertex },
             Kind::City(vertex) => Action::BuildCity { vertex },
+            Kind::Wall(vertex) => Action::BuildWall { vertex },
             Kind::Road(edge) => Action::BuildRoad { edge },
             Kind::Bridge(edge) => Action::BuildBridge { edge },
             Kind::Dev => Action::BuyDev,
@@ -385,6 +391,10 @@ impl<'a> Mind<'a> {
             let value = points * POINT + spot_production_with(g, v, self.w.pip) + self.harbourmaster_gain(v, 1);
             out.push(Build { kind: Kind::City(v), cost: COST_CITY, value });
         }
+        for v in g.legal(me).walls {
+            let value = WALL_POINTS as i32 * POINT + spot_production_with(g, v, self.w.pip) / WALL_PRODUCTION_DIVISOR;
+            out.push(Build { kind: Kind::Wall(v), cost: COST_WALL, value });
+        }
         for e in g.legal_roads(me) {
             out.push(Build { kind: Kind::Road(e), cost: COST_ROAD, value: self.road_value(e, settling) });
         }
@@ -456,6 +466,9 @@ impl<'a> Mind<'a> {
         let mut score = 0;
         for &v in &g.board.hexes[hex].vertices {
             let Some(b) = g.buildings[v] else { continue };
+            if g.has_wall(v) {
+                continue; // the robber does nothing to a walled city
+            }
             let size = if b.city { 2 } else { 1 };
             if b.owner == self.me {
                 score -= OWN_HEX_PENALTY + value * size;
@@ -473,6 +486,7 @@ impl<'a> Mind<'a> {
         g.board.hexes[g.robber]
             .vertices
             .iter()
+            .filter(|&&v| !g.has_wall(v))
             .filter_map(|&v| g.buildings[v])
             .filter(|b| b.owner == self.me)
             .map(|b| value * if b.city { 2 } else { 1 })
@@ -543,11 +557,14 @@ impl<'a> Mind<'a> {
         let (mut mine, mut others) = (0, 0);
         for (hi, hex) in g.board.hexes.iter().enumerate() {
             let spec = hex.terrain.spec();
-            if hex.number != Some(total) || (hi == g.robber && spec.robber_blocks_yield) {
+            if hex.number != Some(total) {
                 continue;
             }
             let weight = spec.bot_yield_half_cards;
             for &v in &hex.vertices {
+                if g.robber_stops(hi, v) {
+                    continue;
+                }
                 if let Some(b) = g.buildings[v] {
                     let half_cards = weight * if b.city { 2 } else { 1 };
                     if b.owner == self.me {

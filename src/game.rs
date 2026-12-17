@@ -10,7 +10,7 @@
 //! | `action.rs` | `Action` and `Game::apply`, the one place every request is checked |
 //! | `turn.rs` | whose turn it is, the dice, production, ending the turn |
 //! | `legal.rs` | where things may go (free corners and sides, the robber's hexes) |
-//! | `build.rs` | roads, bridges, settlements, cities, and their costs |
+//! | `build.rs` | roads, bridges, settlements, cities, city walls, and their costs |
 //! | `dev_cards.rs` | buying and playing development cards, the Monopoly lock |
 //! | `diamonds.rs` | diamond mines' diamonds, and exchanging one for a development card |
 //! | `robber.rs` | the 7: discarding, moving the robber, stealing |
@@ -48,11 +48,11 @@ mod volcano;
 mod tests;
 
 pub use action::Action;
-pub use build::{COST_BRIDGE, COST_CITY, COST_ROAD, COST_SETTLEMENT};
+pub use build::{COST_BRIDGE, COST_CITY, COST_ROAD, COST_SETTLEMENT, COST_WALL};
 pub use clock::{ClockKind, TimerMode};
 pub use dev_cards::COST_DEV;
 pub use player::{PALETTE, palette_color};
-pub use scoring::{HARBOURMASTER_MIN, HARBOURMASTER_POINTS};
+pub use scoring::{HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 pub use settings::{NumSetting, Settings, NUM_SETTINGS};
 pub use trade::Reply;
 pub use view::{GameView, LOG_WINDOW};
@@ -153,6 +153,8 @@ pub struct Game {
     /// put in their place. The settlement stands anyway but is on loan: it holds no piece from the stock,
     /// and its owner may build no other city until it is upgraded again (repaired).
     pub damaged: Vec<usize>,
+    /// Corners whose city has a wall (only with `Settings::city_walls`). A wall stands only under a city.
+    pub walls: Vec<usize>,
     /// Where the last lava flow went, shown on the board until the next roll.
     pub lava: Option<Lava>,
     pub road_building_left: u8,

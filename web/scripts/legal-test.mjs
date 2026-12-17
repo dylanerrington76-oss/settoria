@@ -94,8 +94,9 @@ function view(board, over = {}) {
     board,
     buildings: board.vertices.map(() => null),
     roads: board.edges.map(() => null),
-    players: Array.from({ length: n }, (_, i) => ({ vp: 0, roads_left: 15, settlements_left: 5, cities_left: 4, ...players?.[i] })),
+    players: Array.from({ length: n }, (_, i) => ({ vp: 0, roads_left: 15, settlements_left: 5, cities_left: 4, walls_left: 4, ...players?.[i] })),
     damaged: [],
+    walls: [],
     revealed: [],
     settings: { ...SETTINGS, ...settings },
     ...rest,
@@ -444,6 +445,7 @@ function reference(v, pending) {
     if (me.roads_left > 0) out.roads = roadList(false);
     if (phase === 'main') {
       if (settings.bridges && me.roads_left > 0) out.bridges = roadList(true);
+      if (settings.city_walls && me.walls_left > 0) out.walls = board.vertices.map((_, c) => c).filter((c) => buildings[c] !== null && buildings[c].owner === p && buildings[c].city && !v.walls.includes(c));
       if (me.settlements_left > 0) out.settlements = board.vertices.map((_, c) => c).filter((c) => free(c) && sides[c].some((e) => roads[e] === p));
       if (me.cities_left > 0) {
         const loan = v.damaged.some((c) => buildings[c] !== null && buildings[c].owner === p);
@@ -486,6 +488,7 @@ function randomPosition(id) {
   const settings = {
     speed: chance(0.3),
     bridges: chance(0.5),
+    city_walls: chance(0.5),
     friendly_robber: chance(0.5),
     starting_settlements: pick([1, 2, 3]),
     starting_cities: pick([0, 1, 2]),
@@ -497,9 +500,11 @@ function randomPosition(id) {
     roads_left: chance(0.2) ? 0 : 5,
     settlements_left: chance(0.2) ? 0 : 3,
     cities_left: chance(0.2) ? 0 : 2,
+    walls_left: chance(0.2) ? 0 : 2,
   }));
   const owned = board.vertices.map((_, c) => c).filter((c) => buildings[c]);
   const damaged = owned.filter(() => chance(0.2));
+  const walls = owned.filter((c) => buildings[c].city && chance(0.3));
   const revealed = [...mist].filter(() => chance(0.4)).map((h) => [h, 'forest', 8]);
   let setup_needs = null;
   let pending;
@@ -526,7 +531,7 @@ function randomPosition(id) {
       if (pending === undefined) setup_needs = 'settlement';
     }
   }
-  return { board, pending, v: view(board, { n, phase, current, setup_needs, robber: Math.floor(rand() * board.hexes.length), buildings, roads, players, settings, damaged, revealed }) };
+  return { board, pending, v: view(board, { n, phase, current, setup_needs, robber: Math.floor(rand() * board.hexes.length), buildings, roads, players, settings, damaged, walls, revealed }) };
 }
 
 test('random positions on every map: the same answer as the plain rules, for every seat', () => {

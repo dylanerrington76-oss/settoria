@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { InfoHint } from './InfoHint';
 import { useIsPhone } from './Mobile';
-import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
+import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
 /*
  * What the server tells us about each number (`SettingSpec`: key, label, default, range and group) is the only place those
@@ -38,6 +39,7 @@ const NUM_LOOK: Partial<Record<NumKey, NumLook>> = {
   max_roads: { unit: 'roads', hint: 'Per player. Bridges count too.' },
   max_settlements: { unit: 'settlements', hint: 'Per player.' },
   max_cities: { unit: 'cities', hint: 'Per player.' },
+  max_city_walls: { unit: 'walls', hint: 'Per player.', when: (s) => s.city_walls },
   dev_cards: { unit: 'cards', hint: 'Same mix of cards as standard, scaled to this size.' },
   resource_max: { unit: 'cards', hint: 'How many of each resource the bank holds.' },
   starting_settlements: { unit: 'settlements' },
@@ -79,6 +81,14 @@ const TOGGLES: ToggleRow[] = [
     group: 'Bridges',
     label: 'Bridges',
     hint: 'Build a road over a narrow stretch of water between two land corners, for 1 brick, 1 lumber and 1 ore. It uses a road piece and counts as one road for Longest Road',
+  },
+  {
+    kind: 'toggle',
+    key: 'city_walls',
+    group: 'Pieces and supply',
+    after: 'max_cities',
+    label: 'City walls',
+    hint: `Wall a city for 1 brick, 1 lumber, 1 ore, 1 grain and 1 wool. A walled city is unaffected by the robber and worth ${WALL_POINTS} point.`,
   },
   {
     kind: 'toggle',
@@ -251,6 +261,18 @@ function Choice({ name, label, on, onPick, children }: { name: string; label: st
   );
 }
 
+/** A rule's name, with its hint behind an "i" button. */
+function RowLabel({ spec }: { spec: Row }) {
+  return (
+    <div className="srow-text">
+      <span className="srow-label">
+        {spec.label}
+        {spec.hint && <InfoHint label={spec.label} text={spec.hint} />}
+      </span>
+    </div>
+  );
+}
+
 function NumberRow({ spec, s, onChange }: { spec: NumRow; s: Settings; onChange: (patch: Partial<Settings>) => void }) {
   const value = s[spec.key];
   const std = spec.default;
@@ -265,10 +287,7 @@ function NumberRow({ spec, s, onChange }: { spec: NumRow; s: Settings; onChange:
   const name = `setting-${spec.key}`;
   return (
     <div className={'srow' + (value !== std ? ' changed' : '')}>
-      <div className="srow-text">
-        <span className="srow-label">{spec.label}</span>
-        {spec.hint && <small className="muted">{spec.hint}</small>}
-      </div>
+      <RowLabel spec={spec} />
       <div className="srow-ctl">
         <div className="segments two" role="radiogroup" aria-label={spec.label}>
           <Choice
@@ -297,10 +316,7 @@ function ToggleRowView({ spec, s, onChange }: { spec: ToggleRow; s: Settings; on
   const name = `setting-${spec.key}`;
   return (
     <div className={'srow' + (on ? ' changed' : '')}>
-      <div className="srow-text">
-        <span className="srow-label">{spec.label}</span>
-        {spec.hint && <small className="muted">{spec.hint}</small>}
-      </div>
+      <RowLabel spec={spec} />
       <div className="srow-ctl">
         <div className="segments two" role="radiogroup" aria-label={spec.label}>
           <Choice name={name} label="off" on={!on} onPick={() => onChange({ [spec.key]: false })}>

@@ -28,6 +28,9 @@ export const COST_SETTLEMENT: Res = [1, 1, 0, 1, 1];
 export const COST_CITY: Res = [0, 0, 3, 2, 0];
 export const COST_DEV: Res = [0, 0, 1, 1, 1];
 export const COST_BRIDGE: Res = [0, 1, 0, 0, 1];
+export const COST_WALL: Res = [1, 1, 1, 1, 1];
+/** What each city wall is worth (`WALL_POINTS` in src/game/scoring.rs). */
+export const WALL_POINTS = 1;
 
 /** How many players one table seats (MIN_PLAYERS and MAX_PLAYERS in src/map_def.rs). */
 export const MIN_PLAYERS = 2;
@@ -168,8 +171,12 @@ export interface Settings {
   bridges: boolean;
   /** The Harbourmaster award: 3 harbour points (a settlement on a harbour is 1, a city 2) take a card worth 2 points, until someone has more. */
   harbourmaster: boolean;
+  /** Cities can be walled: a walled city is unaffected by the robber and worth `WALL_POINTS`. */
+  city_walls: boolean;
   max_roads: number;
   max_cities: number;
+  /** City wall pieces per player (with `city_walls`). */
+  max_city_walls: number;
   max_settlements: number;
   dev_cards: number;
   resource_max: number;
@@ -225,6 +232,7 @@ const SWITCHES_OFF: Record<SwitchKey, false> = {
   friendly_robber: false,
   bridges: false,
   harbourmaster: false,
+  city_walls: false,
   speed: false,
   variable_speed: false,
 };
@@ -414,6 +422,8 @@ export interface Building {
 export interface VpBreakdown {
   settlements: number;
   cities: number;
+  /** City walls (0 unless the game has them on). */
+  city_walls: number;
   dev_cards: number;
   largest_army: number;
   longest_road: number;
@@ -460,6 +470,7 @@ export interface PlayerView {
   roads_left: number;
   settlements_left: number;
   cities_left: number;
+  walls_left: number;
   vp: number;
   longest_road: number;
   /** Harbour points: 1 for each settlement and 2 for each city on a harbour. Always 0 unless `settings.harbourmaster`. */
@@ -512,6 +523,8 @@ export type LavaEffect = 'nothing' | 'destroyed' | 'demoted';
 export interface Legal {
   settlements: number[];
   cities: number[];
+  /** Cities that could be walled (empty unless the game has city walls on). */
+  walls: number[];
   roads: number[];
   /** Where a bridge could go (empty unless the game has bridges on). */
   bridges: number[];
@@ -555,6 +568,8 @@ export type LogEvent =
   | { type: 'built_road'; player: number }
   | { type: 'built_bridge'; player: number }
   | { type: 'built_city'; player: number }
+  | { type: 'built_wall'; player: number }
+  | { type: 'wall_destroyed'; player: number }
   | { type: 'bought_dev_card'; player: number }
   | { type: 'bought_dev_card_with_diamond'; player: number }
   | { type: 'played_knight'; player: number }
@@ -618,6 +633,8 @@ export interface GameView {
   lava: Lava | null;
   /** Corners holding a settlement that is on loan after lava hit a city and its owner had no settlement piece left. */
   damaged: number[];
+  /** Corners whose city has a wall. */
+  walls: number[];
   /** Free roads still to place: from the phase after a Road Building card, or (Speed mode) your own credit of free roads. */
   road_building_left: number;
   /** Offers currently open; in a classic game only the player whose turn it is can have any. */

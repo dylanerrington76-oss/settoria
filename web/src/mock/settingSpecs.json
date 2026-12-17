@@ -88,6 +88,14 @@
     "min": 0
   },
   {
+    "default": 4,
+    "group": "Pieces and supply",
+    "key": "max_city_walls",
+    "label": "Max city walls",
+    "max": 25,
+    "min": 1
+  },
+  {
     "default": 25,
     "group": "Pieces and supply",
     "key": "dev_cards",
