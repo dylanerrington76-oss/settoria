@@ -40,6 +40,8 @@ pub struct Player {
     pub roads_left: u8,
     pub settlements_left: u8,
     pub cities_left: u8,
+    /// City wall pieces still in stock (only used with `Settings::city_walls`).
+    pub walls_left: u8,
     /// Running totals for the end-of-game stats tab.
     pub stats: PlayerStats,
     /// Speed mode only (the classic game keeps these on `Game`, because only one player has a turn): whether this

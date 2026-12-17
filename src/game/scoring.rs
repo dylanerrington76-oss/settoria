@@ -8,6 +8,8 @@ use super::{road_treewidth, Game, Phase, VpBreakdown};
 pub const HARBOURMASTER_MIN: usize = 3;
 /// What the Harbourmaster card is worth to its holder.
 pub const HARBOURMASTER_POINTS: usize = 2;
+/// What each city wall is worth.
+pub const WALL_POINTS: usize = 1;
 
 /// A game with at least this many road pieces per player (`Settings::max_roads`) finds the longest road with the
 /// treewidth search (`road_treewidth.rs`). With fewer, a player's roads are too few for a plain search of every trail
@@ -139,7 +141,7 @@ impl Game {
         self.vp_breakdown(p).total()
     }
 
-    /// The parts of `vp_total(p)`: points from settlements, cities, Victory Point cards and the three awards.
+    /// The parts of `vp_total(p)`: points from settlements, cities, city walls, Victory Point cards and the three awards.
     /// The one place points are counted; `vp_public` and `vp_total` are sums of these parts.
     pub fn vp_breakdown(&self, p: PlayerId) -> VpBreakdown {
         let s = &self.settings;
@@ -157,6 +159,8 @@ impl Game {
         VpBreakdown {
             settlements,
             cities,
+            city_walls: WALL_POINTS
+                * self.walls.iter().filter(|&&v| matches!(self.buildings[v], Some(b) if b.owner == p)).count(),
             dev_cards: vp_cards * s.vp_card_points as usize,
             largest_army: award(self.largest_army_holder, s.largest_army_points),
             longest_road: award(self.longest_road_holder, s.longest_road_points),

@@ -51,7 +51,8 @@ impl Game {
         let mut cands: Vec<PlayerId> = vec![];
         for &v in &self.board.hexes[hex].vertices {
             if let Some(b) = self.buildings[v] {
-                if b.owner != p && self.players[b.owner].hand.total() > 0 && !cands.contains(&b.owner) {
+                // A walled city gives the robber no hold on its owner; their unwalled buildings on the hex still do.
+                if b.owner != p && !self.has_wall(v) && self.players[b.owner].hand.total() > 0 && !cands.contains(&b.owner) {
                     cands.push(b.owner);
                 }
             }

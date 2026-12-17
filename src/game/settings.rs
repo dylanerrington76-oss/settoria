@@ -146,6 +146,11 @@ settings! {
             label: "Max cities", default: 4, min: 0, max: 25, group: "Pieces and supply",
             about: "City pieces per player."
         }
+        /// City walls each player has (only with `city_walls`).
+        max_city_walls {
+            label: "Max city walls", default: 4, min: 1, max: 25, group: "Pieces and supply",
+            about: "City wall pieces per player (only with City walls on)."
+        }
         /// Size of the development card deck (split in the standard proportions).
         dev_cards {
             label: "Development cards", default: 25, min: 0, max: 99, group: "Pieces and supply",
@@ -219,6 +224,9 @@ settings! {
         /// takes the card, worth `HARBOURMASTER_POINTS` points, and anyone with more harbour points than its holder
         /// takes it from them. See `Game::update_harbourmaster`.
         harbourmaster,
+        /// Players may wall their cities (`COST_WALL`). A walled city is unaffected by the robber and is worth
+        /// `WALL_POINTS`. Lava that reduces the city to a settlement destroys the wall. See `Game::do_build_wall`.
+        city_walls,
         /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
         /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
         speed,
@@ -238,7 +246,7 @@ fn in_range(label: &str, v: u8, lo: u8, hi: u8) -> Result<(), String> {
 
 /// The numbers `Settings::changes` doesn't list one by one: the bank ratio has its own wording, and the steps and caps
 /// of the two variable timers matter only inside the line about the timer they belong to.
-const LOGGED_ELSEWHERE: &[&str] = &["bank_ratio", "discard_step_rolls", "discard_limit_cap", "speed_step_rolls", "speed_roll_cap_secs"];
+const LOGGED_ELSEWHERE: &[&str] = &["bank_ratio", "discard_step_rolls", "discard_limit_cap", "speed_step_rolls", "speed_roll_cap_secs", "max_city_walls"];
 
 /// The table of numeric settings as Markdown, for the "Game settings" section of `docs/Rules.md` (a test keeps the file
 /// in step with it: see `tests::settings`).
@@ -389,6 +397,9 @@ impl Settings {
         }
         if self.harbourmaster {
             v.push("Harbourmaster on".to_string());
+        }
+        if self.city_walls {
+            v.push(format!("City walls on (at most {} each)", self.max_city_walls));
         }
         if self.speed {
             v.push("Speed mode".to_string());

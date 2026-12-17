@@ -44,6 +44,8 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
         friendly_robber: rng.gen_bool(0.5),
         bridges: rng.gen_bool(0.5),
         harbourmaster: rng.gen_bool(0.5),
+        city_walls: rng.gen_bool(0.5),
+        max_city_walls: rng.gen_range(1..=6),
         max_roads: rng.gen_range((start + start_cities).max(3)..=20),
         max_cities: rng.gen_range(start_cities..=6),
         max_settlements: rng.gen_range(start..=8),

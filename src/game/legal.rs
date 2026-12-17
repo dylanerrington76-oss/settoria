@@ -105,6 +105,11 @@ impl Game {
             }
             Phase::Main => {
                 let pl = &self.players[p];
+                if self.settings.city_walls && pl.walls_left > 0 {
+                    l.walls = (0..self.buildings.len())
+                        .filter(|&v| matches!(self.buildings[v], Some(b) if b.owner == p && b.city) && !self.has_wall(v))
+                        .collect();
+                }
                 l.roads = self.legal_roads(p);
                 l.bridges = self.legal_bridges(p);
                 if pl.settlements_left > 0 {

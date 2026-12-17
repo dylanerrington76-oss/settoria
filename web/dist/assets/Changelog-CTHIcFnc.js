@@ -1,4 +1,4 @@
-import{j as e,l,r as h}from"./index-DnJBaJQ3.js";const c=`### Changelog
+import{j as e,l,r as h}from"./index-DOMAwwM_.js";const c=`### Changelog
 
 All notable changes to this project will be documented in this file.
 

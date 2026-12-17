@@ -116,6 +116,14 @@ pub(super) fn invariants(g: &Game) {
         assert_eq!(s + g.players[p].settlements_left, g.settings.max_settlements + loans);
         assert_eq!(c + g.players[p].cities_left, g.settings.max_cities);
     }
+    // A wall stands only around a city, and every wall piece is either on the board or in its owner's stock.
+    for &v in &g.walls {
+        assert!(g.settings.city_walls && matches!(g.buildings[v], Some(b) if b.city), "a wall without a city");
+    }
+    for p in PlayerId::range(g.n) {
+        let up = g.walls.iter().filter(|&&v| matches!(g.buildings[v], Some(b) if b.owner == p)).count() as u8;
+        assert_eq!(up + g.players[p].walls_left, g.settings.max_city_walls);
+    }
     for &v in &g.damaged {
         assert!(matches!(g.buildings[v], Some(b) if !b.city), "a loan must be a settlement");
     }
@@ -226,6 +234,9 @@ pub(super) fn play_random(g: &mut Game, rng: &mut impl Rng) {
                 let l = g.legal(p);
                 match rng.gen_range(0..14) {
                     0..=2 => {
+                        if let Some(v) = pick(&l.walls, rng).filter(|_| rng.gen_bool(0.5)) {
+                            let _ = g.apply(p, Action::BuildWall { vertex: v });
+                        }
                         if let Some(v) = pick(&l.cities, rng) {
                             let _ = g.apply(p, Action::BuildCity { vertex: v });
                         }

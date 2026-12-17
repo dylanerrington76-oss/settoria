@@ -26,6 +26,8 @@ import {
   COST_DEV,
   COST_ROAD,
   COST_SETTLEMENT,
+  COST_WALL,
+  WALL_POINTS,
   bankRateDeal,
   covers,
   devHelp,
@@ -468,6 +470,7 @@ function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /
       {settings.bridges && row('Bridge', COST_BRIDGE)}
       {row('Settlement', COST_SETTLEMENT)}
       {row('City', COST_CITY)}
+      {settings.city_walls && row('City wall', COST_WALL)}
       {row('Development card', COST_DEV)}
       {terrains.some((k) => terrainSpec(k).diamonds) && (
         <div className="cost-row">
@@ -490,6 +493,12 @@ function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /
           Longest Road needs at least {settings.longest_road_min} roads in a row; Largest Army needs at least{' '}
           {settings.largest_army_min} knight{settings.largest_army_min === 1 ? '' : 's'}.
         </li>
+        {settings.city_walls && (
+          <li>
+            A city wall is worth {pts(WALL_POINTS)}, and the robber has no effect on a walled city: it still produces, and its
+            owner can only be robbed for another building on the hex. Lava that reduces the city to a settlement destroys the wall.
+          </li>
+        )}
         {settings.harbourmaster && (
           <li>
             Harbourmaster is worth {pts(HARBOURMASTER_POINTS)}. A settlement on a harbour earns 1 harbour point and a city 2.
@@ -897,6 +906,12 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
             <dt>Cities left</dt>
             <dd>{p.cities_left}</dd>
           </div>
+          {v.settings.city_walls && (
+            <div>
+              <dt>City walls left</dt>
+              <dd>{p.walls_left}</dd>
+            </div>
+          )}
           {v.longest_road_holder === id && (
             <div>
               <dt>Award</dt>
@@ -1073,7 +1088,9 @@ function describe(e: LogEvent, v: GameView): ReactNode {
         </>
       );
     case 'volcano_blocked':
-      return 'The robber is on the volcano: no free resources, but it still erupts';
+      return v.settings.city_walls
+        ? 'The robber is on the volcano: no free resources without a city wall, but it still erupts'
+        : 'The robber is on the volcano: no free resources, but it still erupts';
     case 'gold_picked':
       return (
         <>
@@ -1106,7 +1123,7 @@ function describe(e: LogEvent, v: GameView): ReactNode {
         </>
       );
     case 'gold_blocked':
-      return 'gold resources blocked by robber';
+      return v.settings.city_walls ? 'gold resources blocked by robber, except for walled cities' : 'gold resources blocked by robber';
     case 'mist_lifted':
       return (
         <>
@@ -1177,6 +1194,15 @@ function describe(e: LogEvent, v: GameView): ReactNode {
           <PieceIcon color={color(e.player)} kind="city" />
         </>
       );
+    case 'built_wall':
+      return (
+        <>
+          {' built a City Wall '}
+          <PieceIcon color={color(e.player)} kind="wall" />
+        </>
+      );
+    case 'wall_destroyed':
+      return ' lost a City Wall to the lava';
     case 'bought_dev_card':
       return (
         <>

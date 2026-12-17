@@ -19,3 +19,4 @@ mod support;
 mod timers;
 mod trading;
 mod volcano;
+mod walls;

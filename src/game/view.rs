@@ -43,6 +43,8 @@ pub struct VolcanoView {
 pub struct Legal {
     pub settlements: Vec<usize>,
     pub cities: Vec<usize>,
+    /// Cities that could be walled (empty unless the game has city walls on).
+    pub walls: Vec<usize>,
     pub roads: Vec<usize>,
     /// Where a bridge could go (empty unless the game has bridges on).
     pub bridges: Vec<usize>,
@@ -55,6 +57,8 @@ pub struct Legal {
 pub struct VpBreakdown {
     pub settlements: usize,
     pub cities: usize,
+    /// City walls (0 unless `Settings::city_walls` is on).
+    pub city_walls: usize,
     /// Victory Point cards, hidden until the game is over.
     pub dev_cards: usize,
     pub largest_army: usize,
@@ -66,7 +70,7 @@ pub struct VpBreakdown {
 impl VpBreakdown {
     /// The points every player can see: everything except the hidden Victory Point cards.
     pub fn public(&self) -> usize {
-        self.settlements + self.cities + self.largest_army + self.longest_road + self.harbourmaster
+        self.settlements + self.cities + self.city_walls + self.largest_army + self.longest_road + self.harbourmaster
     }
 
     pub fn total(&self) -> usize {
@@ -88,6 +92,7 @@ pub struct PlayerView {
     pub roads_left: u8,
     pub settlements_left: u8,
     pub cities_left: u8,
+    pub walls_left: u8,
     /// Visible points (buildings + awards); hidden victory cards excluded.
     pub vp: usize,
     pub longest_road: usize,
@@ -166,6 +171,8 @@ pub struct GameView<'a> {
     pub lava: Option<Lava>,
     /// Corners holding a settlement that is on loan after lava hit a city (see `Game::damaged`).
     pub damaged: &'a [usize],
+    /// Corners whose city has a wall (see `Game::walls`).
+    pub walls: &'a [usize],
     pub road_building_left: u8,
     pub trades: &'a [Trade],
     pub longest_road_holder: Option<PlayerId>,
@@ -202,6 +209,7 @@ impl Game {
                     roads_left: pl.roads_left,
                     settlements_left: pl.settlements_left,
                     cities_left: pl.cities_left,
+                    walls_left: pl.walls_left,
                     vp: self.vp_public(i),
                     longest_road: road_lens[i],
                     harbour_points: harbour_pts[i],
@@ -259,6 +267,7 @@ impl Game {
             },
             lava: self.lava,
             damaged: &self.damaged,
+            walls: &self.walls,
             road_building_left: if self.settings.speed { self.players[you].free_roads.min(self.players[you].roads_left) } else { self.road_building_left },
             trades: &self.trades,
             longest_road_holder: self.longest_road_holder,
