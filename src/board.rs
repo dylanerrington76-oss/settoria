@@ -896,7 +896,7 @@ fn place_ports<R: Rng>(def: &MapDef, geo: &Geometry, rng: &mut R) -> Result<Vec<
 ///
 /// This runs after the harbours are placed, which use the geometry without these edges.
 ///
-/// Every corner of every hex sits on one lattice (the one `legal.ts` and `boardGeometry.ts` number the corners
+/// Every corner of every hex sits on one lattice (the one the client's `hexGrid.ts` numbers the corners
 /// by): a corner is at `(lx * sqrt(3) / 2, ly / 2)` for whole numbers `lx` and `ly`, and a step of one hex side
 /// is one of six lattice offsets. So the corners one side away from a corner are found by looking up six
 /// lattice points, and the search takes O(corners) where comparing every pair of corners took O(corners^2).

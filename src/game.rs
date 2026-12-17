@@ -31,6 +31,7 @@ mod build;
 mod clock;
 mod dev_cards;
 mod diamonds;
+mod export;
 mod legal;
 mod mist;
 mod player;
@@ -65,9 +66,11 @@ use volcano::Lava;
 
 use crate::board::Board;
 use crate::log_event::LogEvent;
+use crate::map_def::MapDef;
 use crate::types::{DevCard, PerPlayer, PlayerId, Res, Resource};
 use serde::Serialize;
 use std::cell::RefCell;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -100,6 +103,8 @@ pub struct Building {
 #[derive(Clone)]
 pub struct Game {
     pub board: Board,
+    /// The map the board was dealt from, for the download offered once the game is over (see `export.rs`).
+    map_def: Arc<MapDef>,
     pub settings: Settings,
     pub n: usize,
     pub names: PerPlayer<String>,

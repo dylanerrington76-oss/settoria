@@ -21,6 +21,7 @@
 //
 // Everything the server checks that can be checked here is checked here as well (`checkMap`, which follows
 // src/validate.rs), so a map that is offered for download is one the lobby will accept.
+import { S, STEPS, buildLattice, buildTopology, hexCenter, hexDistance, pixelToHex, portLayout } from './hexGrid';
 import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
 import type { Terrain } from './types';
 import { MAX_PLAYERS, MIN_PLAYERS } from './types';
@@ -108,70 +109,11 @@ export const defaultMeta = (): Meta => ({
 
 // ---------------------------------------------------------------------------------------------- geometry
 
-/** Board units per hex radius, the same as the game board uses. */
-export const S = 64;
-const SQRT3 = Math.sqrt(3);
-/** The hex across side i (0 east, 1 south-east, 2 south-west, 3 west, 4 north-west, 5 north-east). */
-export const STEPS: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [0, -1],
-  [1, -1],
-];
-const APOTHEM = (SQRT3 / 2) * S;
-/** How far past the coast the ship sits, as in the game (0.85 hex radii off the edge). */
-const SHIP_OFFSET = 0.85 * S;
+// The hex math is the game board's (hexGrid.ts); the editor gets it from here along with the rest of its model.
+export { S, STEPS, hexCenter, hexDistance, pixelToHex, portLayout };
 
 export const cellKey = (q: number, r: number) => `${q},${r}`;
 export const inRange = (q: number, r: number) => Math.abs(q) <= MAX_COORD && Math.abs(r) <= MAX_COORD;
-
-export function hexCenter(q: number, r: number) {
-  return { x: S * SQRT3 * (q + r / 2), y: S * 1.5 * r };
-}
-
-/** The hex whose centre is nearest to a point (pointy-top axial coordinates, cube rounding). */
-export function pixelToHex(x: number, y: number): { q: number; r: number } {
-  const fq = ((SQRT3 / 3) * x - y / 3) / S;
-  const fr = ((2 / 3) * y) / S;
-  const fs = -fq - fr;
-  let q = Math.round(fq);
-  let r = Math.round(fr);
-  const s = Math.round(fs);
-  const dq = Math.abs(q - fq);
-  const dr = Math.abs(r - fr);
-  const ds = Math.abs(s - fs);
-  if (dq > dr && dq > ds) q = -r - s;
-  else if (dr > ds) r = -q - s;
-  return { q: q + 0, r: r + 0 }; // "+ 0" turns -0 into 0
-}
-
-export function hexDistance(a: { q: number; r: number }, b: { q: number; r: number }) {
-  const dq = a.q - b.q;
-  const dr = a.r - b.r;
-  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
-}
-
-/** Corner i of a hex centred at (cx, cy): corner 0 is the upper right, going clockwise. */
-export function corner(cx: number, cy: number, i: number, radius = S) {
-  const a = ((60 * i - 30) * Math.PI) / 180;
-  return { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
-}
-
-/** Where a harbour is drawn: the ship, and the two corners its piers reach. */
-export function portLayout(q: number, r: number, side: number) {
-  const c = hexCenter(q, r);
-  const a = (60 * side * Math.PI) / 180;
-  const nx = Math.cos(a);
-  const ny = Math.sin(a);
-  return {
-    sx: c.x + nx * (APOTHEM + SHIP_OFFSET),
-    sy: c.y + ny * (APOTHEM + SHIP_OFFSET),
-    v1: corner(c.x, c.y, side),
-    v2: corner(c.x, c.y, (side + 1) % 6),
-  };
-}
 
 export const occupied = (hexes: EdHex[]) => new Set(hexes.map((h) => cellKey(h.q, h.r)));
 
@@ -247,44 +189,6 @@ export function normalizePorts(layout: Layout): { layout: Layout; removed: numbe
   return { layout: removed ? { ...layout, ports } : layout, removed };
 }
 
-// Corner positions on an integer lattice, so corners shared between hexes get the same key exactly.
-// A corner is at hex centre + (DX[i] * sqrt(3)/2, DY[i] / 2); the centre is at ((2q + r) * sqrt(3)/2, 3r / 2).
-const DX = [1, 1, 0, -1, -1, 0];
-const DY = [-1, 1, 2, 1, -1, -2];
-
-interface Graph {
-  /** Per vertex, its neighbours along hex edges. */
-  adj: number[][];
-  /** For each hex (by index in `hexes`), its six corner ids. */
-  corners: number[][];
-}
-
-function buildGraph(hexes: { q: number; r: number }[]): Graph {
-  const ids = new Map<string, number>();
-  const adj: number[][] = [];
-  const corners: number[][] = [];
-  const link = (a: number, b: number) => {
-    if (!adj[a].includes(b)) adj[a].push(b);
-    if (!adj[b].includes(a)) adj[b].push(a);
-  };
-  for (const h of hexes) {
-    const ring: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const k = `${2 * h.q + h.r + DX[i]},${3 * h.r + DY[i]}`;
-      let id = ids.get(k);
-      if (id === undefined) {
-        id = adj.length;
-        ids.set(k, id);
-        adj.push([]);
-      }
-      ring.push(id);
-    }
-    for (let i = 0; i < 6; i++) link(ring[i], ring[(i + 1) % 6]);
-    corners.push(ring);
-  }
-  return { adj, corners };
-}
-
 /**
  * The most settlements that fit under the distance rule (no two on corners joined by an edge). The corners of
  * a hex map are bipartite, so this is exact: all corners less a maximum matching (Konig's theorem), which is
@@ -294,10 +198,11 @@ function buildGraph(hexes: { q: number; r: number }[]): Graph {
  * take no room from the others (`starting_room` in src/validate/stats.rs).
  */
 export function settlementRoom(hexes: { q: number; r: number; mist?: boolean }[], startingOnly = false): number {
-  const graph = buildGraph(hexes);
-  const blocked = new Array<boolean>(graph.adj.length).fill(false);
-  if (startingOnly) hexes.forEach((h, i) => h.mist && graph.corners[i].forEach((v) => (blocked[v] = true)));
-  const adj = graph.adj.map((next, v) => (blocked[v] ? [] : next.filter((w) => !blocked[w])));
+  const { vertices, sides, corners } = buildLattice(hexes);
+  const { neighbors } = buildTopology(vertices.length, sides, corners);
+  const blocked = new Array<boolean>(vertices.length).fill(false);
+  if (startingOnly) hexes.forEach((h, i) => h.mist && corners[i].forEach((v) => (blocked[v] = true)));
+  const adj = neighbors.map((next, v) => (blocked[v] ? [] : next.filter((w) => !blocked[w])));
   const n = adj.length;
   const side = new Array<number>(n).fill(-1);
   for (let s = 0; s < n; s++) {
@@ -333,8 +238,7 @@ export function settlementRoom(hexes: { q: number; r: number; mist?: boolean }[]
 
 /** The coast, as closed loops of (hex, side) edges, each in order round the loop. One loop per island or lake. */
 function coastRings(hexes: EdHex[]): Spot[][] {
-  const { adj: _adj, corners } = buildGraph(hexes);
-  void _adj;
+  const { corners } = buildLattice(hexes);
   const cells = occupied(hexes);
   interface E extends Spot {
     a: number;
@@ -698,12 +602,12 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
   }
 
   if (!ports.length) issues.push({ level: 'warning', text: 'The map has no ports, so players can only trade 4:1 with the bank.' });
-  const graph = buildGraph(hexes);
+  const { corners } = buildLattice(hexes);
   const used = new Map<number, number>();
   for (const p of ports) {
     const hi = index.get(cellKey(p.q, p.r));
     if (hi === undefined) continue;
-    for (const v of [graph.corners[hi][p.side], graph.corners[hi][(p.side + 1) % 6]]) used.set(v, (used.get(v) ?? 0) + 1);
+    for (const v of [corners[hi][p.side], corners[hi][(p.side + 1) % 6]]) used.set(v, (used.get(v) ?? 0) + 1);
   }
   if ([...used.values()].some((n) => n >= 2)) issues.push({ level: 'warning', text: 'Two ports meet at a corner, so one settlement there would use both and their pictures overlap.' });
   return issues;

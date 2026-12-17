@@ -351,6 +351,24 @@ the discard limit cap may not be lower than the discard limit (with the variable
 and players times (starting settlements plus starting cities) may not be more than 75. These rules are checked by the server only; the lobby
 shows its message.
 
+**Settings files.** The host can also set the rules from a JSON file, with **Upload settings…** above the rules or by
+dropping the file on them. It is one object using the field names in the tables above, the same shape as a map's
+`recommended_settings` (there is one in `examples/settings/quick-game.json`):
+
+    { "points_to_win": 10, "starting_cities": 1, "bridges": true }
+
+A rule the file leaves out is set to its standard value, except the game mode (`speed`), which stays as it is. A file
+with an unknown name, a wrong type or a number out of range is refused whole, and so is a combination that can't be
+played.
+
+**Randomize** draws every rule over its whole allowed range and leaves the game mode, turn timer and map alone. The
+result is always a combination the seated players can start, needs more points than they have after setup, and no more
+than one player could get on paper (the board may still be too small for that).
+
+**Playing the same game again.** The game-over screen has **Download map** and **Download settings**. The map file is the
+board exactly as it was played (upload it with **Upload map…**), and the settings file holds the rules it was played with
+(load it with **Upload settings…**). The turn timer is in neither.
+
 ## Timers
 
 The server owns every clock, so a closed tab or a dropped connection is auto-played like any other timeout. The clock

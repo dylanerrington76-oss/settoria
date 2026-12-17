@@ -1146,7 +1146,7 @@ export default function MapEditor({ onBack }: { onBack: () => void }) {
   const ghostLive = drag !== null && (drag.id === null || lifted !== null);
   const ghostBad = drag !== null && (drag.target.t === 'none' || (drag.target.t === 'cell' && !drag.target.ok) || (drag.target.t === 'bar' && drag.id === null));
   const trash = ghostLive && drag!.id !== null && drag!.target.t === 'bar';
-  const gridW = Math.sqrt(3) * S;
+  const gridW = hexCenter(1, 0).x; // the width of a hex
 
   // Where the lifted hexes were, as dashes.
   const liftedOutline = useMemo(

@@ -3,6 +3,7 @@
 // soft gradients. It is drawn once in a 260 x 300 box (a hex 150 units from corner to centre) and scaled down to
 // the hex, so the shapes are easy to tweak in one place.
 import { useMemo } from 'react';
+import { S, hexCorner } from './hexGrid';
 
 const L = '#F5EDDC'; // sunlit sand
 const M = '#E9DAC0'; // mid sand
@@ -24,8 +25,8 @@ const curve = (y: number, a: number, s: number) =>
 function hexPts(r: number): string {
   return [0, 1, 2, 3, 4, 5]
     .map((i) => {
-      const a = ((60 * i - 30) * Math.PI) / 180;
-      return `${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)}`;
+      const { x, y } = hexCorner(0, 0, i, r);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 }
@@ -42,7 +43,7 @@ const RIPPLES: { d: string; d2: string }[] = (() => {
 })();
 
 /** Gradients and the clip for the desert. Ids are shared by everything in one document, so each <svg> passes its own `uid`. */
-export function DesertDefs({ uid, scale = 64 }: { uid: string; scale?: number }) {
+export function DesertDefs({ uid, scale = S }: { uid: string; scale?: number }) {
   return (
     <>
       <clipPath id={`${uid}-desert-clip`}>
@@ -71,7 +72,7 @@ export function DesertDefs({ uid, scale = 64 }: { uid: string; scale?: number })
 }
 
 /** The dunes, centred on (cx, cy), clipped to the face of the hex. Needs `DesertDefs` with the same `uid` in the same <svg>. */
-export function DesertArt({ cx, cy, uid, scale = 64 }: { cx: number; cy: number; uid: string; scale?: number }) {
+export function DesertArt({ cx, cy, uid, scale = S }: { cx: number; cy: number; uid: string; scale?: number }) {
   const k = (scale * INNER) / BOX_R;
   const ripples = useMemo(
     () =>

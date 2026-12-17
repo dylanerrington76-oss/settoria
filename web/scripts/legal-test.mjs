@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { expandBoard } from '../src/boardGeometry.ts';
-import { computeLegal, emptyLegal, stableLegal, topology } from '../src/legal.ts';
+import { computeLegal, emptyLegal, stableLegal } from '../src/legal.ts';
 
 const golden = JSON.parse(readFileSync(new URL('./board-golden.json', import.meta.url), 'utf8'));
 
@@ -120,7 +120,7 @@ const sideBetween = (board, a, b) => {
 for (const id of Object.keys(golden)) {
   test(`${id}: what touches what, as found by searching the board`, () => {
     const board = boardOf(id);
-    const t = topology(board);
+    const t = board.topology;
     const p = lookup(board);
     assert.equal(t.corners.length, board.hexes.length);
     t.corners.forEach((ring, hex) => {
@@ -140,7 +140,7 @@ for (const id of Object.keys(golden)) {
 
 test('a bridge site joins two corners for roads but not for the distance rule', () => {
   const board = boardOf('earth');
-  const t = topology(board);
+  const t = board.topology;
   const sites = board.edges.map((e, i) => [e, i]).filter(([e]) => e.bridge);
   assert.ok(sites.length > 0, 'Earth has bridge sites');
   for (const [e, i] of sites) {
@@ -149,18 +149,13 @@ test('a bridge site joins two corners for roads but not for the distance rule', 
   }
 });
 
-test('the tables are made once per board', () => {
-  const board = boardOf('standard');
-  assert.equal(topology(board), topology(board));
-});
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Positions worked out by hand (the standard board: 54 corners, 72 sides, 19 hexes)
 // ---------------------------------------------------------------------------------------------------------------------
 
 const std = boardOf('standard');
 /** The corners of hex 9, the middle one, going round it, and the sides between the first three. */
-const around = [...topology(std).corners[9]];
+const around = [...std.topology.corners[9]];
 const [A, B, C, D, E] = around;
 const AB = sideBetween(std, A, B);
 const BC = sideBetween(std, B, C);
@@ -176,7 +171,7 @@ test('setup: a settlement rules out its own corner and the corners beside it', (
   const buildings = std.vertices.map(() => null);
   buildings[A] = { owner: 1, city: false };
   const l = computeLegal(view(std, { phase: 'setup', setup_needs: 'settlement', buildings }));
-  const t = topology(std);
+  const t = std.topology;
   const out = new Set([A, ...t.neighbors[A]]);
   equalSets(l.settlements, std.vertices.map((_, i) => i).filter((c) => !out.has(c)));
 });
@@ -185,7 +180,7 @@ test('setup: when placing a starting city, legal.cities has the free corners and
   const buildings = std.vertices.map(() => null);
   buildings[A] = { owner: 1, city: false };
   const l = computeLegal(view(std, { phase: 'setup', setup_needs: 'city', buildings }));
-  const t = topology(std);
+  const t = std.topology;
   const out = new Set([A, ...t.neighbors[A]]);
   equalSets(l.cities, std.vertices.map((_, i) => i).filter((c) => !out.has(c)));
   assert.deepEqual([l.settlements, l.roads, l.bridges, l.hexes], [[], [], [], []]);
@@ -195,7 +190,7 @@ test('setup: after the settlement, the road goes on one of its sides and nothing
   const buildings = std.vertices.map(() => null);
   buildings[A] = { owner: 0, city: false };
   const l = computeLegal(view(std, { phase: 'setup', setup_needs: 'road', buildings }));
-  equalSets(l.roads, topology(std).edges[A]);
+  equalSets(l.roads, std.topology.edges[A]);
   assert.deepEqual([l.settlements, l.cities, l.bridges, l.hexes], [[], [], [], []]);
 });
 
@@ -203,7 +198,7 @@ test('setup: the settlement waiting for its road is the new one, not an earlier 
   const buildings = std.vertices.map(() => null);
   const roads = std.edges.map(() => null);
   // an earlier settlement (corner A) with its road; the new one is as far from it as the distance rule allows
-  const t = topology(std);
+  const t = std.topology;
   const far = std.vertices.map((_, c) => c).find((c) => c !== A && !t.neighbors[A].includes(c) && t.edges[c].every((e) => !t.edges[A].includes(e)));
   buildings[A] = { owner: 0, city: false };
   roads[t.edges[A][0]] = 0;
@@ -215,7 +210,7 @@ test('setup: the settlement waiting for its road is the new one, not an earlier 
 test('main: a road goes on from my building or my road, not from nothing and not through an opponent', () => {
   const buildings = std.vertices.map(() => null);
   const roads = std.edges.map(() => null);
-  const t = topology(std);
+  const t = std.topology;
   buildings[A] = { owner: 0, city: false };
   let l = computeLegal(view(std, { buildings }));
   equalSets(l.roads, t.edges[A], 'sides at my settlement');
@@ -281,7 +276,7 @@ test('main: a damaged settlement has to be repaired before any other city is bui
 
 test('bridges: only where the rules allow them, and a road never goes on a bridge site', () => {
   const earth = boardOf('earth');
-  const t = topology(earth);
+  const t = earth.topology;
   const site = earth.edges.findIndex((e) => e.bridge);
   const { a } = earth.edges[site];
   const buildings = earth.vertices.map(() => null);
@@ -313,7 +308,7 @@ test('road building: only the player whose card it is, and only roads', () => {
   buildings[A] = { owner: 0, city: false };
   const v = view(std, { phase: 'road_building', buildings });
   const l = computeLegal(v);
-  equalSets(l.roads, topology(std).edges[A]);
+  equalSets(l.roads, std.topology.edges[A]);
   assert.deepEqual([l.settlements, l.cities, l.hexes], [[], [], []]);
   assert.deepEqual(computeLegal({ ...v, you: 2 }), emptyLegal());
 });
@@ -324,7 +319,7 @@ test('speed mode: while the table is open everyone may build at once, and in no 
   buildings[C] = { owner: 0, city: false };
   const speed = { speed: true };
   const open = computeLegal(view(std, { you: 1, current: 0, buildings, settings: speed }));
-  equalSets(open.roads, topology(std).edges[A]);
+  equalSets(open.roads, std.topology.edges[A]);
   assert.deepEqual(computeLegal(view(std, { you: 1, current: 0, buildings })), emptyLegal(), 'without speed, only the current player');
   for (const phase of ['setup', 'road_building', 'move_robber', 'roll', 'discard']) {
     assert.deepEqual(computeLegal(view(std, { you: 1, current: 0, phase, buildings, settings: speed, setup_needs: phase === 'setup' ? 'settlement' : null })), emptyLegal(), phase);
@@ -368,7 +363,7 @@ test('the friendly robber keeps off beginners (as many points as the start gives
   buildings[A] = { owner: 1, city: false }; // a corner of hex 9 only on the map's inside: hex 9 and its neighbours touch A
   const friendly = { friendly_robber: true };
   const players = [{ vp: 10 }, { vp: 2 }, { vp: 3 }, { vp: 2 }];
-  const t = topology(std);
+  const t = std.topology;
   const touching = t.hexes[A];
   const open = (extra) => computeLegal(view(std, { phase: 'move_robber', robber: 0, buildings, settings: { ...friendly, ...extra.settings }, players: extra.players })).hexes;
   // seat 1 has 2 points, the most a beginner has (2 starting settlements, 1 point each): protected

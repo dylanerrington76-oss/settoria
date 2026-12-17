@@ -2,13 +2,12 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { Gem, Glyph, PieceShadow, CityWall, PieceShape, PortLabel, SHADOW_DY, SHADOW_OPACITY, isVeryDark, pieceEdge, shade } from './art';
 import { DesertArt, DesertDefs, DesertRobberShade } from './DesertArt';
+import { S, hexCenter, hexCorner, hexSides, portLayout } from './hexGrid';
 import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
 import { terrainSpec, terrainSpecs } from './terrainSpecs';
 import { GameView, Vertex } from './types';
-
-const S = 64; // pixels per hex radius (board units are multiples of this)
 
 // What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
 // (`terrainSpecs.ts`, which the server sends): this file draws it, and keeps only the pictures.
@@ -41,15 +40,9 @@ export function MistArt({ cx, cy, scale = S }: { cx: number; cy: number; scale?:
   );
 }
 
-/** Where corner `i` (0 to 5, clockwise from the upper right) of a hex of radius `r` is. The server numbers a volcano's corners `i + 1`. */
-export function hexCorner(cx: number, cy: number, r: number, i: number): [number, number] {
-  const a = ((60 * i - 30) * Math.PI) / 180;
-  return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-}
-
 /**
  * The volcano drawn on a hex: a cone with a glowing crater and lava runs, then the numbers 1 to 6 on the
- * corners the lava can flow down to (corner `i` of the hex is number `i + 1`). Centred on the hex at (cx, cy),
+ * corners the lava can flow down to (the server numbers a volcano's corner `i` as `i + 1`). Centred on the hex at (cx, cy),
  * at the board's scale (`S` per hex radius). `lift` adds a flat, translucent
  * shadow copy of the cone underneath it.
  */
@@ -74,7 +67,7 @@ export function VolcanoArt({ cx, cy, cone = true, numbers = true, lift = true, s
       )}
       {numbers &&
         [0, 1, 2, 3, 4, 5].map((i) => {
-          const [px, py] = hexCorner(cx, cy, u * 0.64, i);
+          const { x: px, y: py } = hexCorner(cx, cy, i, u * 0.64);
           return (
             <g key={i} className="volcano-corner">
               <circle cx={px} cy={py} r={0.125 * u} fill="#2f2421" stroke="#ff9d2e" strokeWidth="1.5" />
@@ -226,8 +219,8 @@ export function DiamondMineArt({ cx, cy, lift = true, scale = S }: { cx: number;
 export function hexPoints(cx: number, cy: number, r: number): string {
   return [0, 1, 2, 3, 4, 5]
     .map((i) => {
-      const a = ((60 * i - 30) * Math.PI) / 180;
-      return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+      const { x, y } = hexCorner(cx, cy, i, r);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 }
@@ -334,26 +327,12 @@ interface Props {
   onZoomEdge?: (edge: ZoomEdge) => void;
 }
 
-/** One harbour: the ship's position and the two vertices its piers reach. */
-function portLayout(board: GameView['board'], p: GameView['board']['ports'][number]) {
-  const a = board.vertices[p.a];
-  const b = board.vertices[p.b];
-  const mx = (a.x + b.x) / 2;
-  const my = (a.y + b.y) / 2;
-  // the edge belongs to exactly one hex: the normal points away from that hex's centre
-  let best = board.hexes[0];
-  let bd = Infinity;
-  for (const h of board.hexes) {
-    const d = Math.hypot(h.x - mx, h.y - my);
-    if (d < bd) {
-      bd = d;
-      best = h;
-    }
-  }
-  const nx = (mx - best.x) / (bd || 1);
-  const ny = (my - best.y) / (bd || 1);
-  // the hull is anchored 0.85 units off the coast; the sail sits above it
-  return { a, b, sx: (mx + nx * 0.85) * S, sy: (my + ny * 0.85) * S };
+/** One harbour: the two vertices its piers reach and the ship's position. */
+function harbour(board: GameView['board'], p: GameView['board']['ports'][number]) {
+  // a harbour is on the coast, so its side belongs to exactly one hex (`expandBoard` checks it is a hex's side)
+  const [{ hex, side }] = hexSides(board.topology, p.a, p.b);
+  const { sx, sy } = portLayout(board.hexes[hex].q, board.hexes[hex].r, side);
+  return { a: board.vertices[p.a], b: board.vertices[p.b], sx, sy };
 }
 
 type BoardData = GameView['board'];
@@ -425,35 +404,27 @@ const fractal = (x: number, y: number, seed: number): number =>
  * the point is. So two sides meeting at a corner move that corner together and the line stays whole. The two shallow-water
  * layers are strokes along this one path, with no filter to run when the board is drawn.
  */
-function wavyCoast(board: BoardData): string {
-  const sides = new Map<string, { n: number; a: [number, number]; b: [number, number] }>();
-  const k = (p: [number, number]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
-  for (const hx of board.hexes) {
-    const c = [0, 1, 2, 3, 4, 5].map((i) => hexCorner(hx.x * S, hx.y * S, S, i));
-    for (let i = 0; i < 6; i++) {
-      const a = c[i];
-      const b = c[(i + 1) % 6];
-      const key = k(a) < k(b) ? `${k(a)}|${k(b)}` : `${k(b)}|${k(a)}`;
-      const side = sides.get(key);
-      if (side) side.n++;
-      else sides.set(key, { n: 1, a, b });
-    }
-  }
+function wavyCoast({ hexes, topology }: BoardData): string {
   const at = (x: number, y: number) => `${(x + fractal(x, y, 7) * WAVE_AMP).toFixed(1)},${(y + fractal(x, y, 23) * WAVE_AMP).toFixed(1)}`;
   let d = '';
-  for (const { n, a, b } of sides.values()) {
-    if (n > 1) continue;
-    for (let j = 0; j <= WAVE_STEPS; j++) {
-      const t = j / WAVE_STEPS;
-      d += `${j === 0 ? 'M' : 'L'}${at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)}`;
+  hexes.forEach((hx, hex) => {
+    const ring = topology.corners[hex];
+    for (let i = 0; i < 6; i++) {
+      if (hexSides(topology, ring[i], ring[(i + 1) % 6]).length > 1) continue;
+      const a = hexCorner(hx.x * S, hx.y * S, i);
+      const b = hexCorner(hx.x * S, hx.y * S, (i + 1) % 6);
+      for (let j = 0; j <= WAVE_STEPS; j++) {
+        const t = j / WAVE_STEPS;
+        d += `${j === 0 ? 'M' : 'L'}${at(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)}`;
+      }
     }
-  }
+  });
   return d;
 }
 
 /** Everything derived from the board alone, so it is worked out once per game rather than per message. */
 function computeGeometry(board: BoardData) {
-  const ports = board.ports.map((p) => ({ p, ...portLayout(board, p) }));
+  const ports = board.ports.map((p) => ({ p, ...harbour(board, p) }));
 
   // The box is fitted to what is there, for every map. (A map centred on x = 0, like Standard, gets a
   // box that is symmetrical about it; one that isn't, like Earth, gets one that hugs its content.)
@@ -475,13 +446,16 @@ function computeGeometry(board: BoardData) {
   // A faint hex grid across the open sea, if the map's file asks for one (`style.sea_grid`).
   const sea: string[] = [];
   if (board.style.sea_grid) {
-    const w = Math.sqrt(3) * S;
+    const w = hexCenter(1, 0).x; // the width of a hex
     const r0 = Math.floor(box.y0 / (1.5 * S)) - 1;
     const r1 = Math.ceil((box.y0 + box.h) / (1.5 * S)) + 1;
     for (let r = r0; r <= r1; r++) {
       const q0 = Math.floor(box.x0 / w - r / 2) - 1;
       const q1 = Math.ceil((box.x0 + box.w) / w - r / 2) + 1;
-      for (let q = q0; q <= q1; q++) sea.push(hexPoints(w * (q + r / 2), 1.5 * S * r, S));
+      for (let q = q0; q <= q1; q++) {
+        const c = hexCenter(q, r);
+        sea.push(hexPoints(c.x, c.y, S));
+      }
     }
   }
   return { ports, box, shore, wave, tileShadow, sea };

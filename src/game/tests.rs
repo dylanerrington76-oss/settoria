@@ -3,6 +3,7 @@
 mod alchemist;
 mod bridges;
 mod diamonds;
+mod export;
 mod gold;
 mod harbourmaster;
 mod log;

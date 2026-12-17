@@ -1,3 +1,5 @@
+import { expandBoard } from '../boardGeometry';
+import { hexSides } from '../hexGrid';
 import { PALETTE, standardSettings, type SettingSpec } from '../types';
 import specs from './settingSpecs.json';
 
@@ -5,11 +7,7 @@ import specs from './settingSpecs.json';
 export const SETTING_SPECS = specs as SettingSpec[];
 /** The standard rules, for the fixtures. */
 export const STANDARD = standardSettings(SETTING_SPECS);
-import type { BoardData, Building, GameView, Hex, Res, Terrain } from '../types';
-
-/** Same construction as src/board.rs, so vertex and edge ids have the real shape. */
-const SQ3 = Math.sqrt(3);
-const key = (x: number, y: number) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
+import type { BoardData, Building, GameView, Res, Terrain, WireHex } from '../types';
 
 const LAYOUT: Record<string, [Terrain, number | null]> = {
   '0,-2': ['hills', 4], '1,-2': ['hills', 8], '2,-2': ['mountains', 5],
@@ -27,56 +25,29 @@ const SHIPS: [number, number, number | null][] = [
 ];
 
 export function makeBoard(): BoardData {
-  const hexes: Hex[] = [];
-  const vertices: { x: number; y: number }[] = [];
-  const vid = new Map<string, number>();
-  const eid = new Map<string, number>();
-  const edges: { a: number; b: number }[] = [];
-  const edgeCount: number[] = [];
+  const hexes: WireHex[] = [];
   for (let q = -2; q <= 2; q++) {
     for (let r = -2; r <= 2; r++) {
       if (Math.abs(q + r) > 2) continue;
-      const cx = SQ3 * (q + r / 2);
-      const cy = 1.5 * r;
-      const ids: number[] = [];
-      for (let i = 0; i < 6; i++) {
-        const a = ((60 * i - 30) * Math.PI) / 180;
-        const x = cx + Math.cos(a);
-        const y = cy + Math.sin(a);
-        const k = key(x, y);
-        if (!vid.has(k)) {
-          vid.set(k, vertices.length);
-          vertices.push({ x, y });
-        }
-        ids.push(vid.get(k)!);
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = ids[i];
-        const b = ids[(i + 1) % 6];
-        const k = `${Math.min(a, b)}-${Math.max(a, b)}`;
-        if (!eid.has(k)) {
-          eid.set(k, edges.length);
-          edges.push({ a: Math.min(a, b), b: Math.max(a, b) });
-          edgeCount.push(0);
-        }
-        edgeCount[eid.get(k)!]++;
-      }
-      const [terrain, number] = LAYOUT[`${q},${r}`];
-      hexes.push({ q, r, x: cx, y: cy, terrain, number });
+      hexes.push([q, r, ...LAYOUT[`${q},${r}`]]);
     }
   }
+  const desert = hexes.findIndex((h) => h[2] === 'desert');
+  const board = expandBoard({ map: 'standard', style: { sea_grid: false }, hexes, ports: [], desert });
+  const { vertices, edges } = board;
   // harbours: for each ship, the coastal edge whose offshore point is nearest
   const used = new Set<number>();
   const ports = SHIPS.map(([sx, sy, resource]) => {
     let best = -1;
     let bd = Infinity;
     edges.forEach((e, i) => {
-      if (edgeCount[i] !== 1 || used.has(i)) return;
+      const sides = hexSides(board.topology, e.a, e.b);
+      if (sides.length !== 1 || used.has(i)) return; // coast only
       const a = vertices[e.a];
       const b = vertices[e.b];
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
-      const h = hexes.reduce((p, c) => (Math.hypot(c.x - mx, c.y - my) < Math.hypot(p.x - mx, p.y - my) ? c : p));
+      const h = board.hexes[sides[0].hex];
       const d0 = Math.hypot(h.x - mx, h.y - my);
       const px = mx + ((mx - h.x) / d0) * 1.42;
       const py = my + ((my - h.y) / d0) * 1.42;
@@ -89,8 +60,7 @@ export function makeBoard(): BoardData {
     used.add(best);
     return { a: edges[best].a, b: edges[best].b, resource };
   });
-  const desert = hexes.findIndex((h) => h.terrain === 'desert');
-  return { map: 'standard', style: { sea_grid: false }, hexes, vertices, edges, ports, desert };
+  return { ...board, ports };
 }
 
 const board = makeBoard();

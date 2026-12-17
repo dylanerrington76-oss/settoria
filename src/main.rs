@@ -1119,6 +1119,33 @@ async fn upload_map_to(room: Shared, headers: HeaderMap, body: Result<Bytes, Byt
     (StatusCode::CREATED, Json(serde_json::json!({ "id": added.id, "name": added.name, "warnings": added.warnings }))).into_response()
 }
 
+/// `GET /api/played?room=ABCD`: the map and rules of the finished game in that room, as `{"map": .., "settings": ..}`,
+/// for the download buttons on the results screen. Any seat may ask (`Authorization: Bearer <token>`), but only once the
+/// game is over, because the map says what is under the mist: `401` without a seat's token, `409` if there is no
+/// finished game.
+async fn played_game(State(app): State<AppState>, Query(query): Query<RoomQuery>, headers: HeaderMap) -> Response {
+    let Some(code) = query.room.as_deref() else {
+        return refuse(StatusCode::BAD_REQUEST, vec!["Say which room you mean: `GET /api/played?room=CODE`".to_string()]);
+    };
+    let Some((_, room)) = app.room(code) else { return no_such_room() };
+    played_game_of(room, headers)
+}
+
+/// `played_game`, once the room is known.
+fn played_game_of(room: Shared, headers: HeaderMap) -> Response {
+    let played = {
+        let room = room.lock().unwrap();
+        if bearer_token(&headers).and_then(|token| room.seat_of(token)).is_none() {
+            return refuse(StatusCode::UNAUTHORIZED, vec!["Send your seat token as `Authorization: Bearer <token>`".to_string()]);
+        }
+        room.game.as_ref().and_then(Game::played)
+    };
+    match played {
+        Some(played) => ([(header::CACHE_CONTROL, "no-store")], Json(played)).into_response(),
+        None => refuse(StatusCode::CONFLICT, vec!["There is no finished game to download".to_string()]),
+    }
+}
+
 /// `GET /ws?room=ABCD` joins that room's table. `GET /ws` with no room is for a connection that is about to open one:
 /// its first message is `create_room`.
 async fn ws_handler(ws: WebSocketUpgrade, State(app): State<AppState>, Query(query): Query<RoomQuery>) -> impl IntoResponse {
@@ -1263,6 +1290,7 @@ fn router(app: AppState, static_dir: &str) -> Router {
         .route("/ws", get(ws_handler))
         .route("/api/lobby", get(lobby_info))
         .route("/api/rooms", get(open_rooms))
+        .route("/api/played", get(played_game))
         // A map is small, so this route takes far less than axum's 2 MB default.
         .route("/api/maps", post(upload_map).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
         .nest_service("/assets", assets)
@@ -1768,6 +1796,29 @@ mod tests {
             client.heard();
         }
         (room, c)
+    }
+
+    #[tokio::test]
+    async fn anyone_at_the_table_can_download_a_finished_game_and_nobody_else_can() {
+        let (room, _c) = finished_game_of_three();
+        let guest = room.seats[PlayerId::new(1)].token.clone();
+        let room = shared(room);
+        for headers in [HeaderMap::new(), bearer("not-a-token")] {
+            assert_eq!(answer(played_game_of(room.clone(), headers)).await.0, StatusCode::UNAUTHORIZED);
+        }
+        let (status, body) = answer(played_game_of(room.clone(), bearer(&guest))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["map"]["hexes"].as_array().unwrap().len(), 19);
+        assert_eq!(body["settings"]["points_to_win"], 15);
+    }
+
+    #[tokio::test]
+    async fn a_game_still_being_played_cannot_be_downloaded() {
+        let (mut room, mut c) = table(&["Ada", "Bo"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        let token = room.seats[HOST].token.clone();
+        let (status, body) = answer(played_game_of(shared(room), bearer(&token))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
     #[test]
