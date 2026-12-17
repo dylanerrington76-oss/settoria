@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { InfoHint } from './InfoHint';
 import { useIsPhone } from './Mobile';
+import { MAX_SETTINGS_BYTES, parseSettingsFile, randomSettings } from './settingsFile';
 import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
 /*
@@ -331,15 +332,54 @@ function ToggleRowView({ spec, s, onChange }: { spec: ToggleRow; s: Settings; on
   );
 }
 
+/** What came of the settings file the host just chose. */
+type FileReport = { file: string } & ({ patch: Partial<Settings> } | { issues: string[] });
+
+/** How many of a file's problems are written out before "and N more". */
+const SHOWN_ISSUES = 6;
+
+function SettingsFileReport({ report, settings, onClose }: { report: FileReport; settings: Settings; onClose: () => void }) {
+  // A file is only reported as applied while the rules match it. One the server refuses (two settings that don't go
+  // together) never does: the server's own message says why.
+  if ('patch' in report && !(Object.keys(report.patch) as (keyof Settings)[]).every((k) => report.patch[k] === settings[k])) return null;
+  return (
+    <div className="upload-report" role="status">
+      <ul>
+        {'patch' in report ? (
+          <li>
+            <span aria-hidden="true">✓ </span>Rules from <b>{report.file}</b> applied.
+          </li>
+        ) : (
+          <li className="bad">
+            <span aria-hidden="true">✗ </span>
+            <b>{report.file}</b> was not applied:
+            <ul className="note">
+              {report.issues.slice(0, SHOWN_ISSUES).map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+              {report.issues.length > SHOWN_ISSUES && <li>…and {report.issues.length - SHOWN_ISSUES} more.</li>}
+            </ul>
+          </li>
+        )}
+      </ul>
+      <button type="button" className="small" onClick={onClose}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
 /**
  * Every game rule the host can set. Everyone sees the current values; only the host
  * can change them. Each change is sent to the server, which checks it and sends the
- * result back to the whole lobby.
+ * result back to the whole lobby. The host can also take the rules from a JSON file
+ * (picked or dropped on the panel) or draw them at random.
  */
 export function GameSettingsPanel({
   settings,
   specs,
   host,
+  players,
   onChange,
   onReset,
 }: {
@@ -347,6 +387,8 @@ export function GameSettingsPanel({
   /** The numeric settings as the server describes them (`setting_specs`). */
   specs: readonly SettingSpec[];
   host: boolean;
+  /** How many are seated, so that random rules can be started with. */
+  players: number;
   onChange: (patch: Partial<Settings>) => void;
   onReset: () => void;
 }) {
@@ -357,8 +399,52 @@ export function GameSettingsPanel({
   const phone = useIsPhone();
   const [open, setOpen] = useState(false);
   const collapsed = phone && !open;
+  const [report, setReport] = useState<FileReport | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const load = async (picked: File) => {
+    if (!host) return;
+    setReport(null);
+    const refuse = (issue: string) => setReport({ file: picked.name, issues: [issue] });
+    if (picked.size > MAX_SETTINGS_BYTES) return refuse(`The file is too big: the limit is ${MAX_SETTINGS_BYTES / 1024} KB.`);
+    let text: string;
+    try {
+      text = await picked.text();
+    } catch {
+      return refuse('The file could not be read.');
+    }
+    const result = parseSettingsFile(text, specs);
+    if (!result.ok) return setReport({ file: picked.name, issues: result.issues });
+    setReport({ file: picked.name, patch: result.patch });
+    onChange(result.patch);
+  };
+  const carriesFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   return (
-    <fieldset className="game-settings" disabled={!host}>
+    <fieldset
+      className={'game-settings' + (dragging ? ' dropping' : '')}
+      disabled={!host}
+      onDragOver={
+        host
+          ? (e) => {
+              if (!carriesFiles(e)) return;
+              e.preventDefault();
+              setDragging(true);
+            }
+          : undefined
+      }
+      onDragLeave={host ? (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false) : undefined}
+      onDrop={
+        host
+          ? (e) => {
+              if (!carriesFiles(e)) return;
+              e.preventDefault();
+              setDragging(false);
+              const [first] = Array.from(e.dataTransfer.files);
+              if (first) void load(first);
+            }
+          : undefined
+      }
+    >
       <legend>
         {phone ? (
           // A button in the first legend of a disabled fieldset stays usable, so players who are not the host can still open it.
@@ -376,11 +462,40 @@ export function GameSettingsPanel({
           {!host && ' · only the host can change these'}
         </span>
         {host && (
-          <button type="button" className="small" disabled={n === 0} onClick={onReset}>
-            Reset to standard
-          </button>
+          <div className="gs-actions">
+            <input
+              ref={picker}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              aria-label="Settings file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ''; // so choosing the same file again (after fixing it) still counts
+                if (file) void load(file);
+              }}
+            />
+            <button type="button" className="small" onClick={() => picker.current?.click()}>
+              Upload settings…
+            </button>
+            <button
+              type="button"
+              className="small"
+              title="Draw every rule at random (the game mode, turn timer and map stay as they are)"
+              onClick={() => {
+                setReport(null);
+                onChange(randomSettings(specs, players, settings.speed));
+              }}
+            >
+              Randomize
+            </button>
+            <button type="button" className="small" disabled={n === 0} onClick={onReset}>
+              Reset to standard
+            </button>
+          </div>
         )}
       </div>
+      {report && <SettingsFileReport report={report} settings={settings} onClose={() => setReport(null)} />}
       <div id="gs-body" hidden={collapsed}>
         {groups.filter((g) => g.items.some((sp) => visible(sp, settings))).map((g) => (
           <section key={g.title} className="gs-group" aria-label={g.title}>

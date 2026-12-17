@@ -20,7 +20,7 @@
 //!   there are few of them and the search for them (`add_bridge_sites`) would otherwise exist twice.
 //! - `ports` and `desert` are as they were.
 //!
-//! The browser (web/src/boardGeometry.ts) numbers the corners and sides exactly as `Geometry::build` does.
+//! The browser (web/src/hexGrid.ts) numbers the corners and sides exactly as `Geometry::build` does.
 //! The test `golden` writes down what this side builds for every map into `web/scripts/board-golden.json`,
 //! fails if the file is out of date, and `web/scripts/board-geometry-test.mjs` checks the browser against it,
 //! so the two can't drift apart unnoticed.
@@ -220,7 +220,7 @@ mod tests {
         assert!(
             was == now,
             "{} is out of date with the board geometry. If the geometry was changed on purpose, run \
-             `UPDATE_GOLDEN=1 cargo test --release golden` and change web/src/boardGeometry.ts to match.",
+             `UPDATE_GOLDEN=1 cargo test --release golden` and change web/src/hexGrid.ts to match.",
             path.display()
         );
     }

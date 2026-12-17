@@ -8,6 +8,7 @@ import { IdentityFields, useIdentity } from './JoinFields';
 import Lobbies from './Lobbies';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
+import { PlayedPart, fetchPlayedFile, saveFile } from './playedGame';
 import { seenTerrain } from './mist';
 import { ResourcesPanel } from './ResourceCharts';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
@@ -106,7 +107,7 @@ export default function App() {
 
   let body;
   if (screen.kind === 'game') {
-    body = <GameScreen v={screen.view} specs={screen.specs} send={send} />;
+    body = <GameScreen v={screen.view} specs={screen.specs} send={send} room={room} />;
   } else if (screen.kind === 'lobby') {
     body = <Lobby you={screen.you} players={screen.players} timer={screen.timer} settings={screen.settings} specs={screen.setting_specs} map={screen.map} maps={screen.maps} room={room ?? undefined} send={send} onLeave={leave} />;
   } else if (!name) {
@@ -555,7 +556,7 @@ export function Lobby({
           )}
         </div>
         <div className="lobby-rules">
-          <GameSettingsPanel settings={settings} specs={specs} host={host} onChange={change} onReset={reset} />
+          <GameSettingsPanel settings={settings} specs={specs} host={host} players={players.length} onChange={change} onReset={reset} />
         </div>
         <div className="lobby-actions">
           {host ? (
@@ -789,7 +790,7 @@ const costText = (name: string, c: Res) => {
   return `${name}: ` + c.map((x, i) => (x ? `${x} ${n[i]}` : '')).filter(Boolean).join(', ');
 };
 
-export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /** The numeric settings as the server describes them, to label the rules of the game. */ specs: SettingSpec[]; send: Send; clockOverride?: number }) {
+export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameView; /** The numeric settings as the server describes them, to label the rules of the game. */ specs: SettingSpec[]; send: Send; clockOverride?: number; /** The room's code, for the downloads on the results screen. */ room?: string | null }) {
   const [mode, setMode] = useState<BuildMode>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pips, setPips] = useState(true);
@@ -1091,7 +1092,7 @@ export function GameScreen({ v, specs, send, clockOverride }: { v: GameView; /**
       {dialog === 'settings' && <SettingsDialog pips={pips} onPips={setPips} onFullscreen={toggleFull} onClose={() => setDialog(null)} />}
       {v.phase === 'game_over' && (
         <>
-          {statsOpen && <GameOver v={v} send={send} />}
+          {statsOpen && <GameOver v={v} send={send} room={room} />}
           <button className="stats-toggle" onClick={() => setStatsOpen(!statsOpen)}>
             {statsOpen ? 'Map' : 'Results'}
           </button>
@@ -1278,8 +1279,15 @@ const END_TABS: { id: EndTab; label: string }[] = [
   { id: 'resources', label: 'Resources' },
 ];
 
-function GameOver({ v, send }: { v: GameView; send: Send }) {
+function GameOver({ v, send, room }: { v: GameView; send: Send; room?: string | null }) {
   const [tab, setTab] = useState<EndTab>('results');
+  const [downloadIssues, setDownloadIssues] = useState<string[]>([]);
+  const download = async (part: PlayedPart) => {
+    setDownloadIssues([]);
+    const result = await fetchPlayedFile(part, room ? (loadSeat(room)?.token ?? null) : null, room ?? null);
+    if (result.ok) saveFile(result.fileName, result.text);
+    else setDownloadIssues(result.issues);
+  };
   const winner = v.winner !== null ? v.players[v.winner] : null;
   const ranked = [...v.players].sort((a, b) => (b.vp_total ?? 0) - (a.vp_total ?? 0));
   // The Diamonds column shows only in a game where somebody earned one.
@@ -1362,6 +1370,20 @@ function GameOver({ v, send }: { v: GameView; send: Send }) {
             </table>
           </div>
           <RollChart counts={v.roll_counts} />
+          {/* On this tab, which has room to spare, so the dialog is no taller and "Back to lobby" stays where it was. */}
+          <div className="final-downloads">
+            <button onClick={() => download('map')} title="The board exactly as it was played. Load it in a lobby with “Upload map…”">
+              Download map
+            </button>
+            <button onClick={() => download('settings')} title="The game rules it was played with. Load them in a lobby with “Upload settings…”">
+              Download settings
+            </button>
+          </div>
+          {downloadIssues.length > 0 && (
+            <p className="final-note" role="alert">
+              {downloadIssues.join(' ')}
+            </p>
+          )}
         </div>
         <div {...panel('stats')}>
           <div className="final-scroll">

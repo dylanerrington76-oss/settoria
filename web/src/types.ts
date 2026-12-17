@@ -1,3 +1,5 @@
+import type { Topology } from './hexGrid';
+
 /** Resource bundle indexed [brick, lumber, ore, grain, wool]. */
 export type Res = [number, number, number, number, number];
 
@@ -202,6 +204,9 @@ export interface Settings {
 
 /** Seconds between the automatic rolls in Speed mode, where the variable roll timer starts (SPEED_ROLL_SECS in src/game/clock.rs). */
 export const SPEED_ROLL_SECS = 10;
+
+/** Most starting settlements and cities, summed over all players, that a game may start with (`MAX_SETUP_SETTLEMENTS_TOTAL` in src/game/settings.rs). */
+export const MAX_SETUP_SETTLEMENTS_TOTAL = 75;
 
 /** The names of the numeric fields of `Settings`. */
 export type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
@@ -410,6 +415,8 @@ export interface BoardData {
   hexes: Hex[];
   vertices: Vertex[];
   edges: Edge[];
+  /** Which corners, sides and hexes meet, worked out with them. */
+  topology: Topology;
   ports: Port[];
   /** The hex the robber starts on. */
   desert: number;

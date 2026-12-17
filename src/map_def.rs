@@ -120,6 +120,18 @@ pub enum PortKind {
 }
 
 impl PortKind {
+    /// The kind that offers `resource` (the other way round from `resource`).
+    pub fn from_resource(resource: Option<Resource>) -> PortKind {
+        match resource {
+            None => PortKind::Any,
+            Some(Resource::Brick) => PortKind::Brick,
+            Some(Resource::Lumber) => PortKind::Lumber,
+            Some(Resource::Ore) => PortKind::Ore,
+            Some(Resource::Grain) => PortKind::Grain,
+            Some(Resource::Wool) => PortKind::Wool,
+        }
+    }
+
     /// `None` = 3:1 any resource, `Some(r)` = 2:1 for resource `r` (as in `Port::resource`).
     pub fn resource(self) -> Option<Resource> {
         match self {

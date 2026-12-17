@@ -7,7 +7,7 @@
 // covered by the server's tests of the messages those clicks send (src/main.rs).
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -581,4 +581,65 @@ test('the log says who takes the Harbourmaster card, and when nobody has it', ()
   const line = (event) => renderToStaticMarkup(createElement(Log, { lines: [event], v: view })).replace(/<[^>]*>/g, '');
   assert.match(line({ type: 'harbourmaster_taken', player: 0, points: 4 }), /takes the Harbourmaster card with 4 harbour points/);
   assert.match(line({ type: 'harbourmaster_lost' }), /Nobody holds the Harbourmaster card now/);
+});
+
+// ---------------------------------------------------------------- settings files and random rules
+
+const { mostPoints, parseSettingsFile, randomSettings } = ui;
+const read = (value) => parseSettingsFile(typeof value === 'string' ? value : JSON.stringify(value), SETTING_SPECS);
+
+test('the host is offered to upload and randomize the rules, a guest is not', () => {
+  for (const label of ['Upload settings…', 'Randomize']) {
+    assert.ok(lobby().html.includes(label), label);
+    assert.ok(!lobby({ you: 1 }).html.includes(label), `guest: ${label}`);
+  }
+});
+
+test('a settings file sets what it names, the rest to standard, and leaves the game mode alone', () => {
+  const r = read({ points_to_win: 8, friendly_robber: true });
+  assert.ok(r.ok);
+  const { speed: _, ...rest } = quickRules;
+  assert.deepEqual(r.patch, rest);
+  assert.equal(read({ speed: true }).patch.speed, true);
+  assert.equal(read({ speed: false }).patch.speed, false);
+  assert.ok(read('\uFEFF{}').ok);
+});
+
+test('a bad settings file is refused, with every problem listed', () => {
+  const r = read({ points_to_win: 2, bank_ratio: 2.5, bridges: 'yes', pionts: 4 });
+  assert.ok(!r.ok);
+  assert.equal(r.issues.length, 4);
+  for (const text of ['', 'nonsense', '[1]', 'null', '7']) assert.ok(!read(text).ok, text);
+  assert.match(read({ version: 1, name: 'x', hexes: [] }).issues[0], /map file/);
+  assert.ok(!read('{"constructor": 1}').ok);
+});
+
+test('the example settings file is accepted', () => {
+  assert.ok(read(readFileSync(resolve(root, '../examples/settings/quick-game.json'), 'utf8')).ok);
+});
+
+test('random rules are in range, fit the table, can be won and keep the game mode', () => {
+  for (let i = 0; i < 5000; i++) {
+    const players = 1 + (i % 15);
+    const speed = i % 2 === 0;
+    const patch = randomSettings(SETTING_SPECS, players, speed);
+    assert.ok(!('speed' in patch));
+    const s = { ...patch, speed };
+    for (const sp of SETTING_SPECS) assert.ok(s[sp.key] >= sp.min && s[sp.key] <= sp.max, `${sp.key} ${s[sp.key]}`);
+    assert.ok(s.starting_settlements <= s.max_settlements && s.starting_cities <= s.max_cities);
+    assert.ok((s.starting_settlements + s.starting_cities) * Math.max(players, 2) <= 75);
+    assert.ok(s.discard_limit_cap >= s.discard_limit);
+    assert.ok(s.points_to_win <= mostPoints(s));
+    assert.ok(s.points_to_win > s.starting_settlements * s.settlement_points + s.starting_cities * s.city_points);
+  }
+});
+
+test('random rules reach both ends of every range', () => {
+  for (const random of [() => 0, () => 0.999999]) {
+    const patch = randomSettings(SETTING_SPECS, 4, false, random);
+    assert.equal(Object.keys(patch).length, Object.keys(STANDARD).length - 1);
+  }
+  const seen = new Set();
+  for (let i = 0; i < 20000; i++) seen.add(randomSettings(SETTING_SPECS, 4, false).bank_ratio);
+  assert.equal(seen.size, 8);
 });

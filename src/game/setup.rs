@@ -6,6 +6,7 @@ use crate::map_def::{MapDef, MapError, MAX_PLAYERS, MIN_PLAYERS, PlayerRange};
 use crate::types::{DevCard, DevHand, PerPlayer, PlayerId, Res};
 use rand::seq::SliceRandom;
 use std::cell::RefCell;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 #[cfg(test)]
 use super::PALETTE;
@@ -137,6 +138,7 @@ impl Game {
             roads: vec![None; board.edges.len()],
             robber: board.desert,
             board,
+            map_def: Arc::new(def.clone()),
             bank: Res::splat(settings.resource_max),
             deck,
             phase: Phase::Setup,

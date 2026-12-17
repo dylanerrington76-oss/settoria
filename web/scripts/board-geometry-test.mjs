@@ -97,6 +97,7 @@ test('a malformed board is refused rather than drawn wrongly', () => {
   const base = { map: 'x', style: { sea_grid: false }, hexes: [[0, 0, 'forest', 5]], ports: [], desert: 0 };
   assert.throws(() => expandBoard({ ...base, bridges: [[0, 99]] }), /bridge/);
   assert.throws(() => expandBoard({ ...base, ports: [{ a: 0, b: 99, resource: null }] }), /harbour/);
+  assert.throws(() => expandBoard({ ...base, ports: [{ a: 0, b: 2, resource: null }] }), /harbour/, 'two corners with no side between them');
   assert.throws(() => expandBoard({ ...base, desert: 3 }), /robber/);
   assert.doesNotThrow(() => expandBoard(base));
 });

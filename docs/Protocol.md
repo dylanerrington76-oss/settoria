@@ -4,7 +4,7 @@ Everything the browser and the server say to each other: one WebSocket at `/ws` 
 small HTTP routes. The server hosts any number of games at once, each in a **room** with a four-letter code; see
 [Rooms](#rooms). The code is `src/main.rs` (messages and the room), `src/rooms.rs` (the list of rooms), `src/game/`
 (actions and the view), `src/patch.rs` and `src/board_wire.rs`; the browser's half is in `web/src/useGame.ts`,
-`roomStore.ts`, `types.ts`, `patch.ts` and `boardGeometry.ts`.
+`roomStore.ts`, `types.ts`, `patch.ts`, `boardGeometry.ts` and `hexGrid.ts`.
 
 - [Conventions](#conventions)
 - [Rooms](#rooms)
@@ -282,6 +282,21 @@ status:
 
 Uploaded maps are kept in memory only. See [Maps](Maps.md#putting-your-maps-in-the-lobby).
 
+### Downloading a finished game (HTTP)
+
+`GET /api/played?room=ABCD` with a seat token for that room (any seat, not only the host's) as
+`Authorization: Bearer <token>` answers `{"map":{...},"settings":{...}}` once the game is over:
+
+- `map` is a [map file](Maps.md#the-map-file) of the board as it was played. Every terrain, number token, harbour and mist
+  hex is written in, `robber_start` is where the robber began, and the pools are empty, so it deals the same board every
+  time. The rest, `recommended_settings` included, is as the map had it.
+- `settings` is every game rule the game was played with (with the bank and deck as sized for the table), in the shape of a
+  [settings file](Rules.md#game-settings). The turn timer is not a game rule and is not in it.
+
+The results screen saves each as a file of its own. Failures are answered with `{"issues":[...]}`: `400` no `room` in the
+address, `404` the room isn't open, `401` no known token (in that room), `409` there is no finished game (the map would
+give away what is under the mist).
+
 Anything else is served from `STATIC_DIR` (default `web/dist`), and unknown paths get `index.html`, so the browser's
 routes (`/play`, `/map-editor`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
 
@@ -347,7 +362,7 @@ A client numbers the corners and sides as `Geometry::build` (`src/board.rs`) doe
 through each hex's six corners clockwise from the upper right, a corner not seen before takes the next number; then go
 round each hex's six sides (corner `i` to corner `i + 1`), a side not seen before takes the next number, stored smaller
 corner first; the bridge sites follow, numbered on from the last land side. The browser does this in
-`web/src/boardGeometry.ts`, once, when a whole view arrives. `cargo test` keeps `web/scripts/board-golden.json` true to the
+`web/src/boardGeometry.ts` (with `web/src/hexGrid.ts`), once, when a whole view arrives. `cargo test` keeps `web/scripts/board-golden.json` true to the
 server, and `web/scripts/board-geometry-test.mjs` holds the browser to it (see [Development](Development.md#tests)). A board
 is about 0.7 KB (Standard), 2.6 KB (Earth) or 3.5 KB (USA); it was 4.9, 21.8 and 31.4 KB when it carried every position and
 side.

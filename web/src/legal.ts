@@ -1,4 +1,4 @@
-import type { BoardData, GameView, Legal } from './types';
+import type { GameView, Legal } from './types';
 
 /**
  * Where the player may build or put the robber, worked out here from what the page already holds.
@@ -27,63 +27,6 @@ export type LegalInput = Pick<
 export const emptyLegal = (): Legal => ({ settlements: [], cities: [], walls: [], roads: [], bridges: [], hexes: [] });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// What touches what
-// ---------------------------------------------------------------------------------------------------------------------
-
-/** Which corners and sides meet, which the server's `Board` keeps for every corner and hex and the page's `BoardData` does not. */
-export interface Topology {
-  /** For each corner, the sides that end at it. Bridge sites are included: a road network runs over a bridge. */
-  edges: number[][];
-  /** For each corner, the corners one land side away. Bridge sites are not: the distance rule ignores them. */
-  neighbors: number[][];
-  /** For each corner, the hexes round it. */
-  hexes: number[][];
-  /** For each hex, its six corners. */
-  corners: number[][];
-}
-
-// The same lattice as `expandBoard` (boardGeometry.ts): a corner of hex (q, r) is at lattice point (2q + r + DX[i], 3r +
-// DY[i]) and is drawn at (lx * sqrt(3) / 2, ly / 2), so a corner's position says which lattice point it is.
-const SQRT3 = Math.sqrt(3);
-const DX = [1, 1, 0, -1, -1, 0];
-const DY = [-1, 1, 2, 1, -1, -2];
-
-const cache = new WeakMap<BoardData, Topology>();
-
-/** What touches what on `board`, worked out once per board (a game's board is the same object all game). */
-export function topology(board: BoardData): Topology {
-  const hit = cache.get(board);
-  if (hit) return hit;
-  const count = board.vertices.length;
-  const edges: number[][] = Array.from({ length: count }, () => []);
-  const neighbors: number[][] = Array.from({ length: count }, () => []);
-  const hexes: number[][] = Array.from({ length: count }, () => []);
-  board.edges.forEach((e, i) => {
-    edges[e.a].push(i);
-    edges[e.b].push(i);
-    if (!e.bridge) {
-      neighbors[e.a].push(e.b);
-      neighbors[e.b].push(e.a);
-    }
-  });
-  const at = new Map<string, number>();
-  board.vertices.forEach((p, i) => at.set(`${Math.round((p.x * 2) / SQRT3)},${Math.round(p.y * 2)}`, i));
-  const corners = board.hexes.map((h, hex) => {
-    const ring: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const id = at.get(`${2 * h.q + h.r + DX[i]},${3 * h.r + DY[i]}`);
-      if (id === undefined) throw new Error(`hex ${hex} has no corner ${i} on the board`);
-      ring.push(id);
-      hexes[id].push(hex);
-    }
-    return ring;
-  });
-  const made = { edges, neighbors, hexes, corners };
-  cache.set(board, made);
-  return made;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // Where things may go
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -97,7 +40,7 @@ export function computeLegal(v: LegalInput): Legal {
 
   const me = v.you;
   const { board, buildings, roads } = v;
-  const t = topology(board);
+  const t = board.topology;
   const mine = v.players[me];
   const corners = buildings.length;
 

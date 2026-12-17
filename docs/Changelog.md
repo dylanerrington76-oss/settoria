@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.16]
+- the game-over screen has **Download map** and **Download settings** buttons: the board exactly as it was played and the rules it was played with, ready for **Upload map…** and **Upload settings…** in a later lobby
+- in the lobby the host can set the game rules from a JSON file (**Upload settings…**, or drop the file on the rules) or draw them at random (**Randomize**)
+
 ### [v2026.12.14]
 - new hex **Diamond Mine**: it pays diamonds instead of cards when its number is rolled, 1 for each settlement next to it and 2 for each city. One diamond can be exchanged for a development card (the **Exchange a diamond** button). Diamonds are not cards: they don't count toward the hand limit and the robber can't steal them. A last starting settlement or city on a diamond mine pays diamonds too. Diamond mines come with custom maps made in the map editor
 

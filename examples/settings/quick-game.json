@@ -1,0 +1,10 @@
+{
+  "points_to_win": 10,
+  "starting_settlements": 2,
+  "starting_cities": 1,
+  "discard_limit": 9,
+  "bank_ratio": 3,
+  "friendly_robber": true,
+  "bridges": true,
+  "harbourmaster": true
+}
