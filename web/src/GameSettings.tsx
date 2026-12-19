@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { InfoHint } from './InfoHint';
 import { useIsPhone } from './Mobile';
 import { MAX_SETTINGS_BYTES, parseSettingsFile, randomSettings } from './settingsFile';
-import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
+import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, SWITCH_DEFAULTS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
 /*
  * What the server tells us about each number (`SettingSpec`: key, label, default, range and group) is the only place those
@@ -60,7 +60,7 @@ const NUM_LOOK: Partial<Record<NumKey, NumLook>> = {
 
 type NumRow = NumLook & Omit<SettingSpec, 'key'> & { kind: 'num'; key: NumKey; hint?: string };
 
-/** An on/off rule. Switches are not in the server's table: they all start off, and need no range. */
+/** An on/off rule. Switches are not in the server's table: each has a default in `SWITCH_DEFAULTS`, and needs no range. */
 interface ToggleRow {
   kind: 'toggle';
   key: Exclude<SwitchKey, 'speed'>;
@@ -170,8 +170,8 @@ const rowsOf = (specs: readonly SettingSpec[]): Row[] => layout(specs).flatMap((
 /** Whether a rule is relevant under these settings. */
 const visible = (r: Row, s: Settings): boolean => !r.when || r.when(s);
 
-/** Whether the rule is not at its standard value: a number at its default in the server's table, a switch off. */
-const changed = (r: Row, s: Settings): boolean => (r.kind === 'toggle' ? s[r.key] : s[r.key] !== r.default);
+/** Whether the rule is not at its standard value: a number at its default in the server's table, a switch at its default in `SWITCH_DEFAULTS`. */
+const changed = (r: Row, s: Settings): boolean => (r.kind === 'toggle' ? s[r.key] !== SWITCH_DEFAULTS[r.key] : s[r.key] !== r.default);
 
 const shown = (r: NumRow, n: number): string => (r.show ? r.show(n) : String(n));
 

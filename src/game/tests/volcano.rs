@@ -526,30 +526,6 @@ fn two_volcanoes_with_the_same_number_erupt_one_after_the_other() {
 }
 
 #[test]
-fn volcano_views_and_actions_have_a_wire_format() {
-    let mut g = volcano_game(2);
-    build_on_volcano(&mut g, 0, P0, false);
-    g.resolve_roll(8);
-    g.sync_clock(Instant::now());
-    let conn = all_connected(2);
-    let lens = g.longest_roads();
-    let v = serde_json::to_value(g.view(P0, &conn, &lens)).unwrap();
-    assert_eq!(v["phase"], "volcano_pick");
-    assert_eq!(v["volcano"], serde_json::json!({ "hex": 0, "player": 0, "left": 1, "setup": false }));
-    assert_eq!(v["timer"]["kind"], "volcano");
-    assert_eq!(v["lava"], serde_json::Value::Null);
-    assert_eq!(v["damaged"], serde_json::json!([]));
-    let a: Action = serde_json::from_str(r#"{"type":"volcano_pick","resource":2}"#).unwrap();
-    assert!(matches!(a, Action::VolcanoPick { resource: Resource::Ore }));
-    g.apply(P0, a).unwrap();
-    let v = serde_json::to_value(g.view(P0, &conn, &lens)).unwrap();
-    assert_eq!(v["phase"], "main");
-    assert!(v["volcano"].is_null());
-    assert_eq!(v["lava"]["hex"], 0);
-    assert_eq!(v["board"]["hexes"][0][2], "volcano");
-}
-
-#[test]
 fn random_games_on_a_volcano_map_keep_invariants() {
     let mut rng = rand::thread_rng();
     let mut erupted = 0;

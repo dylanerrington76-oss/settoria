@@ -139,7 +139,7 @@ The numeric settings are described once, on the server, and the client draws its
   table. `specs` lists every number in `Settings` in the order to show them: `{key, label, default, min, max, group}`.
   `key` is the field of `settings`, `label` its name (title case), `default` the standard value, `min` and `max` the range
   the server enforces, and `group` the heading the form lists it under (the rows of a group are next to each other).
-  The on/off settings are not in it: they all start off. [Rules](Rules.md#game-settings) lists the same table.
+  The on/off settings are not in it: they all start off except `friendly_robber`, which starts on. [Rules](Rules.md#game-settings) lists the same table.
 - A `set_settings` the server refuses (a number out of range, or numbers that don't go together, such as more starting
   settlements than settlement pieces) is answered with an `error` and the whole `lobby` again, to the sender alone even
   if it is sent patches. The client does not check those rules itself.
@@ -168,7 +168,7 @@ If everyone leaves, the server forgets the game, the timer mode, the settings an
 | Field | Meaning |
 |---|---|
 | `you`, `players`, `order` | Your seat; one entry per player (name, color, `connected`, card counts, knights, pieces left, visible points `vp`, `longest_road`, `harbour_points` (always 0 unless `settings.harbourmaster`), `diamonds` (public; always 0 without a diamond mine), `dice_income`); the seats in turn order. `vp_total`, `vp_breakdown` (`settlements`, `cities`, `dev_cards`, `largest_army`, `longest_road`, `harbourmaster`) and `stats` are filled in only when the game is over; `stats` holds `dice_income`, `dice_by_resource` (the dice income split by resource: an array of five whole numbers in the order brick, lumber, ore, grain, wool, which add up to `dice_income`), `dev_cards_bought` (with resources or a diamond), `diamonds_earned`, `trades`, `robber_gained`, `robber_lost`, `dice_discarded`, `blocked` (whole cards) and `luck` (cards, a number with up to two decimals, negative when unlucky). |
-| `settings`, `timer_mode` | The rules of this game (with the bank and deck scaled for 5 to 15 players, see [Rules](Rules.md#five-to-fifteen-players)) and the timer mode. |
+| `settings`, `timer_mode` | The rules of this game (with the bank and deck scaled for 5 to 15 players and the points to win for 4 or more, see [Rules](Rules.md#five-to-fifteen-players)) and the timer mode. |
 | `board` | The board, in the short form below. **Only in a whole view**: a client that is sent patches gets it once. |
 | `phase` | `setup`, `roll`, `discard`, `move_robber`, `steal`, `volcano_pick`, `main`, `road_building` or `game_over`. |
 | `current`, `rolled`, `dice`, `roll_counts` | Whose turn it is; whether they rolled; the dice (`[a, b]` or `null`); how many times each total 2 to 12 was rolled this game. In Speed mode nobody has a turn: in setup `current` is who places, and after it `current` is whoever places the robber on the next 7 (and, during a robber move, whoever is placing it). `rolled` is true and `dice` is the last roll. |

@@ -152,7 +152,7 @@ fn palette_lookup_is_exact_but_ignores_case() {
 fn the_palette_has_a_color_for_every_seat_at_a_full_table() {
     assert!(PALETTE.len() >= crate::map_def::MAX_PLAYERS, "{} colors for {} seats", PALETTE.len(), crate::map_def::MAX_PLAYERS);
     assert_eq!(crate::map_def::MAX_PLAYERS, 15);
-    for color in ["#00857C", "#F277B6", "#8B5A2B"] {
+    for color in ["#00857C", "#F277B6", "#002855"] {
         assert_eq!(palette_color(&color.to_lowercase()), Some(color));
     }
     // a game of fifteen on a big map keeps the fifteen colors it was given

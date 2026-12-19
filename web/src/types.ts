@@ -230,11 +230,12 @@ export interface SettingSpec {
   group: string;
 }
 
-/** Every on/off setting starts off (the server checks that), so the standard rules need no table for them. This is typed so that a new one must be listed. */
-const SWITCHES_OFF: Record<SwitchKey, false> = {
+/** The standard value of every on/off setting: all off except Friendly Robber (the server checks that, see `Settings::default`).
+ *  The switches need no table of their own from the server. This is typed so that a new one must be listed. */
+export const SWITCH_DEFAULTS: Record<SwitchKey, boolean> = {
   variable_discard: false,
   alchemist: false,
-  friendly_robber: false,
+  friendly_robber: true,
   bridges: false,
   harbourmaster: false,
   city_walls: false,
@@ -242,9 +243,9 @@ const SWITCHES_OFF: Record<SwitchKey, false> = {
   variable_speed: false,
 };
 
-/** The standard rules: every number at the default in `specs`, every switch off. */
+/** The standard rules: every number at the default in `specs`, every switch at its default in `SWITCH_DEFAULTS`. */
 export function standardSettings(specs: readonly SettingSpec[]): Settings {
-  const s: Record<string, number | boolean> = { ...SWITCHES_OFF };
+  const s: Record<string, number | boolean> = { ...SWITCH_DEFAULTS };
   for (const sp of specs) s[sp.key] = sp.default;
   return s as unknown as Settings;
 }

@@ -1,6 +1,6 @@
-import { DragEvent, FormEvent, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { DragEvent, FormEvent, ReactNode, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ActionIcon, Avatar, Chevron, DieFace, ToolIcon } from './art';
-import Board from './Board';
+import Board, { EMPTY_IDS } from './Board';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import Footer from './Footer';
 import Home from './Home';
@@ -790,6 +790,17 @@ const costText = (name: string, c: Res) => {
   return `${name}: ` + c.map((x, i) => (x ? `${x} ${n[i]}` : '')).filter(Boolean).join(', ');
 };
 
+/**
+ * The players' colours by seat, as one array that stays the same array for as long as no colour changes. `v.players` is
+ * replaced by any message that touches any player (a hand, who is connected), so a list made from it each time would
+ * redraw the memoized board for nothing.
+ */
+function usePlayerColors(players: GameView['players']): string[] {
+  const held = useRef<string[]>([]);
+  if (held.current.length !== players.length || players.some((p, i) => p.color !== held.current[i])) held.current = players.map((p) => p.color);
+  return held.current;
+}
+
 export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameView; /** The numeric settings as the server describes them, to label the rules of the game. */ specs: SettingSpec[]; send: Send; clockOverride?: number; /** The room's code, for the downloads on the results screen. */ room?: string | null }) {
   const [mode, setMode] = useState<BuildMode>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -811,9 +822,13 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
   const mine = v.current === v.you;
   const main = v.phase === 'main' && (speed || mine);
   const me = v.players[v.you];
-  const act = (a: object) => {
-    send(a);
-  };
+  const act = useCallback(
+    (a: object) => {
+      send(a);
+    },
+    [send],
+  );
+  const playerColors = usePlayerColors(v.players);
   // Where things may go: the server doesn't send it, it is worked out here (see legal.ts).
   const legal = useLegal(v);
 
@@ -830,9 +845,28 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
           ? legal.cities
           : main && mode === 'wall'
             ? legal.walls
-            : [];
-  const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : [];
-  const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : [];
+            : EMPTY_IDS;
+  const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : EMPTY_IDS;
+  const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : EMPTY_IDS;
+
+  // The board is memoized, so what it is handed has to stay the same function until what it reads has changed.
+  const { phase, setup_needs: setupNeeds } = v;
+  const onVertex = useCallback(
+    (i: number) => {
+      const city = (mine && phase === 'setup' && setupNeeds === 'city') || (mode === 'city' && main);
+      act({ type: main && mode === 'wall' ? 'build_wall' : city ? 'build_city' : 'build_settlement', vertex: i });
+      setMode(null);
+    },
+    [act, mine, main, phase, setupNeeds, mode],
+  );
+  const onEdge = useCallback(
+    (i: number) => {
+      act({ type: main && mode === 'bridge' ? 'build_bridge' : 'build_road', edge: i });
+      if (phase === 'main') setMode(null);
+    },
+    [act, main, phase, mode],
+  );
+  const onHex = useCallback((i: number) => act({ type: 'move_robber', hex: i }), [act]);
 
   const canDev = (speed ? main : mine && (v.phase === 'roll' || v.phase === 'main')) && !v.dev_played;
   const discardNeed = v.phase === 'discard' ? v.discards.find((d) => d[0] === v.you) : undefined;
@@ -883,21 +917,22 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
   // layout is showing (the phone's is in Mobile.tsx).
   const boardEl = (
     <Board
-      view={v}
+      board={v.board}
+      revealed={v.revealed}
+      roads={v.roads}
+      buildings={v.buildings}
+      walls={v.walls}
+      damaged={v.damaged}
+      lava={v.lava}
+      robber={v.robber}
+      playerColors={playerColors}
       showPips={pips}
       vertexTargets={vertexTargets}
       edgeTargets={edgeTargets}
       hexTargets={hexTargets}
-      onVertex={(i) => {
-        const city = (mine && v.phase === 'setup' && v.setup_needs === 'city') || (mode === 'city' && main);
-        act({ type: main && mode === 'wall' ? 'build_wall' : city ? 'build_city' : 'build_settlement', vertex: i });
-        setMode(null);
-      }}
-      onEdge={(i) => {
-        act({ type: main && mode === 'bridge' ? 'build_bridge' : 'build_road', edge: i });
-        if (v.phase === 'main') setMode(null);
-      }}
-      onHex={(i) => act({ type: 'move_robber', hex: i })}
+      onVertex={onVertex}
+      onEdge={onEdge}
+      onHex={onHex}
       zoomApi={zoomApi}
       onZoomEdge={setZoomEdge}
     />

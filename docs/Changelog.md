@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [v2026.12.18]
+- new default rules: **Friendly Robber** is now on unless the host switches it off, and the **points to win** are 15 for games of 1 to 3 players and 10 for 4 or more (when the host leaves the setting at its default). A value the host picks is never changed. The game log now announces "Friendly Robber off" instead of "Friendly Robber on"
+
 ### [v2026.12.16]
 - the game-over screen has **Download map** and **Download settings** buttons: the board exactly as it was played and the rules it was played with, ready for **Upload map…** and **Upload settings…** in a later lobby
 - in the lobby the host can set the game rules from a JSON file (**Upload settings…**, or drop the file on the rules) or draw them at random (**Randomize**)

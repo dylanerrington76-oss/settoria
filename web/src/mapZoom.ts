@@ -32,6 +32,8 @@ const SLOP_MOUSE = 5;
 const SLOP_TOUCH = 10;
 /** How long after the zoom last changed the static map is re-drawn at its new size, so that it is sharp and not a stretched picture. */
 const SETTLE_MS = 200;
+/** Wheel ticks closer together than this are one burst, which shares one measurement of the board's rectangle. */
+const WHEEL_BURST_MS = 250;
 
 export interface Box {
   x0: number;
@@ -171,6 +173,10 @@ interface Options {
  * on the `<div>` that holds the map itself, and spread `handlers` on the host. Both are moved straight in the DOM while a
  * finger or the wheel is at work, not through React state, so the (large) board is not redrawn at every pointer event;
  * `zoom` (rounded) is the only state, and the board uses it to keep its click targets a good size.
+ *
+ * Pointer and wheel events can arrive many times per frame, so they only work out the new view (`view.current`, which the
+ * gesture maths reads straight away) and queue it; the DOM writes, `zoom` and `onEdge` happen once per animation frame,
+ * for the newest view. The host's rectangle is measured on pointerdown and when its size changes, not on every event.
  */
 export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) {
   const layer = useRef<SVGGElement>(null);
@@ -183,6 +189,12 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   live.current = { box, size, onEdge };
   const lastEdge = useRef<ZoomEdge | null>(null); // null: nothing reported yet, so the first apply tells the buttons where things stand
   const [zoom, setZoom] = useState(1);
+  /** The newest view that has been worked out but not yet drawn, and the animation frame that will draw it. */
+  const pending = useRef<{ v: View; smooth: boolean } | null>(null);
+  const frame = useRef<number | undefined>(undefined);
+  /** The host's client rectangle as last measured; null when it has to be measured again (see `hostRect`). */
+  const rectCache = useRef<DOMRect | null>(null);
+  const lastWheel = useRef(0);
 
   const cancelSettle = useCallback(() => {
     window.clearTimeout(settleTimer.current);
@@ -200,12 +212,10 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
     }, SETTLE_MS);
   }, [cancelSettle]);
 
-  const apply = useCallback(
-    (next: View, smooth = false) => {
+  /** Put `v` (already clamped) on screen: the one place that touches the DOM, the zoom state and `onEdge`. */
+  const paint = useCallback(
+    (v: View, smooth: boolean) => {
       const { box: b, size: sz } = live.current;
-      const vp = viewportOf(b, sz);
-      const v = clampView(next, b, vp);
-      view.current = v;
       const transition = smooth && !reducedMotion() ? 'transform 0.18s ease-out' : 'none';
       // back at home exactly (not "nearly": zooming out leaves float dust) the layers need no transform at all
       const home = Math.abs(v.k - 1) < 1e-9 && Math.abs(v.x) < 1e-6 && Math.abs(v.y) < 1e-6;
@@ -244,15 +254,52 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
     [cancelSettle, scheduleSettle],
   );
 
+  /** The animation frame: draw the newest queued view, however many were queued since the last frame. */
+  const flush = useCallback(() => {
+    frame.current = undefined;
+    const p = pending.current;
+    pending.current = null;
+    if (p) paint(p.v, p.smooth);
+  }, [paint]);
+
+  /**
+   * Make `next` (clamped) the view. `view.current` is updated at once, because the next pointer event works from it; what is
+   * on screen follows in the next animation frame, or straight away with `now` (a new board or a resize must not show one
+   * frame of the old view).
+   */
+  const apply = useCallback(
+    (next: View, smooth = false, now = false) => {
+      const { box: b, size: sz } = live.current;
+      const v = clampView(next, b, viewportOf(b, sz));
+      view.current = v;
+      pending.current = { v, smooth };
+      if (now) {
+        if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+        flush();
+      } else if (frame.current === undefined) {
+        frame.current = requestAnimationFrame(flush);
+      }
+    },
+    [flush],
+  );
+
+  /** The host's client rectangle: measured once and kept until the host is resized, the page scrolls, or a press / wheel burst begins. */
+  const hostRect = useCallback((): DOMRect | null => {
+    const el = host.current;
+    if (!el) return null;
+    if (!rectCache.current) rectCache.current = el.getBoundingClientRect();
+    return rectCache.current;
+  }, [host]);
+
   /** The board point under the screen point, or the middle of the board when the host isn't there. */
   const boardPoint = useCallback(
     (clientX: number, clientY: number) => {
       const { box: b, size: sz } = live.current;
-      const el = host.current;
-      if (!el) return { x: b.x0 + b.w / 2, y: b.y0 + b.h / 2 };
-      return toBoard(b, viewportOf(b, sz), el.getBoundingClientRect(), clientX, clientY);
+      const rect = hostRect();
+      if (!rect) return { x: b.x0 + b.w / 2, y: b.y0 + b.h / 2 };
+      return toBoard(b, viewportOf(b, sz), rect, clientX, clientY);
     },
-    [host],
+    [hostRect],
   );
 
   const zoomAtClient = useCallback(
@@ -264,10 +311,40 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   );
 
   // a new board starts unzoomed; a resized window keeps the zoom but may need the board pulled back into view
-  useLayoutEffect(() => apply(HOME), [apply, resetKey]);
-  useLayoutEffect(() => apply(view.current), [apply, size?.w, size?.h]);
+  useLayoutEffect(() => {
+    apply(HOME, false, true);
+  }, [apply, resetKey]);
+  useLayoutEffect(() => {
+    apply(view.current, false, true);
+  }, [apply, size?.w, size?.h]);
 
   useEffect(() => cancelSettle, [cancelSettle]);
+  useEffect(
+    () => () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+      frame.current = undefined;
+      pending.current = null;
+    },
+    [],
+  );
+
+  // The cached rectangle goes stale when the host is resized or moved: measure it again at the next use.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const stale = () => {
+      rectCache.current = null;
+    };
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(stale);
+    ro?.observe(el);
+    window.addEventListener('resize', stale);
+    window.addEventListener('scroll', stale, { capture: true, passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', stale);
+      window.removeEventListener('scroll', stale, { capture: true });
+    };
+  }, [host]);
 
   // the + and − buttons zoom about the middle of what is showing
   useEffect(() => {
@@ -288,6 +365,9 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // a wheel has no press to measure on: measure at the first tick of a burst, and reuse it for the rest
+      if (e.timeStamp - lastWheel.current > WHEEL_BURST_MS) rectCache.current = null;
+      lastWheel.current = e.timeStamp;
       let d = e.deltaY;
       if (e.deltaMode === 1) d *= 33; // lines (Firefox)
       else if (e.deltaMode === 2) d *= 400; // pages
@@ -321,6 +401,7 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    rectCache.current = e.currentTarget.getBoundingClientRect(); // measured once per press; the moves of the gesture reuse it
     if (e.pointerType === 'mouse') {
       if (e.button !== 0) return;
       pointers.current.clear(); // a mouse has one pointer; drop one left over from a release outside the window

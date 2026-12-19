@@ -160,6 +160,7 @@ fn a_walled_city_still_collects_diamonds_under_the_robber() {
 
 /// Move the robber to `hex` as player 0 after a 7.
 fn rob(g: &mut Game, hex: usize) {
+    g.settings.friendly_robber = false; // (on by default, and these tests rob players with few points)
     g.phase = Phase::MoveRobber;
     g.apply(P0, Action::MoveRobber { hex }).unwrap();
 }
