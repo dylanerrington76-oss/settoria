@@ -25,7 +25,8 @@ fn mine_game_with(n: usize, settings: Settings) -> Game {
 
 /// A game on `mine_def` with `n` seats, at the start of P0's turn. The diamond mine is hex 0.
 fn mine_game(n: usize) -> Game {
-    let mut g = mine_game_with(n, Settings::default());
+    // (Friendly Robber is on by default; these tests rob players with few points)
+    let mut g = mine_game_with(n, Settings { friendly_robber: false, ..Settings::default() });
     assert_eq!(g.board.hexes[0].terrain, Terrain::DiamondMine);
     g.phase = Phase::Roll;
     g.current = P0;

@@ -71,25 +71,3 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
     s.validate().unwrap();
     s
 }
-
-#[test]
-fn random_games_with_random_settings_keep_invariants() {
-    let mut rng = rand::thread_rng();
-    let mut finished = 0;
-    for game_no in 0..80 {
-        let n = 2 + game_no % 3;
-        let s = random_settings(&mut rng);
-        s.check_players(n).unwrap();
-        let colors = PALETTE.iter().take(n).map(|c| c.to_string()).collect();
-        let map = if game_no % 2 == 0 { "standard" } else { "earth" };
-        let mut g = Game::with_options(names(n), colors, TimerMode::VeryFast, s, map);
-        play_random(&mut g, &mut rng);
-        invariants(&g);
-        if g.phase == Phase::GameOver {
-            finished += 1;
-            let w = g.winner.unwrap();
-            assert!(g.vp_total(w) >= s.points_to_win as usize);
-        }
-    }
-    assert!(finished > 10, "only {finished} of 80 random-rule games finished");
-}

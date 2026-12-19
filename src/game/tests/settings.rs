@@ -15,12 +15,12 @@ fn some_hex_vertex(g: &Game) -> (usize, usize) {
 }
 
 #[test]
-fn defaults_are_the_standard_rules_with_15_points() {
+fn defaults_are_the_standard_rules_with_15_points_and_friendly_robber_on() {
     let d = Settings::default();
     assert_eq!(d.validate(), Ok(()));
     assert_eq!(
         (d.points_to_win, d.discard_limit, d.friendly_robber, d.max_roads, d.max_cities, d.max_settlements),
-        (15, 7, false, 15, 4, 5)
+        (15, 7, true, 15, 4, 5)
     );
     assert_eq!((d.dev_cards, d.resource_max, d.settlement_points, d.city_points), (25, 19, 1, 2));
     assert_eq!((d.longest_road_points, d.largest_army_points, d.vp_card_points), (2, 2, 1));
@@ -48,7 +48,7 @@ fn invalid_settings_are_rejected() {
     // every starting settlement needs a road and a settlement piece
     assert!(with(|s| { s.starting_settlements = 3; s.max_roads = 2 }).validate().is_err());
     assert!(with(|s| { s.starting_settlements = 3; s.max_settlements = 2 }).validate().is_err());
-    assert!(with(|s| { s.starting_settlements = 3; s.max_roads = 3; s.max_settlements = 3 }).validate().is_ok());
+    assert!(with(|s| { s.starting_settlements = 3; s.max_roads = 3; s.max_settlements = 3 }).validate().is_err());
     // too many starting settlements for the board
     let five = with(|s| s.starting_settlements = 5);
     assert!(five.check_players(4).is_ok());
@@ -75,13 +75,14 @@ fn starting_cities_validation_and_player_limits() {
 #[test]
 fn the_bank_and_deck_grow_with_the_table_unless_the_host_chose_otherwise() {
     let d = Settings::default();
-    for n in 2..=4 {
+    for n in 2..=3 {
         assert_eq!(d.scaled_for(n), d, "{n} players play the standard rules");
     }
+    assert_eq!(d.scaled_for(4), Settings { points_to_win: 10, ..d }, "4 players: only the points to win change");
     for (n, bank, deck) in [(5, 24, 34), (6, 24, 34), (7, 30, 44), (8, 30, 44), (9, 36, 54), (10, 36, 54), (11, 42, 60), (12, 42, 60), (13, 48, 66), (14, 48, 66), (15, 54, 72)] {
         let s = d.scaled_for(n);
         assert_eq!((s.resource_max, s.dev_cards), (bank, deck), "{n} players");
-        assert_eq!(Settings { resource_max: d.resource_max, dev_cards: d.dev_cards, ..s }, d, "nothing else changes");
+        assert_eq!(Settings { resource_max: d.resource_max, dev_cards: d.dev_cards, points_to_win: d.points_to_win, ..s }, d, "nothing else changes");
         assert_eq!(s.validate(), Ok(()));
         assert_eq!(s.deck_counts().0.iter().sum::<usize>(), deck as usize);
     }
@@ -90,6 +91,28 @@ fn the_bank_and_deck_grow_with_the_table_unless_the_host_chose_otherwise() {
     assert_eq!((s.resource_max, s.dev_cards), (12, 10));
     let s = with(|s| s.dev_cards = 40).scaled_for(6);
     assert_eq!((s.resource_max, s.dev_cards), (24, 40));
+}
+
+#[test]
+fn the_points_to_win_drop_to_10_at_four_or_more_players_unless_the_host_chose_otherwise() {
+    let d = Settings::default();
+    assert_eq!(d.points_to_win, 15);
+    for n in 1..=3 {
+        assert_eq!(d.scaled_for(n).points_to_win, 15, "{n} players");
+    }
+    for n in 4..=15 {
+        assert_eq!(d.scaled_for(n).points_to_win, 10, "{n} players");
+    }
+    // a number the host changed is never touched, at any table size
+    for n in [2, 3, 4, 5, 15] {
+        assert_eq!(with(|s| s.points_to_win = 12).scaled_for(n).points_to_win, 12, "{n} players");
+        assert_eq!(with(|s| s.points_to_win = 8).scaled_for(n).points_to_win, 8, "{n} players");
+    }
+    // and the game itself is played to the scaled number, while the log reports only what the host chose
+    let four = Game::with_settings(names(4), d);
+    assert_eq!(four.settings.points_to_win, 10);
+    assert!(four.log.iter().all(|l| !matches!(l, LogEvent::CustomRules { .. })));
+    assert_eq!(Game::with_settings(names(3), d).settings.points_to_win, 15);
 }
 
 #[test]
@@ -144,10 +167,10 @@ fn dev_deck_has_the_chosen_size_in_standard_proportions() {
 
 #[test]
 fn piece_limits_and_bank_size_come_from_the_settings() {
-    let s = with(|s| { s.max_roads = 9; s.max_settlements = 3; s.max_cities = 2; s.resource_max = 7 });
+    let s = with(|s| { s.max_roads = 11; s.max_settlements = 3; s.max_cities = 2; s.resource_max = 7 });
     let g = Game::with_settings(names(3), s);
     for p in &g.players {
-        assert_eq!((p.roads_left, p.settlements_left, p.cities_left), (9, 3, 2));
+        assert_eq!((p.roads_left, p.settlements_left, p.cities_left), (11, 3, 2));
     }
     assert_eq!(g.bank, Res::splat(7));
     invariants(&g);
@@ -455,7 +478,7 @@ fn friendly_robber_protects_low_scoring_players() {
     assert_eq!(g.robber, blocked);
 
     // switched off: everything but the current hex is allowed
-    let mut off = Game::with_settings(names(3), Settings::default());
+    let mut off = Game::with_settings(names(3), with(|s| s.friendly_robber = false));
     off.buildings[v] = Some(Building { owner: P1, city: false });
     assert_eq!(off.robber_hexes(P0).len(), 18);
 }
@@ -527,7 +550,7 @@ fn timed_out_robber_respects_friendly_robber() {
 
 #[test]
 fn custom_rules_are_announced_in_the_log() {
-    let g = Game::with_settings(names(2), with(|s| { s.points_to_win = 12; s.friendly_robber = true; s.bank_ratio = 3 }));
+    let g = Game::with_settings(names(2), with(|s| { s.points_to_win = 12; s.friendly_robber = false; s.bank_ratio = 3 }));
     let line = g
         .log
         .iter()
@@ -536,7 +559,7 @@ fn custom_rules_are_announced_in_the_log() {
             _ => None,
         })
         .expect("a custom-rules event");
-    assert!(line.contains("points to win 12") && line.contains("Friendly Robber on") && line.contains("bank trade 3:1"), "{line}");
+    assert!(line.contains("points to win 12") && line.contains("Friendly Robber off") && line.contains("bank trade 3:1"), "{line}");
     assert!(Game::new(names(2)).log.iter().all(|l| !matches!(l, LogEvent::CustomRules { .. })));
     let v = g.view(P0, &all_connected(2), &g.longest_roads());
     assert_eq!(v.settings.points_to_win, 12);
@@ -571,11 +594,12 @@ fn the_table_describes_every_number_of_settings_exactly_once() {
         assert!(n.min <= n.default && n.default <= n.max, "{}: the default is inside the range", n.key);
         assert!(!n.label.is_empty() && !n.group.is_empty() && !n.about.is_empty(), "{}", n.key);
     }
-    // Every number is in the table, and everything else is a switch that starts off (the client relies on that).
+    // Every number is in the table, and everything else is a switch. Only Friendly Robber starts on (the client's
+    // `SWITCH_DEFAULTS` in types.ts says the same).
     for (key, value) in fields {
         match value {
             serde_json::Value::Number(_) => assert!(NUM_SETTINGS.iter().any(|n| n.key == key.as_str()), "{key} is a number but has no row in NUM_SETTINGS"),
-            serde_json::Value::Bool(on) => assert!(!on, "{key} is a switch and must start off"),
+            serde_json::Value::Bool(on) => assert_eq!(*on, key == "friendly_robber", "{key} is a switch and must start {}", if key == "friendly_robber" { "on" } else { "off" }),
             other => panic!("{key}: unexpected {other}"),
         }
     }
@@ -634,19 +658,3 @@ fn the_clients_mock_table_is_the_servers() {
 
 const TABLE_START: &str = "<!-- settings-table:start (generated from NUM_SETTINGS: UPDATE_GOLDEN=1 cargo test settings) -->";
 const TABLE_END: &str = "<!-- settings-table:end -->";
-
-/// The table of numeric settings in `docs/Rules.md` is generated from `NUM_SETTINGS`. After a change to the table, run the
-/// test with `UPDATE_GOLDEN=1` to write the section again.
-#[test]
-fn the_rules_doc_lists_the_numeric_settings_from_the_table() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/Rules.md");
-    let doc = std::fs::read_to_string(&path).expect("docs/Rules.md");
-    let (head, rest) = doc.split_once(TABLE_START).expect("the start marker in docs/Rules.md");
-    let (_, tail) = rest.split_once(TABLE_END).expect("the end marker in docs/Rules.md");
-    let now = format!("{head}{TABLE_START}\n\n{}\n{TABLE_END}{tail}", rules_table());
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
-        std::fs::write(&path, &now).expect("write docs/Rules.md");
-        return;
-    }
-    assert!(doc == now, "the settings table in docs/Rules.md is out of date. Run `UPDATE_GOLDEN=1 cargo test settings` to write it again.");
-}

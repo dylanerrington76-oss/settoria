@@ -200,6 +200,7 @@ fn ways(n: u8) -> i32 {
 #[test]
 fn a_steal_counts_one_card_gained_for_the_thief_and_lost_for_the_victim() {
     let mut g = Game::new(names(3));
+    g.settings.friendly_robber = false; // (on by default: it would protect a player with 1 point)
     let h = (0..g.board.hexes.len()).find(|&h| h != g.robber).unwrap();
     let (a, b) = (g.board.hexes[h].vertices[0], g.board.hexes[h].vertices[2]);
     g.buildings[a] = Some(Building { owner: P1, city: false });
@@ -238,6 +239,7 @@ fn a_steal_counts_one_card_gained_for_the_thief_and_lost_for_the_victim() {
 #[test]
 fn a_knight_steal_counts_like_any_other() {
     let mut g = Game::new(names(2));
+    g.settings.friendly_robber = false; // (on by default: it would protect a player with 1 point)
     let h = (0..g.board.hexes.len()).find(|&h| h != g.robber).unwrap();
     let v = g.board.hexes[h].vertices[0];
     g.buildings[v] = Some(Building { owner: P1, city: false });

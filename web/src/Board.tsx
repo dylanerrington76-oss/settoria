@@ -239,6 +239,32 @@ interface RoadShape {
   across: [number, number, number, number];
 }
 
+/** Where the five stops of a road's colour gradient sit, from one side of the road to the other. */
+const ROAD_STOP_OFFSETS = [0, 0.28, 0.55, 0.82, 1];
+
+/** What a player's roads are painted with: the outline, and the colour at each of `ROAD_STOP_OFFSETS`. The same for all of one player's roads. */
+interface RoadPaint {
+  outline: string;
+  stops: string[];
+}
+
+function roadPaint(col: string): RoadPaint {
+  const dark = isVeryDark(col);
+  return {
+    outline: dark ? pieceEdge(col) : shade(col, -0.8),
+    stops: [shade(col, 0.45), shade(col, 0.12), shade(col, dark ? 0.1 : -0.3), col, shade(col, 0.35)],
+  };
+}
+
+/** A road as it is drawn: its shape, its paint, and its outline as an SVG `points` value. */
+interface RoadPiece extends RoadShape {
+  paint: RoadPaint;
+  points: string;
+}
+
+/** A list of numbers that is always the same list: what a click-target list is when there are no targets, so a memoized `Board` sees no change. */
+export const EMPTY_IDS: number[] = [];
+
 /**
  * The outline of every road on the board. A road runs the whole way from vertex to vertex, and where
  * several of one player's roads meet their ends are cut along the line between them (a mitre), so
@@ -313,7 +339,20 @@ function roadShapes(board: BoardData, roads: GameView['roads']): RoadShape[] {
 }
 
 interface Props {
-  view: GameView;
+  /** The board as dealt (hexes still under mist say so; `revealed` says what they turned out to be). */
+  board: BoardData;
+  revealed: GameView['revealed'];
+  /** Who owns the road on each edge, `null` for none. */
+  roads: GameView['roads'];
+  buildings: GameView['buildings'];
+  /** Corners whose city has a wall. */
+  walls: GameView['walls'];
+  damaged: GameView['damaged'];
+  lava: GameView['lava'];
+  /** The hex the robber stands on. */
+  robber: number;
+  /** Each player's colour, by seat. Keep it the same array while no colour changes, or the memoized board is redrawn for nothing. */
+  playerColors: string[];
   vertexTargets: number[];
   edgeTargets: number[];
   hexTargets: number[];
@@ -684,7 +723,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
 });
 
 /** What the pieces drawn over the map reference: the robber's shading, and the desert's shade under the robber. */
-function OverlayDefs() {
+const OverlayDefs = memo(function OverlayDefs() {
   return (
     <defs>
       <radialGradient id="rob" cx="38%" cy="32%" r="75%">
@@ -694,7 +733,7 @@ function OverlayDefs() {
       <DesertDefs uid="bo" scale={S} />
     </defs>
   );
-}
+});
 
 /** The cross planks that mark a road as a bridge: short lines across it, evenly spaced from end to end. */
 function BridgePlanks({ a, b, stroke }: { a: Vertex; b: Vertex; stroke: string }) {
@@ -721,11 +760,11 @@ function BridgePlanks({ a, b, stroke }: { a: Vertex; b: Vertex; stroke: string }
  * and never re-draw its thousands of elements. (The same hint on a `<g>` inside one `<svg>` does nothing: the browser
  * draws the whole `<svg>` as one.) The overlay is small, so it is simply moved as a `<g>`. See mapZoom.ts.
  */
-export default function Board({ view, vertexTargets, edgeTargets, hexTargets, showPips = true, onVertex, onEdge, onHex, zoomApi, onZoomEdge }: Props) {
-  const board = useStableBoard(view.board);
+function Board({ board: dealt, revealed, roads, buildings, walls, damaged, lava, robber, playerColors, vertexTargets, edgeTargets, hexTargets, showPips = true, onVertex, onEdge, onHex, zoomApi, onZoomEdge }: Props) {
+  const board = useStableBoard(dealt);
   const geo = useMemo(() => computeGeometry(board), [board]);
   // What the hexes turned over so far are (the board itself always says "mist"); the same object as `board` until one is.
-  const seen = useMemo(() => seenBoard(board, view.revealed), [board, view.revealed]);
+  const seen = useMemo(() => seenBoard(board, revealed), [board, revealed]);
   const { box } = geo;
   const { ref, scale, size } = useScreenScale(box);
   // Zoom and pan move the two layers inside the host; nothing outside the board is touched (see mapZoom.ts).
@@ -734,8 +773,15 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
   // A board with many hexes is drawn small, so its click targets get more room, by what's actually on screen (zoomed in, hexes are bigger).
   const grow = targetGrow(scale * zoom);
   // `setZoom` re-renders the board on every wheel tick; the road outlines depend only on the board and the roads
-  // (patch.ts keeps an untouched `view.roads` identical), so they are worked out only when one of those changes.
-  const roads = useMemo(() => roadShapes(board, view.roads), [board, view.roads]);
+  // (patch.ts keeps an untouched `view.roads` identical), so they are worked out only when one of those changes. The
+  // gradient colours of a road depend on the player's colour alone, so they are worked out once per player here, not
+  // once per road at every render.
+  const roadPieces = useMemo<RoadPiece[]>(() => {
+    const paints = playerColors.map(roadPaint);
+    return roadShapes(board, roads).map((r) => ({ ...r, paint: paints[r.owner], points: r.pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') }));
+  }, [board, roads, playerColors]);
+  // Which corners have a walled city, to look up for each building.
+  const wallSet = useMemo(() => new Set<number>(walls), [walls]);
 
   return (
     <div ref={ref} className={'board' + (zoom > 1 ? ' zoomed' : '')} role="img" aria-label="Settoria board" {...handlers}>
@@ -748,27 +794,16 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
         <OverlayDefs />
         <g ref={layer} className="board-layer">
           {/* roads */}
-          {roads.map((r) => {
-            const col = view.players[r.owner].color;
-            const dark = isVeryDark(col);
-            const outline = dark ? pieceEdge(col) : shade(col, -0.8);
+          {roadPieces.map((r) => {
+            const { outline, stops } = r.paint;
             return (
               <g key={r.edge}>
                 <linearGradient id={`road-${r.edge}`} gradientUnits="userSpaceOnUse" x1={r.across[0]} y1={r.across[1]} x2={r.across[2]} y2={r.across[3]}>
-                  <stop offset="0" stopColor={shade(col, 0.45)} />
-                  <stop offset="0.28" stopColor={shade(col, 0.12)} />
-                  <stop offset="0.55" stopColor={shade(col, dark ? 0.1 : -0.3)} />
-                  <stop offset="0.82" stopColor={col} />
-                  <stop offset="1" stopColor={shade(col, 0.35)} />
+                  {stops.map((c, k) => (
+                    <stop key={k} offset={ROAD_STOP_OFFSETS[k]} stopColor={c} />
+                  ))}
                 </linearGradient>
-                <polygon
-                  points={r.pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}
-                  fill={`url(#road-${r.edge})`}
-                  stroke={outline}
-                  strokeWidth={ROAD_LINE}
-                  strokeLinejoin="miter"
-                  strokeMiterlimit={4}
-                />
+                <polygon points={r.points} fill={`url(#road-${r.edge})`} stroke={outline} strokeWidth={ROAD_LINE} strokeLinejoin="miter" strokeMiterlimit={4} />
                 {board.edges[r.edge].bridge && <BridgePlanks a={board.vertices[board.edges[r.edge].a]} b={board.vertices[board.edges[r.edge].b]} stroke={outline} />}
               </g>
             );
@@ -776,13 +811,13 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
 
           {/* buildings */}
           {board.vertices.map((v, i) => {
-            const b = view.buildings[i];
+            const b = buildings[i];
             if (!b) return null;
             return (
               <g key={i} transform={`translate(${v.x * S} ${v.y * S - 6}) scale(${b.city ? 1.12 : 1.22})`}>
                 <PieceShadow city={b.city} />
-                <PieceShape color={view.players[b.owner].color} city={b.city} />
-                {view.walls.includes(i) && (
+                <PieceShape color={playerColors[b.owner]} city={b.city} />
+                {wallSet.has(i) && (
                   <g className="city-wall">
                     <CityWall />
                     <title>City wall: the robber has no effect on this city</title>
@@ -793,7 +828,7 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
           })}
 
           {/* settlements on loan after lava hit a city: a crack in the base */}
-          {view.damaged.map((i) => {
+          {damaged.map((i) => {
             const v = board.vertices[i];
             return (
               <g key={`dm${i}`} className="damaged" transform={`translate(${v.x * S} ${v.y * S + 9})`}>
@@ -804,10 +839,10 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
           })}
 
           {/* where the last lava flow ran */}
-          {view.lava &&
+          {lava &&
             (() => {
-              const hex = board.hexes[view.lava.hex];
-              const v = board.vertices[view.lava.vertex];
+              const hex = board.hexes[lava.hex];
+              const v = board.vertices[lava.vertex];
               if (!hex || !v) return null;
               const [hx, hy] = [hex.x * S, hex.y * S];
               return (
@@ -816,15 +851,15 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
                   <line x1={hx} y1={hy - 0.43 * S} x2={v.x * S} y2={v.y * S} stroke="#ffd25e" strokeWidth="2.6" strokeLinecap="round" />
                   <circle cx={v.x * S} cy={v.y * S} r="17" fill="#ff5a1f" opacity=".55" />
                   <circle cx={v.x * S} cy={v.y * S} r="10" fill="#ffd25e" opacity=".9" />
-                  <title>{`Lava flowed down corner ${view.lava.die}`}</title>
+                  <title>{`Lava flowed down corner ${lava.die}`}</title>
                 </g>
               );
             })()}
 
           {/* robber */}
           {(() => {
-            const h = board.hexes[view.robber];
-            const desert = seen.hexes[view.robber].terrain === 'desert';
+            const h = board.hexes[robber];
+            const desert = seen.hexes[robber].terrain === 'desert';
             return (
               <>
               {desert && <DesertRobberShade x={h.x * S - 0.5 * S} y={h.y * S + 0.06 * S + 20} uid="bo" />}
@@ -875,3 +910,6 @@ export default function Board({ view, vertexTargets, edgeTargets, hexTargets, sh
     </div>
   );
 }
+
+/** Memoized: it is drawn again only when one of the slices of the game it is given, or a handler, changes (see `GameScreen`, which passes them). */
+export default memo(Board);

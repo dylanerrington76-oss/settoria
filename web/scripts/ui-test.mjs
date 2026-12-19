@@ -40,7 +40,7 @@ globalThis.location = { host: 'localhost:3000', search: '' }; // the lobby tells
 // ---------------------------------------------------------------- the lobby
 
 const info = (id, name, min, max, extra = {}) => ({ id, name, author: '', hexes: 19, players_min: min, players_max: max, builtin: true, ...extra });
-const quickRules = { ...STANDARD, points_to_win: 8, friendly_robber: true };
+const quickRules = { ...STANDARD, points_to_win: 8, friendly_robber: false };
 const MAPS = [
   info('standard', 'Standard', 2, 4),
   info('earth', 'Earth', 2, 4, { hexes: 81 }),
@@ -141,7 +141,7 @@ test('a guest sees no Start button at all', () => {
 
 const COLORS = [
   '#FE5100', '#613393', '#FFCD00', '#69BE28', '#0033A0', '#CC0000', '#7BAFD4', '#FFFFFF',
-  '#8A8D8F', '#000000', '#500000', '#C8C372', '#00857C', '#F277B6', '#8B5A2B',
+  '#8A8D8F', '#000000', '#500000', '#C8C372', '#00857C', '#F277B6', '#002855',
 ];
 const withBots = (humans, bots) => [
   ...people(humans),
@@ -241,10 +241,29 @@ test('maps for a different number of players are greyed out, and say who they ar
 
 // ---------------------------------------------------------------- the board
 
+// What `GameScreen` hands the board: the slices of the game it draws, not the whole view.
+const boardProps = (v) => ({
+  board: v.board,
+  revealed: v.revealed,
+  roads: v.roads,
+  buildings: v.buildings,
+  walls: v.walls,
+  damaged: v.damaged,
+  lava: v.lava,
+  robber: v.robber,
+  playerColors: v.players.map((p) => p.color),
+  vertexTargets: [],
+  edgeTargets: [],
+  hexTargets: [],
+  onVertex() {},
+  onEdge() {},
+  onHex() {},
+});
+
 test('the board is drawn the same way for every map: the sea grid comes from the map\'s style, not its name', () => {
   const draw = (board) => {
     const v = fixture('main').view;
-    return renderToStaticMarkup(createElement(Board, { view: { ...v, board }, vertexTargets: [], edgeTargets: [], hexTargets: [], onVertex() {}, onEdge() {}, onHex() {} }));
+    return renderToStaticMarkup(createElement(Board, boardProps({ ...v, board })));
   };
   const base = fixture('main').view.board;
   const SEA = 'stroke="#3f86c4"';
@@ -267,7 +286,7 @@ test('every rule can be described, and only that rule is', () => {
 });
 
 test('rules are described in the order the rules panel lists them', () => {
-  const said = settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: true, points_to_win: 9 }, SETTING_SPECS);
+  const said = settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: false, points_to_win: 9 }, SETTING_SPECS);
   assert.equal(said.length, 2);
   assert.match(said[0], /Points to win/i);
   assert.match(said[1], /Friendly robber/i);
@@ -279,8 +298,8 @@ test('bridges are a toggle that is off in the standard rules', () => {
 });
 
 test('a toggle says on or off, and a number says its value', () => {
-  assert.match(settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: true }, SETTING_SPECS)[0], /on$/);
-  assert.match(settingsDifferences({ ...STANDARD, friendly_robber: true }, STANDARD, SETTING_SPECS)[0], /off$/);
+  assert.match(settingsDifferences(STANDARD, { ...STANDARD, friendly_robber: false }, SETTING_SPECS)[0], /off$/);
+  assert.match(settingsDifferences({ ...STANDARD, friendly_robber: false }, STANDARD, SETTING_SPECS)[0], /on$/);
   assert.match(settingsDifferences(STANDARD, { ...STANDARD, max_roads: 20 }, SETTING_SPECS)[0], /20/);
 });
 
@@ -290,10 +309,10 @@ const text = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const spec = (key) => SETTING_SPECS.find((sp) => sp.key === key);
 const withSpec = (key, over) => SETTING_SPECS.map((sp) => (sp.key === key ? { ...sp, ...over } : sp));
 
-test('the standard rules are the table\'s defaults, with every switch off', () => {
+test('the standard rules are the table\'s defaults, with every switch off except Friendly Robber', () => {
   for (const sp of SETTING_SPECS) assert.equal(STANDARD[sp.key], sp.default, sp.key);
   const numbers = new Set(SETTING_SPECS.map((sp) => sp.key));
-  for (const [key, value] of Object.entries(STANDARD)) if (!numbers.has(key)) assert.equal(value, false, `${key} is a switch and starts off`);
+  for (const [key, value] of Object.entries(STANDARD)) if (!numbers.has(key)) assert.equal(value, key === 'friendly_robber', `${key} is a switch and starts ${key === 'friendly_robber' ? 'on' : 'off'}`);
   assert.equal(standardSettings(withSpec('points_to_win', { default: 12 })).points_to_win, 12);
 });
 
@@ -390,7 +409,7 @@ function volcanoView(over = {}) {
   };
 }
 const drawBoard = (view) =>
-  renderToStaticMarkup(createElement(Board, { view, vertexTargets: [], edgeTargets: [], hexTargets: [], onVertex() {}, onEdge() {}, onHex() {} }));
+  renderToStaticMarkup(createElement(Board, boardProps(view)));
 const drawGame = (view) => renderToStaticMarkup(createElement(GameScreen, { v: view, specs: SETTING_SPECS, send() {} }));
 const plain = (html) => html.replace(/<[^>]*>/g, '');
 
@@ -596,7 +615,7 @@ test('the host is offered to upload and randomize the rules, a guest is not', ()
 });
 
 test('a settings file sets what it names, the rest to standard, and leaves the game mode alone', () => {
-  const r = read({ points_to_win: 8, friendly_robber: true });
+  const r = read({ points_to_win: 8, friendly_robber: false });
   assert.ok(r.ok);
   const { speed: _, ...rest } = quickRules;
   assert.deepEqual(r.patch, rest);

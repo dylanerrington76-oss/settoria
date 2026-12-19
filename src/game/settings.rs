@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 /// Most starting settlements and cities (summed over all players) the board can reasonably hold.
 /// (Fifteen players with 5 starting buildings each is 75.)
 pub const MAX_SETUP_SETTLEMENTS_TOTAL: usize = 75;
+/// From this many players on, the points to win default is `POINTS_TO_WIN_LARGE_TABLE` (see `Settings::scaled_for`).
+pub const LARGE_TABLE: usize = 4;
+/// The points to win at a table of `LARGE_TABLE` or more players, where the host left the setting at its default.
+pub const POINTS_TO_WIN_LARGE_TABLE: u8 = 10;
 /// Standard development deck: knights, road building, year of plenty, monopoly, victory points, alchemists.
 /// (In a 25-card deck: 14 knights, 2 + 2 + 2, 5 victory points and no alchemist.)
 const STANDARD_DECK: ByDev<usize> = ByDev([14, 2, 2, 2, 5, 0]);
@@ -42,7 +46,7 @@ pub struct NumSetting {
 }
 
 /// Defines `Settings` and `NUM_SETTINGS` together, so a number has one row and its field, default, range, label and
-/// group cannot disagree. Every field is a `u8` (the numbers) or a `bool` (the switches, which all start off).
+/// group cannot disagree. Every field is a `u8` (the numbers) or a `bool` (the switches, each with its own default).
 macro_rules! settings {
     (
         numbers {
@@ -59,7 +63,7 @@ macro_rules! settings {
             )+
         }
         switches {
-            $( $(#[$smeta:meta])* $skey:ident, )+
+            $( $(#[$smeta:meta])* $skey:ident = $sdefault:expr, )+
         }
     ) => {
         /// The rules of one game. `Settings::default()` is the host's starting point.
@@ -74,7 +78,7 @@ macro_rules! settings {
 
         impl Default for Settings {
             fn default() -> Self {
-                Settings { $( $nkey: $default, )+ $( $skey: false, )+ }
+                Settings { $( $nkey: $default, )+ $( $skey: $sdefault, )+ }
             }
         }
 
@@ -101,7 +105,7 @@ settings! {
         /// Points needed to win, checked on the player's own turn.
         points_to_win {
             label: "Points to win", default: 15, min: 3, max: 99, group: "Winning",
-            about: "Points needed to win, checked on your own turn."
+            about: "Points needed to win, checked on your own turn. Left at the default, it is 10 at a table of 4 or more players."
         }
         settlement_points {
             label: "Settlement points", default: 1, min: 0, max: 10, group: "Points",
@@ -207,32 +211,32 @@ settings! {
     switches {
         /// The discard limit rises as the game goes on: by one after every `discard_step_rolls` rolls of the dice
         /// (every roll of the game counts, whoever rolls it), until it reaches `discard_limit_cap`.
-        variable_discard,
+        variable_discard = false,
         /// The Alchemist development card is in the deck. Played at the start of a turn, before the dice are
         /// rolled, it lets its owner choose what the dice show. See `Game::do_alchemist`. Not played in Speed
         /// mode, which has no turns to start, so the deck is the standard one there whatever this says.
-        alchemist,
+        alchemist = false,
         /// Robber can't go on a hex touching a player with `Settings::friendly_robber_max_vp` or fewer points
-        /// (what every player starts the game with, so it follows the starting settlements setting).
-        friendly_robber,
+        /// (what every player starts the game with, so it follows the starting settlements setting). On by default.
+        friendly_robber = true,
         /// Players may build bridges: a road over a narrow stretch of water between two land corners
         /// (`Edge::bridge`). A bridge costs `COST_BRIDGE`, uses one of the player's road pieces and counts
         /// as one road for Longest Road.
-        bridges,
+        bridges = false,
         /// The Harbourmaster award, played like Longest Road and Largest Army. Each settlement on a harbour earns its
         /// owner 1 harbour point and each city on a harbour 2; the first player to reach `HARBOURMASTER_MIN` of them
         /// takes the card, worth `HARBOURMASTER_POINTS` points, and anyone with more harbour points than its holder
         /// takes it from them. See `Game::update_harbourmaster`.
-        harbourmaster,
+        harbourmaster = false,
         /// Players may wall their cities (`COST_WALL`). A walled city is unaffected by the robber and is worth
         /// `WALL_POINTS`. Lava that reduces the city to a settlement destroys the wall. See `Game::do_build_wall`.
-        city_walls,
+        city_walls = false,
         /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
         /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
-        speed,
+        speed = false,
         /// Speed mode only: the time between two rolls grows as the game goes on, by one second after every
         /// `speed_step_rolls` rolls of the dice, until it reaches `speed_roll_cap_secs`.
-        variable_speed,
+        variable_speed = false,
     }
 }
 
@@ -327,9 +331,14 @@ impl Settings {
     /// development deck would run dry far too quickly, so each one that the host left at the standard size
     /// grows: 5 or 6 players get 24 cards of each resource and a 34-card deck (the 5-6 player extension of the
     /// board game), 7 or 8 get 30 and 44, 9 or 10 get 36 and 54, 11 or 12 get 42 and 60, 13 or 14 get 48 and 66,
-    /// and 15 get 54 and 72. A value the host changed is never touched.
+    /// and 15 get 54 and 72. A bigger table also reaches the end sooner: with 4 or more players the points to win
+    /// are `POINTS_TO_WIN_LARGE_TABLE` (10) instead of the standard 15, which stays for 1 to 3 players. A value
+    /// the host changed is never touched.
     pub fn scaled_for(mut self, players: usize) -> Settings {
         let d = Settings::default();
+        if players >= LARGE_TABLE && self.points_to_win == d.points_to_win {
+            self.points_to_win = POINTS_TO_WIN_LARGE_TABLE;
+        }
         let (bank, deck) = match players {
             0..=4 => return self,
             5..=6 => (24, 34),
@@ -389,8 +398,8 @@ impl Settings {
         if self.alchemist {
             v.push("Alchemist card".to_string());
         }
-        if self.friendly_robber {
-            v.push("Friendly Robber on".to_string());
+        if self.friendly_robber != d.friendly_robber {
+            v.push(format!("Friendly Robber {}", if self.friendly_robber { "on" } else { "off" }));
         }
         if self.bridges {
             v.push("Bridges on".to_string());

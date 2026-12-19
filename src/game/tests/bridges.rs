@@ -20,9 +20,9 @@ fn bridge_game(on: bool) -> (Game, usize, usize, usize) {
 }
 
 #[test]
-fn a_bridge_costs_brick_lumber_and_ore_and_joins_the_road_network() {
+fn a_bridge_joins_the_road_network() {
     let (mut g, _, b, e) = bridge_game(true);
-    assert_eq!(COST_BRIDGE, Res::new(1, 1, 1, 0, 0));
+    assert_eq!(COST_BRIDGE, Res::new(0, 1, 0, 0, 1));
     deal(&mut g, P0, COST_BRIDGE);
     let l = g.legal(P0);
     assert!(l.bridges.contains(&e), "a bridge can start at a settlement");

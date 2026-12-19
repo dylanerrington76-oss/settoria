@@ -195,7 +195,7 @@ a sentence for the docs): that adds the field, the default, the range check in `
 [Protocol](Protocol.md#room-messages) and to `Settings` in `types.ts`; a unit or hint for the form goes in `NUM_LOOK` in
 `GameSettings.tsx`. Run `UPDATE_GOLDEN=1 cargo test settings` to write the Rules table and the client's mock table
 (`web/src/mock/settingSpecs.json`) again. A rule that relates two numbers is a check in `Settings::validate` only; the client shows the
-server's message. An on/off setting is a name in the `switches` list there (it starts off), and also in `SWITCHES_OFF`
+server's message. An on/off setting is a name and its default in the `switches` list there (`name = default`; only Friendly Robber is on), and also in `SWITCH_DEFAULTS`
 (`types.ts`) and `TOGGLES` (`GameSettings.tsx`).
 
 **A new action.** Add a variant to `Action`, handle it in `apply_at`/`do_current`, add what it needs to `Legal` (and to `legal.ts`, which

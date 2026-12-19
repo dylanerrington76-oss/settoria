@@ -28,24 +28,28 @@
 //!    corners were left behind in earlier bags (at most 2 are allowed in all).
 //!    - a bag starts with the empty choice,
 //!    - **join** merges the tables of the bags below it (their roads are different roads, so counts add and parities
-//!      add up; links are merged),
+//!      add up; links are merged). Each table is split by how many odd corners it has left behind, so a pair of states
+//!      that would leave more than 2 behind is never even looked at,
 //!    - **introduce** decides, for each road that belongs to the bag, whether it is chosen,
 //!    - **forget** drops the bag's own corner, which is final from then on. If it was the last corner of its
 //!      linked group, that group can't grow any more: the choice is complete, and is a trail if everything chosen is in
 //!      that group and no more than 2 corners are odd. That is a candidate for the answer; anything else is dropped.
 
-use std::collections::{BTreeSet, HashMap};
+use rustc_hash::FxHashMap;
 
 /// The widest bag the search accepts (corners). A road network that needs a bigger one is not worth the table sizes: the
 /// caller falls back to the plain search. (A network of 50 roads on a hex board never gets near this.)
 pub(super) const MAX_BAG: usize = 16;
+
+/// How many odd corners a trail may have in all (its two ends), and so how many a state may have left behind.
+const MAX_ODD_GONE: usize = 2;
 
 /// The longest trail in the network made of `edges` (each a pair of corner numbers; the numbers can be anything), where a
 /// trail can't continue through a corner for which `blocked` is true. `None` if the network is too tangled for
 /// `MAX_BAG`, in which case the caller must search some other way.
 pub(super) fn longest_trail(edges: &[(usize, usize)], blocked: &dyn Fn(usize) -> bool) -> Option<usize> {
     // Number the corners 0, 1, 2...; a blocked corner becomes one fresh end-point for each road that reaches it.
-    let mut local: HashMap<usize, usize> = HashMap::new();
+    let mut local: FxHashMap<usize, usize> = FxHashMap::default();
     let mut corners = 0;
     let mut fresh = || {
         corners += 1;
@@ -91,7 +95,7 @@ fn connected_pieces(corners: usize, roads: &[(usize, usize)]) -> Vec<Vec<(usize,
         let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
         parent[ra] = rb;
     }
-    let mut by_root: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    let mut by_root: FxHashMap<usize, Vec<(usize, usize)>> = FxHashMap::default();
     for &(a, b) in roads {
         by_root.entry(find(&mut parent, a)).or_default().push((a, b));
     }
@@ -101,7 +105,7 @@ fn connected_pieces(corners: usize, roads: &[(usize, usize)]) -> Vec<Vec<(usize,
 /// The longest trail of one connected piece (so there is a single tree, and a single root).
 fn piece_longest_trail(piece: &[(usize, usize)]) -> Option<usize> {
     // Dense corner numbers 0..k within the piece.
-    let mut dense: HashMap<usize, usize> = HashMap::new();
+    let mut dense: FxHashMap<usize, usize> = FxHashMap::default();
     for &(a, b) in piece {
         for v in [a, b] {
             let next = dense.len();
@@ -110,10 +114,10 @@ fn piece_longest_trail(piece: &[(usize, usize)]) -> Option<usize> {
     }
     let k = dense.len();
     let roads: Vec<(usize, usize)> = piece.iter().map(|&(a, b)| (dense[&a], dense[&b])).collect();
-    let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); k];
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); k];
     for &(a, b) in &roads {
-        adj[a].insert(b);
-        adj[b].insert(a);
+        insert_sorted(&mut adj[a], b);
+        insert_sorted(&mut adj[b], a);
     }
 
     let tree = decompose(adj)?;
@@ -164,9 +168,26 @@ struct Decomposition {
     parent: Vec<Option<usize>>,
 }
 
+/// Put `v` into the sorted list `set`, unless it is in it already.
+fn insert_sorted(set: &mut Vec<usize>, v: usize) {
+    if let Err(at) = set.binary_search(&v) {
+        set.insert(at, v);
+    }
+}
+
+/// Take `v` out of the sorted list `set`, if it is in it.
+fn remove_sorted(set: &mut Vec<usize>, v: usize) {
+    if let Ok(at) = set.binary_search(&v) {
+        set.remove(at);
+    }
+}
+
 /// Eliminate the corners of `adj` one by one, each time the one whose elimination links the fewest of its neighbours that
 /// weren't linked before (fewest neighbours on a tie). `None` if a bag would have more than `MAX_BAG` corners.
-fn decompose(mut adj: Vec<BTreeSet<usize>>) -> Option<Decomposition> {
+///
+/// `adj[v]` is the sorted list of the corners linked to `v`. A bag has a handful of corners, so a sorted `Vec` (searched
+/// in place, never copied to look at it) is quicker than a tree of single entries.
+fn decompose(mut adj: Vec<Vec<usize>>) -> Option<Decomposition> {
     let k = adj.len();
     let mut alive = vec![true; k];
     let (mut order, mut higher) = (Vec::with_capacity(k), Vec::with_capacity(k));
@@ -175,24 +196,25 @@ fn decompose(mut adj: Vec<BTreeSet<usize>>) -> Option<Decomposition> {
         let v = (0..k)
             .filter(|&v| alive[v])
             .min_by_key(|&v| {
-                let nb: Vec<usize> = adj[v].iter().copied().collect();
+                let nb = &adj[v];
                 let missing = nb
                     .iter()
                     .enumerate()
-                    .map(|(i, &a)| nb[i + 1..].iter().filter(|&&b| !adj[a].contains(&b)).count())
+                    .map(|(i, &a)| nb[i + 1..].iter().filter(|&&b| adj[a].binary_search(&b).is_err()).count())
                     .sum::<usize>();
                 (missing, nb.len(), v)
             })
             .expect("a corner is left");
-        let nb: Vec<usize> = adj[v].iter().copied().collect();
+        // `v` is leaving, so its list is not needed again: take it rather than copy it.
+        let nb = std::mem::take(&mut adj[v]);
         if nb.len() + 1 > MAX_BAG {
             return None;
         }
         for (i, &a) in nb.iter().enumerate() {
-            adj[a].remove(&v);
+            remove_sorted(&mut adj[a], v);
             for &b in &nb[i + 1..] {
-                adj[a].insert(b);
-                adj[b].insert(a);
+                insert_sorted(&mut adj[a], b);
+                insert_sorted(&mut adj[b], a);
             }
         }
         alive[v] = false;
@@ -256,19 +278,45 @@ impl State {
 struct Table {
     /// The corners of the bag, in increasing order.
     scope: Vec<usize>,
-    best: HashMap<State, u32>,
+    best: FxHashMap<State, u32>,
+}
+
+/// A state table with room for `n` states.
+fn states_with_capacity(n: usize) -> FxHashMap<State, u32> {
+    FxHashMap::with_capacity_and_hasher(n, Default::default())
 }
 
 /// Keep the larger count for a state.
-fn keep_max(best: &mut HashMap<State, u32>, state: State, roads: u32) {
+fn keep_max(best: &mut FxHashMap<State, u32>, state: State, roads: u32) {
     let slot = best.entry(state).or_insert(0);
     *slot = (*slot).max(roads);
+}
+
+/// The representative of `i`'s group in the union-find `link` that `Table::join` builds (path halving on the way up).
+fn root(link: &mut [usize], mut i: usize) -> usize {
+    while link[i] != i {
+        link[i] = link[link[i]];
+        i = link[i];
+    }
+    i
 }
 
 impl Table {
     /// The table of a bag with nothing chosen.
     fn empty(scope: Vec<usize>) -> Table {
-        Table { scope, best: HashMap::from([(State::EMPTY, 0)]) }
+        let mut best = states_with_capacity(1);
+        best.insert(State::EMPTY, 0);
+        Table { scope, best }
+    }
+
+    /// The states and their counts, in one list for each number of odd corners left behind (`odd_gone` 0, 1 and 2). A state
+    /// with more has been dropped from every table already, so there is none to put anywhere.
+    fn by_odd_gone(&self) -> [Vec<(&State, u32)>; MAX_ODD_GONE + 1] {
+        let mut buckets: [Vec<(&State, u32)>; MAX_ODD_GONE + 1] = Default::default();
+        for (state, &roads) in &self.best {
+            buckets[usize::from(state.odd_gone)].push((state, roads));
+        }
+        buckets
     }
 
     fn index(&self, corner: usize) -> usize {
@@ -278,7 +326,7 @@ impl Table {
     /// The same table seen from a bag with more corners (`scope`, a superset), whose new corners have no chosen roads.
     fn lift(&self, scope: &[usize]) -> Table {
         let at: Vec<Option<usize>> = scope.iter().map(|c| self.scope.binary_search(c).ok()).collect();
-        let mut best = HashMap::with_capacity(self.best.len());
+        let mut best = states_with_capacity(self.best.len());
         for (state, &roads) in &self.best {
             let mut lifted = State { cells: [0; MAX_BAG], odd_gone: state.odd_gone };
             for (j, from) in at.iter().enumerate() {
@@ -294,43 +342,40 @@ impl Table {
     /// Both tables are of the same bag; their chosen roads are different roads.
     fn join(&self, other: &Table) -> Table {
         let len = self.scope.len();
-        let mut best = HashMap::new();
-        for (a, &roads_a) in &self.best {
-            for (b, &roads_b) in &other.best {
-                let odd_gone = a.odd_gone + b.odd_gone;
-                if odd_gone > 2 {
-                    continue;
-                }
-                // Groups of `a` are 0..len and groups of `b` are len..2*len; a corner chosen on both sides ties its
-                // group of `a` to its group of `b`.
-                let mut link: [usize; 2 * MAX_BAG + 2] = std::array::from_fn(|i| i);
-                fn root(link: &mut [usize], mut i: usize) -> usize {
-                    while link[i] != i {
-                        link[i] = link[link[i]];
-                        i = link[i];
-                    }
-                    i
-                }
-                for j in 0..len {
-                    if degree(a.cells[j]) != NONE && degree(b.cells[j]) != NONE {
-                        let (x, y) = (root(&mut link, group(a.cells[j])), root(&mut link, MAX_BAG + 1 + group(b.cells[j])));
-                        link[x] = y;
-                    }
-                }
-                let mut joined = State { cells: [0; MAX_BAG], odd_gone };
-                for j in 0..len {
-                    let (ca, cb) = (a.cells[j], b.cells[j]);
-                    joined.cells[j] = match (degree(ca), degree(cb)) {
-                        (NONE, NONE) => 0,
-                        (NONE, _) => ((root(&mut link, MAX_BAG + 1 + group(cb)) as u8) << 2) | degree(cb),
-                        (_, NONE) => ((root(&mut link, group(ca)) as u8) << 2) | degree(ca),
-                        (da, db) => {
-                            let parity = if (da == ODD) != (db == ODD) { ODD } else { EVEN };
-                            ((root(&mut link, group(ca)) as u8) << 2) | parity
+        let mut best = states_with_capacity(self.best.len().max(other.best.len()));
+        // Pair the states by how many odd corners each has left behind: a pair is only worth joining when they add up to
+        // `MAX_ODD_GONE` or fewer, so the buckets that can't are skipped whole instead of being tested pair by pair.
+        let (left, right) = (self.by_odd_gone(), other.by_odd_gone());
+        for (odd_a, bucket_a) in left.iter().enumerate() {
+            for (odd_b, bucket_b) in right.iter().enumerate().take(MAX_ODD_GONE + 1 - odd_a) {
+                let odd_gone = (odd_a + odd_b) as u8;
+                for &(a, roads_a) in bucket_a {
+                    for &(b, roads_b) in bucket_b {
+                        // Groups of `a` are 0..len and groups of `b` are len..2*len; a corner chosen on both sides ties its
+                        // group of `a` to its group of `b`.
+                        let mut link: [usize; 2 * MAX_BAG + 2] = std::array::from_fn(|i| i);
+                        for j in 0..len {
+                            if degree(a.cells[j]) != NONE && degree(b.cells[j]) != NONE {
+                                let (x, y) = (root(&mut link, group(a.cells[j])), root(&mut link, MAX_BAG + 1 + group(b.cells[j])));
+                                link[x] = y;
+                            }
                         }
-                    };
+                        let mut joined = State { cells: [0; MAX_BAG], odd_gone };
+                        for j in 0..len {
+                            let (ca, cb) = (a.cells[j], b.cells[j]);
+                            joined.cells[j] = match (degree(ca), degree(cb)) {
+                                (NONE, NONE) => 0,
+                                (NONE, _) => ((root(&mut link, MAX_BAG + 1 + group(cb)) as u8) << 2) | degree(cb),
+                                (_, NONE) => ((root(&mut link, group(ca)) as u8) << 2) | degree(ca),
+                                (da, db) => {
+                                    let parity = if (da == ODD) != (db == ODD) { ODD } else { EVEN };
+                                    ((root(&mut link, group(ca)) as u8) << 2) | parity
+                                }
+                            };
+                        }
+                        keep_max(&mut best, joined.canonical(len), roads_a + roads_b);
+                    }
                 }
-                keep_max(&mut best, joined.canonical(len), roads_a + roads_b);
             }
         }
         Table { scope: self.scope.clone(), best }
@@ -339,7 +384,7 @@ impl Table {
     /// Decide for the road between corners `a` and `b` of the bag: not chosen, or chosen.
     fn introduce(&self, a: usize, b: usize) -> Table {
         let (ia, ib) = (self.index(a), self.index(b));
-        let mut best = HashMap::with_capacity(self.best.len() * 2);
+        let mut best = states_with_capacity(self.best.len() * 2);
         for (state, &roads) in &self.best {
             keep_max(&mut best, *state, roads);
 
@@ -374,13 +419,13 @@ impl Table {
         let len = self.scope.len();
         let mut scope = self.scope.clone();
         scope.remove(at);
-        let mut best = HashMap::with_capacity(self.best.len());
+        let mut best = states_with_capacity(self.best.len());
         for (state, &roads) in &self.best {
             let cell = state.cells[at];
             let mut odd_gone = state.odd_gone;
             if degree(cell) != NONE {
                 odd_gone += u8::from(degree(cell) == ODD);
-                if odd_gone > 2 {
+                if usize::from(odd_gone) > MAX_ODD_GONE {
                     continue;
                 }
                 let linked = (0..len).any(|j| j != at && degree(state.cells[j]) != NONE && group(state.cells[j]) == group(cell));

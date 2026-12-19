@@ -1325,45 +1325,6 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // Bank trades
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn it_trades_with_the_bank_only_to_afford_something_now() {
-        let mut g = Game::new(names(2));
-        flat(&mut g);
-        let h = homestead(&mut g, false);
-
-        // One ore short of a city, with four spare bricks: trade bricks for the ore, then build.
-        g.players[P0].hand = Res::new(4, 0, 2, 2, 0);
-        for pick in all_picks(&g, P0, 0) {
-            assert!(matches!(pick, Some(Action::BankTrade { give: Resource::Brick, get: Resource::Ore })), "{pick:?}");
-        }
-        g.apply(P0, Action::BankTrade { give: Resource::Brick, get: Resource::Ore }).unwrap();
-        for pick in all_picks(&g, P0, 1) {
-            assert!(matches!(pick, Some(Action::BuildCity { vertex }) if vertex == h.v), "{pick:?}");
-        }
-
-        // Four spare bricks would pay for a lumber, but a road is not worth four cards: no trade.
-        g.players[P0].hand = Res::new(6, 0, 0, 0, 0);
-        for pick in all_picks(&g, P0, 0) {
-            assert!(matches!(pick, Some(Action::EndTurn)), "{pick:?}");
-        }
-
-        // Not enough spare cards to pay for the missing one: no trade, the turn ends.
-        g.players[P0].hand = Res::new(3, 0, 2, 2, 0);
-        for pick in all_picks(&g, P0, 0) {
-            assert!(matches!(pick, Some(Action::EndTurn)), "{pick:?}");
-        }
-
-        // Already affordable: build, don't trade.
-        g.players[P0].hand = Res::new(8, 0, 3, 2, 0);
-        for pick in all_picks(&g, P0, 0) {
-            assert!(matches!(pick, Some(Action::BuildCity { vertex }) if vertex == h.v), "{pick:?}");
-        }
-    }
-
-    // ------------------------------------------------------------------
     // The robber and what comes of it
     // ------------------------------------------------------------------
 

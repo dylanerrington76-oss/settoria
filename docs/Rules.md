@@ -85,7 +85,7 @@ until it reaches the *cap*. A 7 is held to the limit set by the rolls before it:
 9, rolls 1 to 10 use 7, rolls 11 to 20 use 8, and every roll after that 9. Both *x* and the cap are settings, and the cap
 can't be lower than the start. The game screen shows the limit in force.
 
-**Friendly Robber** (off by default) protects every other player who has no more visible points than the number every
+**Friendly Robber** (on by default) protects every other player who has no more visible points than the number every
 player has once setup is over (starting settlements times points per settlement, plus starting cities times points per
 city, so 2 with the defaults). Hidden Victory Point cards don't count towards visible points.
 
@@ -292,7 +292,15 @@ left at the standard size**:
 | 13 or 14 | 48 | 66 |
 | 15 | 54 | 72 |
 
-A bank or deck the host changed is left as chosen. The number of starting settlements the table can have is limited
+A bank or deck the host changed is left as chosen.
+
+The points to win follow the table size in the same way: at **4 or more players** a game is played to **10 points**, at 1 to 3
+players to **15**, again **only if the host left Points to win at its standard value of 15**. A number the host chose
+(8, 12, or 15 written in on purpose) is never changed, but because 15 is also the standard, choosing 15 at a table of 4 or
+more cannot be told apart from leaving it alone and is played to 10. The game log and the rules panel show the number the game
+is actually played to.
+
+The number of starting settlements the table can have is limited
 by what fits: players times starting settlements may not be more than 75 (fifteen players with the most starting settlements, 5, each).
 
 ## Game settings
@@ -334,14 +342,14 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 
 <!-- settings-table:end -->
 
-**Switches.** These are written by hand; every switch is off by default.
+**Switches.** These are written by hand; every switch is off by default except Friendly Robber, which is on.
 
 | Setting (`Settings` field) | Default | Allowed | What it does |
 |---|---|---|---|
 | Variable discard limit (`variable_discard`) | off | on/off | The discard limit rises as the game goes on (see [A turn](#a-turn)). |
 | Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
 | Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
-| Friendly Robber (`friendly_robber`) | off | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
+| Friendly Robber (`friendly_robber`) | on | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
 | Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
 | Harbourmaster (`harbourmaster`) | off | on/off | Adds the Harbourmaster award (see [Awards and winning](#awards-and-winning)): 3 harbour points take a card worth 2 points. |
 

@@ -35,13 +35,13 @@ const MAPS_LISTED: MapInfo[] = [
     players_min: 2,
     players_max: 4,
     builtin: false,
-    recommended_settings: { ...STANDARD, points_to_win: 8, friendly_robber: true },
+    recommended_settings: { ...STANDARD, points_to_win: 8, friendly_robber: false },
   },
   { id: 'trio', name: 'Trio', author: '', hexes: 12, players_min: 3, players_max: 4, builtin: false },
 ];
 
 function MockLobby({ host }: { host: boolean }) {
-  const [settings, setSettings] = useState<Settings>({ ...STANDARD, ...(q.get('custom') ? { points_to_win: 12, friendly_robber: true, max_roads: 20 } : {}) });
+  const [settings, setSettings] = useState<Settings>({ ...STANDARD, ...(q.get('custom') ? { points_to_win: 12, friendly_robber: false, max_roads: 20 } : {}) });
   const [map, setMap] = useState<string>(MAPS_LISTED.some((m) => m.id === q.get('map')) ? q.get('map')! : 'standard');
   const seated = Math.min(4, Math.max(1, Number(q.get('n')) || 3));
   const players = [0, 1, 2, 3].slice(0, seated).map((i) => ({ name: ['Ada', 'Bo', 'Cy', 'Di'][i], color: PALETTE[[5, 4, 3, 2][i]].hex, connected: true }));
