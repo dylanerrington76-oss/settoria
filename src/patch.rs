@@ -23,51 +23,79 @@ const SMALL_ARRAY: usize = 12;
 
 /// Append to `ops` what turns `prev` into `next`. Appends nothing if they are equal.
 pub fn diff(prev: &Value, next: &Value, ops: &mut Vec<Value>) {
-    walk(&mut Vec::new(), prev, next, ops);
+    if prev != next {
+        walk(&mut Vec::new(), prev, next, ops);
+    }
 }
 
-fn op(path: &[Value], value: Option<&Value>) -> Value {
-    let mut parts = vec![Value::Array(path.to_vec())];
+/// One step of a path, as the diff walks down: it borrows the key from the value being walked, so going down a
+/// level costs nothing. A `Value` for it is only made when an op is written (`op`).
+#[derive(Clone, Copy)]
+enum PathStep<'a> {
+    Key(&'a str),
+    Index(usize),
+}
+
+fn op(path: &[PathStep<'_>], value: Option<&Value>) -> Value {
+    let steps = path
+        .iter()
+        .map(|step| match *step {
+            PathStep::Key(key) => Value::from(key),
+            PathStep::Index(at) => Value::from(at),
+        })
+        .collect();
+    let mut parts = vec![Value::Array(steps)];
     if let Some(v) = value {
         parts.push(v.clone());
     }
     Value::Array(parts)
 }
 
-fn walk(path: &mut Vec<Value>, prev: &Value, next: &Value, ops: &mut Vec<Value>) {
-    if prev == next {
-        return;
-    }
+/// Append the ops that turn `prev` into `next`, which the caller has found to differ: every step down checks
+/// `old == new` first and goes no further for the (many) entries that did not change, so nothing is pushed onto
+/// `path` for them.
+fn walk<'a>(path: &mut Vec<PathStep<'a>>, prev: &'a Value, next: &'a Value, ops: &mut Vec<Value>) {
     match (prev, next) {
         (Value::Object(a), Value::Object(b)) => {
             for (key, new) in b {
-                path.push(Value::from(key.as_str()));
                 match a.get(key) {
-                    Some(old) => walk(path, old, new, ops),
-                    None => ops.push(op(path, Some(new))),
+                    Some(old) => {
+                        if old == new {
+                            continue;
+                        }
+                        path.push(PathStep::Key(key));
+                        walk(path, old, new, ops);
+                    }
+                    None => {
+                        path.push(PathStep::Key(key));
+                        ops.push(op(path, Some(new)));
+                    }
                 }
                 path.pop();
             }
             for key in a.keys() {
                 if !b.contains_key(key) {
-                    path.push(Value::from(key.as_str()));
+                    path.push(PathStep::Key(key));
                     ops.push(op(path, None));
                     path.pop();
                 }
             }
         }
         (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
-            let changed = a.iter().zip(b).filter(|(x, y)| x != y).count();
             let by_entry = if b.len() <= SMALL_ARRAY {
                 b.iter().any(Value::is_object)
             } else {
                 // Patching one entry costs about as much as a quarter of the array does to send, so past
                 // that sending the lot is no dearer, and it is simpler for the client.
-                changed * 4 <= b.len()
+                let most = b.len() / 4;
+                a.iter().zip(b).filter(|(x, y)| x != y).take(most + 1).count() <= most
             };
             if by_entry {
                 for (i, (old, new)) in a.iter().zip(b).enumerate() {
-                    path.push(Value::from(i));
+                    if old == new {
+                        continue;
+                    }
+                    path.push(PathStep::Index(i));
                     walk(path, old, new, ops);
                     path.pop();
                 }

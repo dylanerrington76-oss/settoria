@@ -404,6 +404,16 @@ pub(crate) fn pooled(def: &MapDef, terrain: Terrain) -> usize {
     def.terrain_pool.get(&terrain).copied().unwrap_or(0) as usize
 }
 
+/// How many of the 36 throws of two dice make `total`: 6 for a 7 down to 1 for a 2 or a 12, and 0 for anything that
+/// can't be thrown. (A number token's pips are this, bar the 7, which carries no token.)
+/// `diceWays` in `web/src/types.ts` has the same sum for the page.
+pub(crate) fn dice_ways(total: u8) -> i32 {
+    match total {
+        2..=12 => 6 - (7 - i32::from(total)).abs(),
+        _ => 0,
+    }
+}
+
 /// Number tokens grouped by probability tier in best-first order: 6 and 8 (5 pips), 5 and 9 (4 pips),
 /// 4 and 10 (3 pips), 3 and 11 (2 pips), and 2 and 12 (1 pip). Gold and volcano hexes draw from these
 /// tiers in order, starting and alternating within each tier (6, 8, 6, 8, ..., then 5, 9, 5, 9, ...).

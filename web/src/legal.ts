@@ -10,6 +10,8 @@ import type { GameView, Legal } from './types';
  * the lists are not sent any more.
  *
  * This is a port of `src/game/legal.rs` (`Game::legal` and the functions it uses), and the two must be changed together.
+ * `web/scripts/legal-golden.json`, which the Rust test `legal_golden` writes (and fails on when it is out of date), holds
+ * positions with the answers `legal.rs` gives, and `web/scripts/legal-test.mjs` checks this file against them.
  * It only decides what the page highlights and whether a build button can be pressed: the server still checks every
  * action by the rules, so a list that is wrong here costs a refused click, never a wrong move. Costs and hands are not
  * part of it (`legal.rs` leaves them out too): the build buttons look at the hand themselves.
@@ -24,6 +26,13 @@ export type LegalInput = Pick<
   'you' | 'phase' | 'current' | 'setup_needs' | 'robber' | 'board' | 'buildings' | 'roads' | 'players' | 'damaged' | 'walls' | 'revealed' | 'settings'
 >;
 
+/**
+ * Whether the table is open: in Speed mode everybody builds, trades and plays cards at once while the phase is `main`
+ * (`Game::open_table` in `src/game/legal.rs`). Everything else (setup and the robber) is still one player's job, and so
+ * is all of a classic game.
+ */
+export const isOpenTable = (v: Pick<GameView, 'settings' | 'phase'>): boolean => v.settings.speed && v.phase === 'main';
+
 export const emptyLegal = (): Legal => ({ settlements: [], cities: [], walls: [], roads: [], bridges: [], hexes: [] });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -33,10 +42,7 @@ export const emptyLegal = (): Legal => ({ settlements: [], cities: [], walls: []
 /** What the player `you` of the view may do right now: `Game::legal(you)` in `src/game/legal.rs`. */
 export function computeLegal(v: LegalInput): Legal {
   const l = emptyLegal();
-  // In Speed mode everybody builds at once while the table is open (the `main` phase); everything else (setup and
-  // the robber) is still one player's job.
-  const openTable = v.settings.speed && v.phase === 'main';
-  if (v.you !== v.current && !openTable) return l;
+  if (v.you !== v.current && !isOpenTable(v)) return l;
 
   const me = v.you;
   const { board, buildings, roads } = v;

@@ -2,7 +2,9 @@
 //!
 //! The server uses this for the bots and for placing a piece when a player's time runs out. A client is not sent it: it
 //! works the same lists out itself in `web/src/legal.ts`, which is a port of this file and must be changed with it.
-//! (`web/scripts/legal-test.mjs` checks the port against the rules as they are written there.)
+//! (`web/scripts/legal-test.mjs` checks the port against the rules as they are written there, and against
+//! `web/scripts/legal-golden.json`: positions with the answers this file gives, which the test `legal_golden` writes
+//! and fails on when it is out of date. So a change here shows up as a failing test until `legal.ts` follows it.)
 
 use crate::types::{PerPlayer, PlayerId};
 use super::{Game, Legal, Phase};
@@ -77,12 +79,15 @@ impl Game {
             .collect()
     }
 
+    /// Whether the table is open: in Speed mode everybody builds, trades and plays cards at once while the phase is
+    /// `Phase::Main`. Everything else (setup and the robber) is still one player's job, and so is all of a classic game.
+    pub fn open_table(&self) -> bool {
+        self.settings.speed && self.phase == Phase::Main
+    }
+
     pub fn legal(&self, p: PlayerId) -> Legal {
         let mut l = Legal::default();
-        // In Speed mode everybody builds at once while the table is open (`Phase::Main`); everything else (setup
-        // and the robber) is still one player's job.
-        let open_table = self.settings.speed && self.phase == Phase::Main;
-        if p != self.current && !open_table {
+        if p != self.current && !self.open_table() {
             return l;
         }
         match self.phase {

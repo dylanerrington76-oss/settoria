@@ -4,6 +4,7 @@ use crate::board::{Board, Terrain};
 use crate::log_event::LogEvent;
 use crate::types::{ByResource, DevHand, PerPlayer, PlayerId, Res};
 use serde::Serialize;
+use std::ops::Deref;
 use std::time::Instant;
 use super::{Building, ClockKind, Game, Lava, Phase, PlayerStats, Settings, TimerMode, Trade};
 
@@ -79,10 +80,10 @@ impl VpBreakdown {
 }
 
 #[derive(Serialize)]
-pub struct PlayerView {
+pub struct PlayerView<'a> {
     pub id: PlayerId,
-    pub name: String,
-    pub color: String,
+    pub name: &'a str,
+    pub color: &'a str,
     pub connected: bool,
     pub cards: u32,
     /// Diamonds held (from diamond mines). Public all game, and not part of `cards`: they are never discarded or stolen.
@@ -119,9 +120,14 @@ pub struct HarbourView {
     pub resource: ByResource<bool>,
 }
 
+/// What every seat is sent of the game, whoever is looking: the same for all of them, so a broadcast builds it (and
+/// serializes it, and diffs it against what the seats hold) once rather than once per seat. It borrows from the `Game`,
+/// names and colors included.
+///
+/// The part that depends on who is looking is `PrivateView`; a `GameView` is the two together, which serialize as
+/// one flat object, as a view always has.
 #[derive(Serialize)]
-pub struct GameView<'a> {
-    pub you: PlayerId,
+pub struct PublicView<'a> {
     pub settings: Settings,
     /// The discard limit a 7 is held to right now (the 7 being dealt with in the discard phase, otherwise the
     /// next one). `settings.discard_limit` is where it starts; with `settings.variable_discard` it rises.
@@ -130,8 +136,8 @@ pub struct GameView<'a> {
     /// has made it grow as the game went on.
     pub speed_roll_secs_now: u64,
     /// The board never changes during a game, so a client that asked for patches is sent it once, in its first
-    /// view, and `view()` always fills it in; the server clears it where it has already been sent
-    /// (see `update_seat` in main.rs). Cleared, it is left out of the JSON altogether.
+    /// view, and `public_view()` always fills it in; the server takes it out where it is building what patches are
+    /// made of (see `Round::new` in main.rs). Taken out, it is left out of the JSON altogether.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board: Option<&'a Board>,
     /// What the hexes that began under mist and have been turned over turned out to be, as `[hex, terrain, number]`
@@ -148,20 +154,9 @@ pub struct GameView<'a> {
     pub robber: usize,
     pub buildings: &'a [Option<Building>],
     pub roads: &'a [Option<PlayerId>],
-    pub players: Vec<PlayerView>,
-    pub hand: Res,
-    pub dev: DevHand,
-    pub dev_new: DevHand,
-    pub vp_you: usize,
+    pub players: Vec<PlayerView<'a>>,
     pub bank: Res,
     pub deck_left: usize,
-    pub dev_played: bool,
-    pub ratios: ByResource<u8>,
-    /// The harbours you own, for the trade dialog: players can't be offered bank-rate deals that these give.
-    pub harbours: HarbourView,
-    /// Resources you can't play Monopoly on until your turn ends, because you gave away
-    /// `MONOPOLY_LOCK_CARDS` or more of them to other players this turn. All false when it isn't your turn.
-    pub monopoly_locked: ByResource<bool>,
     pub setup_needs: Option<&'static str>,
     pub discards: &'a [(PlayerId, u8)],
     pub steal_candidates: &'a [PlayerId],
@@ -173,7 +168,6 @@ pub struct GameView<'a> {
     pub damaged: &'a [usize],
     /// Corners whose city has a wall (see `Game::walls`).
     pub walls: &'a [usize],
-    pub road_building_left: u8,
     pub trades: &'a [Trade],
     pub longest_road_holder: Option<PlayerId>,
     pub largest_army_holder: Option<PlayerId>,
@@ -188,10 +182,56 @@ pub struct GameView<'a> {
     pub timer: Option<TimerView>,
 }
 
+/// What one seat is sent of the game that is its own: its hand and cards, what its cards are worth, and the rules
+/// that depend on who it is (the bank's rates through its harbours, its Monopoly lock). Small, and the only part of a
+/// view that a broadcast builds once per seat (`Game::private_view`).
+#[derive(Serialize)]
+pub struct PrivateView {
+    pub you: PlayerId,
+    pub hand: Res,
+    pub dev: DevHand,
+    pub dev_new: DevHand,
+    pub vp_you: usize,
+    pub dev_played: bool,
+    pub ratios: ByResource<u8>,
+    /// The harbours you own, for the trade dialog: players can't be offered bank-rate deals that these give.
+    pub harbours: HarbourView,
+    /// Resources you can't play Monopoly on until your turn ends, because you gave away
+    /// `MONOPOLY_LOCK_CARDS` or more of them to other players this turn. All false when it isn't your turn.
+    pub monopoly_locked: ByResource<bool>,
+    pub road_building_left: u8,
+}
+
+/// The whole view for one seat: what everyone is sent (`public`) and what only this seat is (`private`). It
+/// serializes as one flat object. It reads like a `PublicView` (`view.phase`); the seat's own fields are in `private`.
+#[derive(Serialize)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct GameView<'a> {
+    #[serde(flatten)]
+    pub public: PublicView<'a>,
+    #[serde(flatten)]
+    pub private: PrivateView,
+}
+
+impl<'a> Deref for GameView<'a> {
+    type Target = PublicView<'a>;
+
+    fn deref(&self) -> &PublicView<'a> {
+        &self.public
+    }
+}
+
 impl Game {
-    /// The view for seat `you`. `road_lens` is `self.longest_roads()`, passed in because it is the
-    /// same for every seat: a broadcast computes it once instead of once per view.
+    /// The view for seat `you`: `public_view` and `private_view` together. A broadcast builds the first once and the
+    /// second for each seat instead (see `Room::broadcast`), so this is for a single seat.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn view<'a>(&'a self, you: PlayerId, connected: &PerPlayer<bool>, road_lens: &PerPlayer<usize>) -> GameView<'a> {
+        GameView { public: self.public_view(connected, road_lens), private: self.private_view(you) }
+    }
+
+    /// What every seat is sent. `road_lens` is `self.longest_roads()`, passed in because it is the same for every
+    /// seat (and costly): a broadcast computes it once instead of once per view.
+    pub fn public_view<'a>(&'a self, connected: &PerPlayer<bool>, road_lens: &PerPlayer<usize>) -> PublicView<'a> {
         let over = self.phase == Phase::GameOver;
         let harbour_pts = self.harbour_points_all();
         let players = PlayerId::range(self.n)
@@ -199,8 +239,8 @@ impl Game {
                 let pl = &self.players[i];
                 PlayerView {
                     id: i,
-                    name: self.names[i].clone(),
-                    color: self.colors[i].clone(),
+                    name: &self.names[i],
+                    color: &self.colors[i],
                     connected: connected.get(i).copied().unwrap_or(true),
                     cards: pl.hand.total(),
                     diamonds: pl.diamonds,
@@ -222,8 +262,7 @@ impl Game {
             .collect();
         let start = self.log.len().saturating_sub(LOG_WINDOW);
         let now = Instant::now();
-        GameView {
-            you,
+        PublicView {
             settings: self.settings,
             discard_limit_now: self.discard_limit_now(),
             speed_roll_secs_now: self.speed_roll_secs_now(),
@@ -238,16 +277,8 @@ impl Game {
             buildings: &self.buildings,
             roads: &self.roads,
             players,
-            hand: self.players[you].hand,
-            dev: self.players[you].dev,
-            dev_new: self.players[you].dev_new,
-            vp_you: self.vp_total(you),
             bank: self.bank,
             deck_left: self.deck.len(),
-            dev_played: self.dev_played_by(you),
-            ratios: ByResource::from_fn(|r| self.ratio(you, r)),
-            harbours: self.harbours(you),
-            monopoly_locked: ByResource::from_fn(|r| (self.settings.speed || you == self.current) && self.monopoly_locked_for(you, r)),
             setup_needs: if self.phase == Phase::Setup {
                 Some(if self.setup_vertex.is_some() {
                     "road"
@@ -268,7 +299,6 @@ impl Game {
             lava: self.lava,
             damaged: &self.damaged,
             walls: &self.walls,
-            road_building_left: if self.settings.speed { self.players[you].free_roads.min(self.players[you].roads_left) } else { self.road_building_left },
             trades: &self.trades,
             longest_road_holder: self.longest_road_holder,
             largest_army_holder: self.largest_army_holder,
@@ -284,6 +314,22 @@ impl Game {
                 remaining_ms: c.deadline.saturating_duration_since(now).as_millis() as u64,
                 total_ms: c.total.as_millis() as u64,
             }),
+        }
+    }
+
+    /// What only seat `you` is sent.
+    pub fn private_view(&self, you: PlayerId) -> PrivateView {
+        PrivateView {
+            you,
+            hand: self.players[you].hand,
+            dev: self.players[you].dev,
+            dev_new: self.players[you].dev_new,
+            vp_you: self.vp_total(you),
+            dev_played: self.dev_played_by(you),
+            ratios: ByResource::from_fn(|r| self.ratio(you, r)),
+            harbours: self.harbours(you),
+            monopoly_locked: ByResource::from_fn(|r| (self.settings.speed || you == self.current) && self.monopoly_locked_for(you, r)),
+            road_building_left: if self.settings.speed { self.players[you].free_roads.min(self.players[you].roads_left) } else { self.road_building_left },
         }
     }
 }

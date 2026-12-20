@@ -418,8 +418,8 @@ fn the_monopoly_lock_is_per_player_and_a_roll_clears_it() {
     assert!(!g.monopoly_locked_for(P1, Resource::Lumber));
     let connected = PerPlayer::from_fn(3, |_| true);
     let lens = g.longest_roads();
-    assert!(g.view(P1, &connected, &lens).monopoly_locked[Resource::Brick]);
-    assert!(!g.view(P0, &connected, &lens).monopoly_locked[Resource::Brick]);
+    assert!(g.view(P1, &connected, &lens).private.monopoly_locked[Resource::Brick]);
+    assert!(!g.view(P0, &connected, &lens).private.monopoly_locked[Resource::Brick]);
     g.players[P1].dev[DevCard::Monopoly] = 1;
     assert!(g.apply_at(P1, Action::PlayMonopoly { resource: Resource::Brick }, t0).is_err());
     let now = t0 + secs(21);
@@ -475,8 +475,8 @@ fn road_building_in_speed_mode_credits_two_free_roads() {
     assert_eq!(g.players[P1].free_roads, 2);
     let connected = PerPlayer::from_fn(2, |_| true);
     let lens = g.longest_roads();
-    assert_eq!(g.view(P1, &connected, &lens).road_building_left, 2);
-    assert_eq!(g.view(P0, &connected, &lens).road_building_left, 0);
+    assert_eq!(g.view(P1, &connected, &lens).private.road_building_left, 2);
+    assert_eq!(g.view(P0, &connected, &lens).private.road_building_left, 0);
     let edge = g.legal(P1).roads[0];
     g.apply_at(P1, Action::BuildRoad { edge }, t0).unwrap();
     assert_eq!(g.players[P1].free_roads, 1);

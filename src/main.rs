@@ -41,7 +41,27 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tower_http::services::{ServeDir, ServeFile};
 use types::{PerPlayer, PlayerId};
 
-type Tx = UnboundedSender<String>;
+/// What a connection's writer task is handed to send. The room puts these on the channel while it holds its lock, and the
+/// order they go on in is the order the client gets them in; but a game message need not be turned into text there and
+/// then. Doing it would keep the lock for as long as the text takes to write, for every seat, so a message that is made
+/// of data the room has already copied out of the game (`Lazy`) is written by the writer task, once the lock is let go.
+enum Outgoing {
+    /// Already text: the small messages that borrow from the room (the lobby, the maps, errors).
+    Text(String),
+    /// Text that is made when the writer task gets to it. `None` if it could not be (it never fails in practice).
+    Lazy(Box<dyn FnOnce() -> Option<String> + Send>),
+}
+
+impl Outgoing {
+    fn into_text(self) -> Option<String> {
+        match self {
+            Outgoing::Text(text) => Some(text),
+            Outgoing::Lazy(write) => write(),
+        }
+    }
+}
+
+type Tx = UnboundedSender<Outgoing>;
 /// One room, behind a lock of its own.
 type Shared = Arc<Mutex<Room>>;
 /// Every open room by its code (`Arc<Mutex<HashMap<RoomCode, Arc<Mutex<Room>>>>>`, see rooms.rs).
@@ -160,14 +180,14 @@ enum ServerMsg<'a> {
     Game {
         #[serde(skip_serializing_if = "Option::is_none")]
         seq: Option<u64>,
-        view: &'a game::GameView<'a>,
+        view: WholeView<'a>,
     },
     /// What changed in the view since the last message to this seat: `ops` (see patch.rs) for everything but
     /// the board and the log, and the log events the seat hasn't got, numbered from `log_from`. `seq` is one
     /// more than the last message's, so a client can tell it missed one.
     Patch {
         seq: u64,
-        ops: Vec<serde_json::Value>,
+        ops: Ops<'a>,
         #[serde(skip_serializing_if = "Option::is_none")]
         log_from: Option<usize>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -205,16 +225,44 @@ struct Seat {
     returned: Option<usize>,
 }
 
+impl Seat {
+    /// A seat with nothing sent to it yet; `human` and `bot` set the few fields that differ.
+    fn new(name: String, color: &'static str, token: String) -> Seat {
+        Seat { name, color, token, tx: None, delta: false, synced: None, lobby: None, bot: false, returned: None }
+    }
+
+    /// A person at the table, connected through `tx`.
+    fn human(name: String, color: &'static str, token: String, tx: Tx, delta: bool) -> Seat {
+        Seat { tx: Some(tx), delta, ..Seat::new(name, color, token) }
+    }
+
+    /// A computer player: no connection, and a token nobody is ever given.
+    fn bot(name: String, color: &'static str, token: String) -> Seat {
+        Seat { bot: true, ..Seat::new(name, color, token) }
+    }
+}
+
+/// A fresh seat token: 16 random hex digits.
+fn new_token() -> String {
+    format!("{:016x}", rand::thread_rng().gen::<u64>())
+}
+
 /// What a seat that asks for patches has been sent, so the next message can be the difference.
+///
+/// The view is held in two pieces, as it is built in two (`Round`): the part every seat shares, and the seat's own.
+/// Neither has the board or the log: the board never changes, and the log is sent by number (see `log_end`).
 struct Synced {
-    /// The seat's view as the client now holds it, as JSON, without the board and the log: those are never
-    /// patched (the board never changes; the log is sent by number, see `log_end`).
-    state: serde_json::Value,
+    /// The part of the view that is the same for every seat, as the client now holds it, as JSON (without the
+    /// countdown, which is each seat's own: see `sync_timer`). It is shared with every other seat that holds the same
+    /// thing, which is what lets a broadcast work out what changed in it once for all of them (`Round::shared_ops`).
+    shared: Arc<serde_json::Value>,
+    /// The rest of the view as the client now holds it, as JSON: the seat's private fields and its countdown.
+    own: serde_json::Value,
     /// The `seq` of the last message sent.
     seq: u64,
     /// One more than the number of the last log event sent (events are numbered from 0 for the whole game).
     log_end: usize,
-    /// When the countdown in `state` was last sent; see `steady_timer`.
+    /// When the countdown in `own` was last sent; see `steady_timer`.
     timer_at: Instant,
     /// How many times the countdown has been sent afresh since the last whole view; see `stamp_timer`.
     timer_sent: u64,
@@ -263,11 +311,11 @@ fn stamp_timer(state: &mut serde_json::Value, timer_sent: u64) {
     }
 }
 
-/// What to do about the countdown in `state` (the seat's next view) before it is diffed against what the seat holds:
+/// What to do about the countdown in `state` (the seat's own part of its next view) before it is diffed against what the seat holds:
 /// leave out a time the client has counted to (`steady_timer`) and stamp the rest (`stamp_timer`). Returns when the
 /// countdown was last sent and how many times it has been sent afresh, for the seat to keep once the message goes out.
 fn sync_timer(synced: &Synced, state: &mut serde_json::Value, now: Instant) -> (Instant, u64) {
-    let timer_at = steady_timer(&synced.state, state, synced.timer_at, now);
+    let timer_at = steady_timer(&synced.own, state, synced.timer_at, now);
     let mut sent = synced.timer_sent;
     if timer_at != synced.timer_at && state.get("timer").is_some_and(serde_json::Value::is_object) {
         // The countdown is sent afresh (it started, changed hands, got a bonus or began again): the client must be
@@ -278,60 +326,163 @@ fn sync_timer(synced: &Synced, state: &mut serde_json::Value, now: Instant) -> (
     (timer_at, sent)
 }
 
+/// A patch's ops: first those for the part of the view every seat shares, then those for the seat's own part. The paths
+/// say where each goes, so the two runs can be sent one after the other as if they had been found together.
+struct Ops<'a>(&'a [serde_json::Value], &'a [serde_json::Value]);
+
+impl Serialize for Ops<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().chain(self.1))
+    }
+}
+
+/// The view of one seat, as the whole message carries it: the shared part, the seat's own part (both objects, put
+/// side by side so that the view is one flat object, as it always was), then the board and the log.
+#[derive(Serialize)]
+struct WholeView<'a> {
+    #[serde(flatten)]
+    shared: &'a serde_json::Value,
+    #[serde(flatten)]
+    own: &'a serde_json::Value,
+    board: &'a serde_json::Value,
+    log: &'a [LogEvent],
+    log_start: usize,
+}
+
+/// What a whole view has that what patches are made of has not: the board as it goes over the wire, and the log's window.
+struct WholeExtra {
+    board: serde_json::Value,
+    log: Vec<LogEvent>,
+    log_start: usize,
+}
+
+/// What one broadcast of the game works out once, however many seats it is sent to. The view of a seat is two pieces:
+/// what every seat is sent (`PublicView`), which is built, turned into JSON and diffed against what the seats hold here,
+/// one time; and what is the seat's own (`PrivateView`), which `update_seat` builds for each seat that has a connection.
+struct Round<'a> {
+    game: &'a Game,
+    now: Instant,
+    /// The shared part of the view as JSON, without the board, the log or the countdown. Seats that are sent it keep
+    /// this very `Arc` (`Synced::shared`).
+    shared: Arc<serde_json::Value>,
+    /// The countdown as it is now. Each seat's copy is steadied and stamped on its own (`sync_timer`), because what
+    /// the client has been told of it is the seat's own.
+    clock: serde_json::Value,
+    board: &'a board::Board,
+    log: &'a [LogEvent],
+    log_start: usize,
+    /// Made the first time a seat needs a whole view, and then shared by every seat that does.
+    whole: Option<Arc<WholeExtra>>,
+    /// What the shared part has changed by since each state that seats hold: found the first time a seat holding it
+    /// asks, not for each seat. All the seats that were last sent the same thing share one.
+    diffs: Vec<(Arc<serde_json::Value>, Arc<Vec<serde_json::Value>>)>,
+}
+
+impl<'a> Round<'a> {
+    fn new(game: &'a Game, connected: &PerPlayer<bool>, road_lens: &PerPlayer<usize>) -> Option<Round<'a>> {
+        let mut public: game::PublicView<'_> = game.public_view(connected, road_lens);
+        // What patches are made of is the view without its board and its log: neither is ever patched.
+        let board = public.board.take()?;
+        let (log, log_start) = (public.log, public.log_start);
+        public.log = &[];
+        let mut shared = serde_json::to_value(&public).ok()?;
+        let fields = shared.as_object_mut()?;
+        fields.remove("log");
+        fields.remove("log_start");
+        let clock = fields.remove("timer").unwrap_or(serde_json::Value::Null);
+        Some(Round { game, now: Instant::now(), shared: Arc::new(shared), clock, board, log, log_start, whole: None, diffs: Vec::new() })
+    }
+
+    /// The board and the log for a whole view.
+    fn whole(&mut self) -> Option<Arc<WholeExtra>> {
+        if self.whole.is_none() {
+            let board = serde_json::to_value(self.board).ok()?;
+            self.whole = Some(Arc::new(WholeExtra { board, log: self.log.to_vec(), log_start: self.log_start }));
+        }
+        self.whole.clone()
+    }
+
+    /// What turns the shared part as `held` has it into the shared part as it is now.
+    fn shared_ops(&mut self, held: &Arc<serde_json::Value>) -> Arc<Vec<serde_json::Value>> {
+        if let Some((_, ops)) = self.diffs.iter().find(|(from, _)| Arc::ptr_eq(from, held)) {
+            return ops.clone();
+        }
+        let mut ops = Vec::new();
+        patch::diff(held, &self.shared, &mut ops);
+        let ops = Arc::new(ops);
+        self.diffs.push((held.clone(), ops.clone()));
+        ops
+    }
+}
+
+/// Put a whole view on a seat's channel. It is written by the connection's writer task, not here: the pieces it is made
+/// of are the ones the round has already built and every seat that needs them shares, so nothing in it borrows
+/// from the game, and the room's lock is not held while the (large) text is written.
+fn send_whole(tx: &Tx, round: &mut Round<'_>, seq: Option<u64>, own: serde_json::Value) {
+    let Some(extra) = round.whole() else { return };
+    let shared = round.shared.clone();
+    let write = move || {
+        let view = WholeView { shared: &shared, own: &own, board: &extra.board, log: &extra.log, log_start: extra.log_start };
+        serde_json::to_string(&ServerMsg::Game { seq, view }).ok()
+    };
+    let _ = tx.send(Outgoing::Lazy(Box::new(write)));
+}
+
 /// Tell one seat how the game stands. A seat that didn't ask for patches is sent the whole view. One that
 /// did is sent the whole view the first time (the board in it is the only time it is ever sent), and after
-/// that only what changed since the last message, or nothing at all if nothing did. `view` is for that seat.
-fn update_seat(seat: &mut Seat, mut view: game::GameView<'_>) {
+/// that only what changed since the last message, or nothing at all if nothing did. `round` is the broadcast this is
+/// part of; the seat is `you`. A seat with no connection is sent nothing, and costs nothing: its view is not built.
+fn update_seat(seat: &mut Seat, you: PlayerId, round: &mut Round<'_>) {
     let Some(tx) = seat.tx.clone() else { return };
-    if !seat.delta {
-        return send(&tx, &ServerMsg::Game { seq: None, view: &view });
+    // The seat's own part of the view: what only it is sent, and the countdown.
+    let private: game::PrivateView = round.game.private_view(you);
+    let Ok(mut own) = serde_json::to_value(&private) else { return };
+    if let Some(fields) = own.as_object_mut() {
+        fields.insert("timer".to_string(), round.clock.clone());
     }
-    let log = view.log;
-    let log_start = view.log_start;
-    let log_end = log_start + log.len();
+    if !seat.delta {
+        return send_whole(&tx, round, None, own);
+    }
+    let log_start = round.log_start;
+    let log_end = log_start + round.log.len();
     // A seat that is missing events the view has already dropped from its window can't be patched (a patch
     // can't say "you missed some"), so it starts again. That takes more than a window's worth of events
     // between two messages, which a turn never makes.
     let resumable = matches!(&seat.synced, Some(s) if s.log_end >= log_start);
-    let whole = if resumable { None } else { Some(serde_json::to_string(&ServerMsg::Game { seq: Some(0), view: &view })) };
-
-    // What patches are made of: the view without its board and its log.
-    view.board = None;
-    view.log = &[];
-    let Ok(mut state) = serde_json::to_value(&view) else { return };
-    if let Some(fields) = state.as_object_mut() {
-        fields.remove("log");
-        fields.remove("log_start");
-    }
-    let now = Instant::now();
-
-    if let Some(whole) = whole {
-        if let Ok(text) = whole {
-            let _ = tx.send(text);
-        }
-        seat.synced = Some(Synced { state, seq: 0, log_end, timer_at: now, timer_sent: 0 });
+    if !resumable {
+        send_whole(&tx, round, Some(0), own.clone());
+        seat.synced = Some(Synced { shared: round.shared.clone(), own, seq: 0, log_end, timer_at: round.now, timer_sent: 0 });
         return;
     }
     let Some(synced) = seat.synced.as_mut() else { return };
-    let (timer_at, timer_sent) = sync_timer(synced, &mut state, now);
-    let mut ops = Vec::new();
-    patch::diff(&synced.state, &state, &mut ops);
-    let fresh = &log[(synced.log_end - log_start).min(log.len())..];
-    if ops.is_empty() && fresh.is_empty() {
+    let (timer_at, timer_sent) = sync_timer(synced, &mut own, round.now);
+    let shared_ops = round.shared_ops(&synced.shared);
+    let mut own_ops = Vec::new();
+    patch::diff(&synced.own, &own, &mut own_ops);
+    let fresh = &round.log[(synced.log_end - log_start).min(round.log.len())..];
+    if shared_ops.is_empty() {
+        // The seat holds what the shared part is now, so let it hold this very `Arc`: then, even if the seat is told
+        // nothing this time, it is still diffed together with the seats that were.
+        synced.shared = round.shared.clone();
+    }
+    if shared_ops.is_empty() && own_ops.is_empty() && fresh.is_empty() {
         return;
     }
     synced.seq += 1;
-    let msg = ServerMsg::Patch {
-        seq: synced.seq,
-        ops,
-        log_from: if fresh.is_empty() { None } else { Some(log_end - fresh.len()) },
-        log: if fresh.is_empty() { None } else { Some(fresh) },
-    };
-    synced.state = state;
+    let seq = synced.seq;
+    let log_from = if fresh.is_empty() { None } else { Some(log_end - fresh.len()) };
+    let fresh = fresh.to_vec();
+    synced.shared = round.shared.clone();
+    synced.own = own;
     synced.log_end = log_end;
     synced.timer_at = timer_at;
     synced.timer_sent = timer_sent;
-    send(&tx, &msg);
+    // Written by the connection's writer task, once the room's lock is let go.
+    let write = move || {
+        let msg = ServerMsg::Patch { seq, ops: Ops(&shared_ops, &own_ops), log_from, log: if fresh.is_empty() { None } else { Some(&fresh) } };
+        serde_json::to_string(&msg).ok()
+    };
+    let _ = tx.send(Outgoing::Lazy(Box::new(write)));
 }
 
 /// Tell one seat how the lobby stands. A seat that didn't ask for patches is sent the whole lobby. One that did is
@@ -417,7 +568,7 @@ impl Table for Room {
 
 fn send(tx: &Tx, msg: &ServerMsg) {
     if let Ok(s) = serde_json::to_string(msg) {
-        let _ = tx.send(s);
+        let _ = tx.send(Outgoing::Text(s));
     }
 }
 
@@ -590,14 +741,28 @@ impl Room {
         if !lobby_ids.is_empty() {
             self.send_lobby(&lobby_ids);
         }
+        for &i in &game_ids {
+            // Whatever lobby comes next starts with a whole message.
+            self.seats[i].lobby = None;
+        }
+        self.send_game(&game_ids);
+    }
+
+    /// Send the game to these seats (see `update_seat` for what a seat is sent). Only a seat with a connection is sent
+    /// anything, so a bot's seat, or one whose person has dropped out, has no view built; and the part of the view that
+    /// is the same for every seat is built once for all of them (see `Round`).
+    fn send_game(&mut self, ids: &[PlayerId]) {
+        let live: Vec<PlayerId> = ids.iter().copied().filter(|&i| self.seats[i].tx.is_some()).collect();
+        if live.is_empty() {
+            return;
+        }
         let Some(g) = &self.game else { return };
         let connected = self.connected();
         // Longest road is the same in every seat's view and costly to compute, so do it once here.
         let road_lens = g.longest_roads();
-        for i in game_ids {
-            // Whatever lobby comes next starts with a whole message.
-            self.seats[i].lobby = None;
-            update_seat(&mut self.seats[i], g.view(i, &connected, &road_lens));
+        let Some(mut round) = Round::new(g, &connected, &road_lens) else { return };
+        for i in live {
+            update_seat(&mut self.seats[i], i, &mut round);
         }
     }
 
@@ -611,11 +776,8 @@ impl Room {
             self.seats[me].lobby = None;
             return self.send_lobby(&[me]);
         }
-        let connected = self.connected();
-        let Some(g) = &self.game else { return };
-        let road_lens = g.longest_roads();
         self.seats[me].synced = None;
-        update_seat(&mut self.seats[me], g.view(me, &connected, &road_lens));
+        self.send_game(&[me]);
     }
 
     fn handle(&mut self, tx: &Tx, token: &mut Option<String>, msg: ClientMsg) {
@@ -673,36 +835,32 @@ impl Room {
                 if name.is_empty() {
                     name = format!("Player {}", self.seats.len() + 1);
                 }
-                let t: String = (0..16)
-                    .map(|_| char::from_digit(rand::thread_rng().gen_range(0..16), 16).unwrap())
-                    .collect();
-                self.seats.push(Seat {
-                    name,
-                    color,
-                    token: t.clone(),
-                    tx: Some(tx.clone()),
-                    delta,
-                    synced: None,
-                    lobby: None,
-                    bot: false,
-                    returned: None,
-                });
+                let t = new_token();
+                self.seats.push(Seat::human(name, color, t.clone(), tx.clone(), delta));
                 send(tx, &ServerMsg::Welcome { token: &t });
                 self.send_maps(tx);
                 self.send_specs(tx);
                 *token = Some(t);
                 self.broadcast();
             }
-            ClientMsg::Control(Control::Resync) => {
+            // Everything else is for a person who has a seat.
+            msg => {
                 let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
                     return error(tx, "Join the table first");
                 };
+                self.handle_seated(tx, me, msg)
+            }
+        }
+    }
+
+    /// What a message from the person in seat `me` does, for every message but `create_room` and `join` (which have no
+    /// seat to look up).
+    fn handle_seated(&mut self, tx: &Tx, me: PlayerId, msg: ClientMsg) {
+        match msg {
+            ClientMsg::Control(Control::Resync) => {
                 self.resend(me);
             }
             ClientMsg::Control(Control::Start) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "start the game") {
                     return error(tx, e);
                 }
@@ -739,9 +897,6 @@ impl Room {
                 }
             }
             ClientMsg::Control(Control::SetTimer { mode }) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "change the timer") {
                     return error(tx, e);
                 }
@@ -749,9 +904,6 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Control(Control::SetMap { map }) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "change the map") {
                     return error(tx, e);
                 }
@@ -764,9 +916,6 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Control(Control::AddBot) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "add a bot") {
                     return error(tx, e);
                 }
@@ -782,16 +931,10 @@ impl Room {
                 };
                 let name = bot::bot_name(self.seats.iter().map(|s| s.name.as_str()), &mut rand::thread_rng());
                 // Nobody is ever given this token; it only has to be unlike anyone else's.
-                let t: String = (0..16)
-                    .map(|_| char::from_digit(rand::thread_rng().gen_range(0..16), 16).unwrap())
-                    .collect();
-                self.seats.push(Seat { name, color, token: t, tx: None, delta: false, synced: None, lobby: None, bot: true, returned: None });
+                self.seats.push(Seat::bot(name, color, new_token()));
                 self.broadcast();
             }
             ClientMsg::Control(Control::RemoveBot { seat }) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "remove a bot") {
                     return error(tx, e);
                 }
@@ -806,9 +949,6 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Control(Control::SetSettings { settings }) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if let Err(e) = self.host_job(me, "change the game settings") {
                     return error(tx, e);
                 }
@@ -824,9 +964,6 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Control(Control::Reset) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 if !self.game_over() {
                     return error(tx, "The game isn't over yet");
                 }
@@ -844,9 +981,6 @@ impl Room {
                 self.broadcast();
             }
             ClientMsg::Action(action) => {
-                let Some(me) = token.as_deref().and_then(|t| self.seat_of(t)) else {
-                    return error(tx, "Join the table first");
-                };
                 let Some(g) = self.game.as_mut() else {
                     return error(tx, "The game hasn't started yet");
                 };
@@ -855,6 +989,8 @@ impl Room {
                     Err(e) => error(tx, e),
                 }
             }
+            // `handle` deals with these before it looks for a seat.
+            ClientMsg::Control(Control::CreateRoom { .. } | Control::Join { .. }) => {}
         }
     }
 
@@ -1191,10 +1327,13 @@ async fn handle_socket(mut socket: WebSocket, app: AppState, asked: Option<Strin
     }
 
     let (mut sink, mut stream) = socket.split();
-    let (tx, mut rx) = unbounded_channel::<String>();
+    let (tx, mut rx) = unbounded_channel::<Outgoing>();
+    // The writer turns what the room has put on the channel into text where that has not been done yet (see `Outgoing`),
+    // so the room's lock is not held for it. It sends in the order the room queued, which keeps a seat's `seq`s in order.
     let writer = tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
-            if sink.send(Message::Text(m)).await.is_err() {
+            let Some(text) = m.into_text() else { continue };
+            if sink.send(Message::Text(text)).await.is_err() {
                 break;
             }
         }
@@ -1348,7 +1487,7 @@ mod tests {
     /// `Room::handle` exactly as they do from a socket, parsed from JSON the way the socket parses them.
     struct Client {
         tx: Tx,
-        rx: UnboundedReceiver<String>,
+        rx: UnboundedReceiver<Outgoing>,
         token: Option<String>,
     }
 
@@ -1372,7 +1511,9 @@ mod tests {
         fn heard(&mut self) -> Vec<Value> {
             let mut out = vec![];
             while let Ok(m) = self.rx.try_recv() {
-                out.push(serde_json::from_str(&m).expect("the server sends JSON"));
+                // What the writer task would send: text, or what the room left it to write.
+                let text = m.into_text().expect("a message that can be written");
+                out.push(serde_json::from_str(&text).expect("the server sends JSON"));
             }
             out
         }
@@ -2456,13 +2597,13 @@ mod tests {
         // number each time. It must still be told something, or its clock runs down to 00:00 and stays there.
         let clock = |remaining_ms: u64| json!({ "timer": { "kind": "auto_roll", "player": 0, "remaining_ms": remaining_ms, "total_ms": 10_000 } });
         let t0 = Instant::now();
-        let mut synced = Synced { state: clock(9_999), seq: 1, log_end: 0, timer_at: t0, timer_sent: 0 };
+        let mut synced = Synced { shared: Arc::new(json!({})), own: clock(9_999), seq: 1, log_end: 0, timer_at: t0, timer_sent: 0 };
 
         // a build 5 s in: the client has counted to there by itself, so nothing is said about the timer
         let mut next = clock(5_000);
         let (at, sent) = sync_timer(&synced, &mut next, t0 + Duration::from_millis(5_000));
         let mut ops = vec![];
-        patch::diff(&synced.state, &next, &mut ops);
+        patch::diff(&synced.own, &next, &mut ops);
         assert!(ops.is_empty(), "{ops:?}");
         assert_eq!((at, sent), (t0, 0));
 
@@ -2472,9 +2613,9 @@ mod tests {
             let mut next = clock(9_999);
             let (at, sent) = sync_timer(&synced, &mut next, now);
             let mut ops = vec![];
-            patch::diff(&synced.state, &next, &mut ops);
+            patch::diff(&synced.own, &next, &mut ops);
             assert_eq!(ops, vec![json!([["timer", "sent"], round])], "roll {round}");
-            synced.state = next;
+            synced.own = next;
             synced.timer_at = at;
             synced.timer_sent = sent;
         }
@@ -2484,6 +2625,243 @@ mod tests {
         let (_, sent) = sync_timer(&synced, &mut next, t0 + Duration::from_millis(90_000));
         assert_eq!((next, sent), (json!({ "timer": null }), 3));
     }
+
+    /// One move by whoever has to act, at random among the legal ones, and now and then cards from the bank into the
+    /// current hand so that games get somewhere. It is what `play_random` does in the rules' own tests (private to
+    /// them), a little shorter: the point here is to put the game in many different states.
+    fn random_step(g: &mut Game, rng: &mut impl Rng) {
+        use rand::seq::SliceRandom;
+        use types::{Res, Resource};
+        let p = g.current;
+        match g.phase {
+            Phase::GameOver => {}
+            Phase::Setup => {
+                let l = g.legal(p);
+                let action = if g.setup_vertex.is_some() {
+                    Action::BuildRoad { edge: *l.roads.choose(rng).unwrap() }
+                } else if let Some(&vertex) = l.cities.choose(rng) {
+                    Action::BuildCity { vertex }
+                } else {
+                    Action::BuildSettlement { vertex: *l.settlements.choose(rng).unwrap() }
+                };
+                g.apply(p, action).unwrap();
+            }
+            Phase::Roll => {
+                for _ in 0..3 {
+                    let r = *Resource::ALL.choose(rng).unwrap();
+                    if g.bank[r] > 0 {
+                        g.bank[r] -= 1;
+                        g.players[p].hand[r] += 1;
+                    }
+                }
+                g.apply(p, Action::Roll).unwrap();
+            }
+            Phase::Discard => {
+                for (q, k) in g.discards.clone() {
+                    let (mut cards, mut left) = (Res::ZERO, k);
+                    while left > 0 {
+                        let r = *Resource::ALL.choose(rng).unwrap();
+                        if g.players[q].hand[r] > cards[r] {
+                            cards[r] += 1;
+                            left -= 1;
+                        }
+                    }
+                    g.apply(q, Action::Discard { cards }).unwrap();
+                }
+            }
+            Phase::MoveRobber => {
+                let hex = *g.legal(p).hexes.choose(rng).unwrap();
+                g.apply(p, Action::MoveRobber { hex }).unwrap();
+            }
+            Phase::VolcanoPick => {
+                let (q, _) = g.volcano_picks[0];
+                let open: Vec<Resource> = Resource::ALL.iter().copied().filter(|&r| g.bank[r] > 0).collect();
+                g.apply(q, Action::VolcanoPick { resource: *open.choose(rng).unwrap() }).unwrap();
+            }
+            Phase::Steal => {
+                let victim = *g.steal_candidates.choose(rng).unwrap();
+                g.apply(p, Action::Steal { victim }).unwrap();
+            }
+            Phase::RoadBuilding => {
+                let edge = *g.legal(p).roads.choose(rng).unwrap();
+                g.apply(p, Action::BuildRoad { edge }).unwrap();
+            }
+            Phase::Main => {
+                let l = g.legal(p);
+                let r = *Resource::ALL.choose(rng).unwrap();
+                let s = *Resource::ALL.choose(rng).unwrap();
+                // (an action that turns out to be illegal is simply refused, which changes nothing and sends nothing)
+                let action = match rng.gen_range(0..16) {
+                    0 => l.cities.choose(rng).map(|&vertex| Action::BuildCity { vertex }),
+                    1 => l.walls.choose(rng).map(|&vertex| Action::BuildWall { vertex }),
+                    2..=3 => l.settlements.choose(rng).map(|&vertex| Action::BuildSettlement { vertex }),
+                    4..=5 => l.roads.choose(rng).map(|&edge| Action::BuildRoad { edge }),
+                    6 => l.bridges.choose(rng).map(|&edge| Action::BuildBridge { edge }),
+                    7 => Some(Action::BuyDev),
+                    8 => Some(Action::PlayKnight),
+                    9 => Some(Action::PlayRoadBuilding),
+                    10 => Some(Action::PlayYearOfPlenty { a: r, b: s }),
+                    11 => Some(Action::PlayMonopoly { resource: r }),
+                    12 => Some(Action::BankTrade { give: r, get: s }),
+                    13 => {
+                        let (mut give, mut want) = (Res::ZERO, Res::ZERO);
+                        give[r] = 1;
+                        want[s] = 1;
+                        Some(Action::OfferTrade { give, want })
+                    }
+                    _ => Some(Action::EndTurn),
+                };
+                if let Some(action) = action {
+                    let _ = g.apply(p, action);
+                }
+                // Whoever else has an offer to answer answers it, now yes and now no, and the offerer sometimes goes through with a yes.
+                for t in g.trades.clone() {
+                    for q in PlayerId::range(g.n).filter(|&q| q != p) {
+                        let _ = g.apply(q, Action::RespondTrade { id: t.id, accept: rng.gen_bool(0.5) });
+                    }
+                    let _ = g.apply(p, if rng.gen_bool(0.5) { Action::ConfirmTrade { id: t.id, with: PlayerId::new(rng.gen_range(0..g.n)) } } else { Action::CancelTrade { id: t.id } });
+                }
+            }
+        }
+    }
+
+    /// Whole games played at random through a room, with people who ask for patches, one who doesn't, one who drops out
+    /// and comes back, and a bot (which has no connection, so no view is built for it). After every move every
+    /// connected seat must hold the real view: patched ones by patches alone, the other by being sent it whole.
+    #[test]
+    fn patched_seats_hold_the_real_view_through_whole_random_games() {
+        let mut rng = rand::thread_rng();
+        let (mut finished, mut moves_total) = (0, 0);
+        for game_no in 0..24 {
+            let (mut room, mut c) = table_with_patches(&["Ada", "Bo", "Cy"], &["Ada", "Bo"]);
+            c[0].say(&mut room, json!({ "type": "add_bot" }));
+            room.timer = TimerMode::VeryFast;
+            room.settings = Settings { points_to_win: 5 + game_no as u8 % 4, bridges: game_no % 2 == 0, harbourmaster: game_no % 3 == 0, city_walls: game_no % 4 == 0, friendly_robber: game_no % 2 == 1, ..Settings::default() };
+            if game_no % 5 == 0 {
+                room.map = "earth".to_string();
+            }
+            c[0].say(&mut room, json!({ "type": "start" }));
+            assert!(room.game.is_some(), "{:?}", c[0].errors());
+            // what each client holds: the patched ones (seats 0 and 1) from the first whole view on, by patches alone
+            let mut views: Vec<Option<Value>> = c.iter_mut().map(|x| x.latest("game").map(|m| m["view"].clone())).collect();
+            let mut last_seq: Vec<u64> = vec![0; 3];
+            let base = Instant::now();
+            let mut fake = 0u64;
+            let mut dropped: Option<(usize, usize)> = None;
+            for step in 0..800 {
+                let g = room.game.as_mut().unwrap();
+                if g.phase == Phase::GameOver {
+                    finished += 1;
+                    break;
+                }
+                // a seat drops out for a while and a new connection takes it back (it is sent the whole view again)
+                if step == 60 {
+                    let token = c[1].token.clone().unwrap();
+                    room.disconnect(&token, &c[1].tx);
+                    dropped = Some((1, step + 25));
+                }
+                if let Some((seat, back)) = dropped {
+                    if step == back {
+                        let token = c[seat].token.clone().unwrap();
+                        c[seat] = Client::new();
+                        c[seat].say(&mut room, json!({ "type": "join", "name": "Bo", "token": token, "delta": true }));
+                        views[seat] = c[seat].latest("game").map(|m| m["view"].clone());
+                        last_seq[seat] = 0;
+                        dropped = None;
+                    }
+                }
+                let g = room.game.as_mut().unwrap();
+                if rng.gen_bool(0.04) {
+                    fake += 1500;
+                    room.tick_at(base + Duration::from_secs(fake));
+                } else if rng.gen_bool(0.01) {
+                    c[0].say(&mut room, json!({ "type": "resync" }));
+                    views[0] = c[0].latest("game").map(|m| m["view"].clone());
+                    last_seq[0] = 0;
+                } else {
+                    random_step(g, &mut rng);
+                    room.broadcast();
+                }
+                moves_total += 1;
+                for i in 0..3 {
+                    let connected = room.seats[PlayerId::new(i)].tx.is_some();
+                    // (a step can broadcast more than once, so it is the last whole view that is the real one)
+                    let mut whole_seen: Option<Value> = None;
+                    for m in c[i].heard() {
+                        assert!(connected || m["type"] != "patch", "seat {i} is away and was sent {m}");
+                        match (i != 2, m["type"].as_str()) {
+                            (true, Some("patch")) => {
+                                assert_eq!(m["seq"].as_u64().unwrap(), last_seq[i] + 1, "seat {i}: patches arrive in order, none skipped");
+                                last_seq[i] += 1;
+                            }
+                            (true, Some("game")) => last_seq[i] = m["seq"].as_u64().unwrap(),
+                            (false, Some("game")) => {
+                                assert!(m.get("seq").is_none() && m["view"]["board"].is_object());
+                                whole_seen = Some(m["view"].clone());
+                            }
+                            _ => {}
+                        }
+                        if i != 2 {
+                            if let Some(view) = views[i].as_mut() {
+                                apply_to(view, &m);
+                            }
+                        }
+                    }
+                    if let Some(view) = whole_seen {
+                        assert!(without_clock(view) == without_clock(truth(&room, i)), "game {game_no}, step {step}: seat {i}'s whole view is not the real one");
+                    }
+                    if connected && i != 2 {
+                        let held = without_clock(views[i].clone().expect("a whole view first"));
+                        assert!(held == without_clock(truth(&room, i)), "game {game_no}, step {step}: seat {i}'s patched view is not the real one");
+                    }
+                }
+            }
+        }
+        assert!(moves_total > 24 * 100, "the games were short: {moves_total} moves in all");
+        assert!(finished > 0, "no game was played to the end");
+    }
+
+    #[test]
+    fn a_seat_is_sent_its_own_cards_and_only_its_own_whoever_else_is_at_the_table() {
+        // What every seat shares is built and diffed once, but each seat must be sent what it would be if it were alone:
+        // its own hand and cards, in a view that is one flat object, as it has always been.
+        let (mut room, mut c) = table_with_patches(&["Ada", "Bo", "Cy"], &["Ada", "Bo", "Cy"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        for (i, client) in c.iter_mut().enumerate() {
+            let view = client.latest("game").expect("a game message")["view"].clone();
+            assert_eq!(view["you"], i);
+            assert!(view == truth(&room, i), "seat {i} is sent the real view, whole");
+            for field in ["hand", "dev", "dev_new", "vp_you", "dev_played", "ratios", "harbours", "monopoly_locked", "road_building_left", "timer", "board", "log", "log_start"] {
+                assert!(view.get(field).is_some(), "{field} is in seat {i}'s view");
+            }
+            // nothing of how the view is built is on the wire
+            for built_from in ["public", "private", "own", "shared"] {
+                assert!(view.get(built_from).is_none(), "{built_from}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_seat_with_no_connection_is_sent_nothing_and_the_others_carry_on() {
+        let (mut room, mut c) = table_with_patches(&["Ada", "Bo", "Cy"], &["Ada", "Bo", "Cy"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        for x in &mut c {
+            x.heard();
+        }
+        let token = c[1].token.clone().unwrap();
+        room.disconnect(&token, &c[1].tx);
+        assert!(room.seats[PlayerId::new(1)].tx.is_none());
+        let told = |c: &mut Client| c.heard().iter().any(|m| m["type"] == "patch");
+        assert!(told(&mut c[0]) && told(&mut c[2]), "the others hear that Bo has gone");
+        let (who, action) = next_move(&room).expect("a move to make");
+        if who != 1 {
+            c[who].say(&mut room, action);
+            assert!(c[1].heard().is_empty(), "an absent seat is sent nothing");
+            assert!(told(&mut c[0]) || told(&mut c[2]));
+        }
+    }
+
+
 
     // ------------------------------------------------------------------
     // Bots at the table

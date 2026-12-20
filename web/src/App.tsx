@@ -34,6 +34,7 @@ import { loadSeat } from './roomStore';
 import { useRoute } from './route';
 import { useGame } from './useGame';
 import { useCountdown, shownSecs } from './useCountdown';
+import { isOpenTable } from './legal';
 import { useLegal } from './useLegal';
 import {
   colorName,
@@ -898,7 +899,7 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
   })();
   // Speed mode with the table open: the countdown and the next robber as two hexagons (see SpeedHud) instead of the chip.
   const speedHud =
-    speed && v.phase === 'main' ? (
+    isOpenTable(v) ? (
       <SpeedHud name={mine ? 'You' : v.players[v.current].name} color={v.players[v.current].color} timer={v.timer} override={clockOverride} />
     ) : null;
   const showDice = v.phase !== 'setup';

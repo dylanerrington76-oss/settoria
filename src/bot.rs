@@ -41,6 +41,7 @@
 //! `choose` is the whole brain: it looks at a `Game` and says what one seat would do. `Driver` is what the
 //! server runs: it gives the bots turns at a human pace, applies their moves, and counts their actions.
 
+use crate::board::dice_ways;
 use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT, COST_WALL, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 use crate::types::{ByResource, DevCard, PlayerId, Res, Resource};
 use rand::seq::SliceRandom;
@@ -166,7 +167,7 @@ impl Default for BotWeights {
 /// Pips of a number token: 5 for a 6 or 8, down to 1 for a 2 or 12, 0 for no token.
 fn pips(number: Option<u8>) -> i32 {
     match number {
-        Some(n @ 2..=12) if n != 7 => 6 - (7 - i32::from(n)).abs(),
+        Some(n) if n != 7 => dice_ways(n),
         _ => 0,
     }
 }
@@ -587,8 +588,8 @@ impl<'a> Mind<'a> {
             let (mine, others) = self.roll_yield(t);
             2 * mine - others / rivals
         };
-        // 36 ways to throw two dice, and a total of t can be thrown 6 - |t - 7| of them. (A real 7 is worth 0 here.)
-        let average_times_36: i32 = (2..=12u8).filter(|&t| t != 7).map(|t| (6 - (i32::from(t) - 7).abs()) * edge(t)).sum();
+        // 36 ways to throw two dice, and a total of t can be thrown `dice_ways(t)` of them. (A real 7 is worth 0 here.)
+        let average_times_36: i32 = (2..=12u8).filter(|&t| t != 7).map(|t| dice_ways(t) * edge(t)).sum();
         let (best, total) = (2..=12u8).filter(|&t| t != 7).map(|t| (edge(t), t)).max()?;
         let gain = (36 * best - average_times_36) / 36;
         if gain < self.w.alchemist_min_gain {
@@ -782,7 +783,7 @@ pub fn choose_with<R: Rng>(g: &Game, me: PlayerId, acted: u32, w: &BotWeights, r
         _ => {}
     }
     // In Speed mode nobody has a turn: while the table is open every bot may build, trade and play cards.
-    let open_table = g.settings.speed && g.phase == Phase::Main;
+    let open_table = g.open_table();
     let waiting_offer = || g.trades.iter().find(|t| t.replies.get(me) == Some(&Reply::Pending)).map(|t| Action::RespondTrade { id: t.id, accept: false });
     if g.current != me && !open_table {
         // Bots don't trade with people: any offer that is waiting for an answer from this seat is declined.
