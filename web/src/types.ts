@@ -265,6 +265,12 @@ export function friendlyRobberMaxVp(s: Pick<Settings, 'starting_settlements' | '
   return s.starting_settlements * s.settlement_points + s.starting_cities * s.city_points;
 }
 
+/**
+ * How many of the 36 throws of two dice make `total`: 6 for a 7 down to 1 for a 2 or a 12, and 0 for anything that can't
+ * be thrown. A number token's pips are this (`dice_ways` in src/board.rs).
+ */
+export const diceWays = (total: number): number => (total >= 2 && total <= 12 ? 6 - Math.abs(7 - total) : 0);
+
 /** What the running countdown is for. Only `turn` is the standard per-turn clock. */
 export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll';
 export const CLOCK_LABELS: Record<ClockKind, string> = {

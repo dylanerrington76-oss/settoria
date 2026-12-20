@@ -311,7 +311,7 @@ fn bank_ratio_is_the_base_and_harbours_only_improve_it() {
     g.apply(P0, Action::BankTrade { give: Resource::Brick, get: Resource::Ore }).unwrap();
     assert_eq!(g.players[P0].hand, Res::new(0, 0, 1, 0, 0));
     assert_eq!(g.bank[Resource::Brick], 19);
-    assert_eq!(g.view(P0, &all_connected(2), &g.longest_roads()).ratios, Res::splat(3));
+    assert_eq!(g.view(P0, &all_connected(2), &g.longest_roads()).private.ratios, Res::splat(3));
 }
 
 /// Run the whole setup phase with random legal moves; returns (player, vertex, step) per settlement.

@@ -1,5 +1,6 @@
 //! The turn cycle: whose turn it is, rolling the dice, production, and ending the turn.
 
+use crate::board::dice_ways;
 use crate::log_event::LogEvent;
 use crate::terrain::Trigger;
 use crate::types::{DevCard, PerPlayer, PlayerId, Res, Resource};
@@ -149,7 +150,7 @@ impl Game {
                 continue;
             }
             let Some(number) = hex.number else { continue };
-            let ways = 6 - (7 - i32::from(number)).abs();
+            let ways = dice_ways(number);
             if ways <= 0 {
                 continue;
             }

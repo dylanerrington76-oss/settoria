@@ -550,4 +550,55 @@ test('random positions on every map: the same answer as the plain rules, for eve
   for (const [k, n] of Object.entries(seen)) assert.ok(n > (k === "bridges" ? 0 : checked / 20), `the positions are not all empty: only ${n} of ${checked} had ${k}`);
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// What the server answers
+// ---------------------------------------------------------------------------------------------------------------------
+
+// legal-golden.json is written by the Rust test `legal_golden` (which fails when the file goes out of date): positions as a
+// client holds them, with what `Game::legal` answers to every seat. The checks above compare legal.ts with a plain version of
+// the rules written here; this one compares it with the rules as the server runs them.
+test('every position in legal-golden.json: the answer the server gives, for every seat', () => {
+  const file = JSON.parse(readFileSync(new URL('./legal-golden.json', import.meta.url), 'utf8'));
+  const goldenBoards = {};
+  const boardFor = (key) =>
+    (goldenBoards[key] ??= expandBoard({
+      map: 'test',
+      style: { sea_grid: false },
+      hexes: file.boards[key].hexes.map(([q, r, mist]) => [q, r, mist ? 'mist' : 'forest', null]),
+      ports: [],
+      ...(file.boards[key].bridges.length ? { bridges: file.boards[key].bridges } : {}),
+      desert: 0,
+    }));
+  assert.ok(file.positions.length > 50, 'the golden file has positions in it');
+  let answers = 0;
+  file.positions.forEach((pos, i) => {
+    const board = boardFor(pos.board);
+    const buildings = board.vertices.map(() => null);
+    for (const [c, owner, city] of pos.buildings) buildings[c] = { owner, city: city === 1 };
+    const roads = board.edges.map(() => null);
+    for (const [e, owner] of pos.roads) roads[e] = owner;
+    const players = pos.players.map(([roads_left, settlements_left, cities_left, walls_left, vp]) => ({ roads_left, settlements_left, cities_left, walls_left, vp }));
+    const view = {
+      phase: pos.phase,
+      current: pos.current,
+      setup_needs: pos.setup_needs,
+      robber: pos.robber,
+      board,
+      buildings,
+      roads,
+      players,
+      damaged: pos.damaged,
+      walls: pos.walls,
+      revealed: pos.revealed.map((h) => [h, 'forest', null]),
+      settings: pos.settings,
+    };
+    pos.legal.forEach((want, you) => {
+      const got = computeLegal({ ...view, you });
+      for (const k of Object.keys(want)) assert.deepEqual(got[k], want[k], `position ${i} on ${pos.board}, seat ${you}, phase ${pos.phase}: ${k}`);
+      answers++;
+    });
+  });
+  assert.ok(answers > 200, `${answers} answers were checked`);
+});
+
 console.log(`\n${passed} passed`);

@@ -230,7 +230,7 @@ fn gold_turned_over_by_a_road_gives_a_free_pick_and_the_game_carries_on() {
     assert_eq!(g.volcano_picks, vec![(P0, 1)]);
     assert!(g.mist_pick.is_some());
     invariants(&g);
-    let v = g.view(P0, &all_connected(2), &g.longest_roads()).volcano.expect("the pick is shown");
+    let v = g.view(P0, &all_connected(2), &g.longest_roads()).public.volcano.expect("the pick is shown");
     assert_eq!((v.hex, v.player, v.left, v.setup, v.mist), (1, P0, 1, false, true));
     assert!(g.apply(P1, Action::VolcanoPick { resource: Resource::Ore }).is_err(), "only the road's builder picks");
     assert!(g.apply(P0, Action::EndTurn).is_err(), "nothing else until the pick is made");

@@ -56,7 +56,11 @@ pub use player::{PALETTE, palette_color};
 pub use scoring::{HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 pub use settings::{NumSetting, Settings, NUM_SETTINGS};
 pub use trade::Reply;
+// A broadcast builds `PublicView` once and `PrivateView` per seat; `GameView` is the two together, for one seat at a time
+// (the tests, and anyone who wants a single seat's view), so the server itself never names it.
+#[allow(unused_imports)]
 pub use view::{GameView, LOG_WINDOW};
+pub use view::{PrivateView, PublicView};
 use clock::Clock;
 use mist::MistPick;
 use player::{Player, PlayerStats};

@@ -440,7 +440,7 @@ fn view_carries_the_countdown() {
     let t0 = Instant::now();
     let g = timed(2, TimerMode::Fast, t0);
     let v = g.view(P0, &all_connected(2), &g.longest_roads());
-    let t = v.timer.unwrap();
+    let t = v.timer.as_ref().unwrap();
     assert_eq!(t.kind, ClockKind::SetupSettlement);
     assert_eq!(t.total_ms, 120_000);
     assert!(t.remaining_ms <= 120_000);

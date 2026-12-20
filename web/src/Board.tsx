@@ -7,7 +7,7 @@ import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
 import { terrainSpec, terrainSpecs } from './terrainSpecs';
-import { GameView, Vertex } from './types';
+import { GameView, Vertex, diceWays } from './types';
 
 // What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
 // (`terrainSpecs.ts`, which the server sends): this file draws it, and keeps only the pictures.
@@ -644,7 +644,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
         const res = spec ? spec.resource : null;
         const art = spec?.glyph ?? null;
         const hot = h.number === 6 || h.number === 8;
-        const pips = h.number ? 6 - Math.abs(7 - h.number) : 0;
+        const pips = h.number ? diceWays(h.number) : 0;
         const ty = cy + 0.31 * S;
         return (
           <g key={i}>

@@ -6,6 +6,7 @@ mod diamonds;
 mod export;
 mod gold;
 mod harbourmaster;
+mod legal_golden;
 mod log;
 mod longest_road;
 mod maps;

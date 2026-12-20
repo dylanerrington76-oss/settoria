@@ -17,6 +17,7 @@ import {
   RoadLenIcon,
   RES_ORDER,
 } from './art';
+import { isOpenTable } from './legal';
 import { seenBoard } from './mist';
 import { useCountdown } from './useCountdown';
 import {
@@ -871,7 +872,7 @@ export function PlayerRow({ v, id }: { v: GameView; id: number }) {
             <span className="prow-name" title={p.name}>
               {p.name}
             </span>
-            {turn && <TurnPill v={v} id={id} robberNext={v.settings.speed && v.phase === 'main'} />}
+            {turn && <TurnPill v={v} id={id} robberNext={isOpenTable(v)} />}
           </div>
           <WinBar v={v} id={id} className="prow-win" />
         </div>

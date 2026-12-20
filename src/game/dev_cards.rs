@@ -15,8 +15,19 @@ impl Game {
     /// Whether `p` is locked out of Monopoly on `r`: in a classic game that is the current player (the only one
     /// who can trade); in Speed mode every player has a lock of their own that the next roll clears.
     pub fn monopoly_locked_for(&self, p: PlayerId, r: Resource) -> bool {
-        let given = if self.settings.speed { self.players[p].traded_away[r] } else if p == self.current { self.traded_away[r] } else { 0 };
-        given >= MONOPOLY_LOCK_CARDS
+        self.traded_away_by(p, r) >= MONOPOLY_LOCK_CARDS
+    }
+
+    /// Cards of `r` that `p` has handed to other players in trades this turn (Speed mode: since the last roll). In a
+    /// classic game only the current player trades, so anyone else has given none.
+    fn traded_away_by(&self, p: PlayerId, r: Resource) -> u8 {
+        if self.settings.speed {
+            self.players[p].traded_away[r]
+        } else if p == self.current {
+            self.traded_away[r]
+        } else {
+            0
+        }
     }
 
     /// Whether `p` has played a development card in the current turn (Speed mode: since the last roll).
@@ -160,10 +171,9 @@ impl Game {
     pub(super) fn do_monopoly(&mut self, p: PlayerId, r: Resource) -> Result<(), String> {
         self.check_dev_play(p, DevCard::Monopoly)?;
         if self.monopoly_locked_for(p, r) {
-            let given = if self.settings.speed { self.players[p].traded_away[r] } else { self.traded_away[r] };
             return Err(format!(
                 "You gave away {} {} in trades this turn, so you can't play Monopoly on it until your next {}",
-                given,
+                self.traded_away_by(p, r),
                 r.name(),
                 if self.settings.speed { "roll" } else { "turn" }
             ));

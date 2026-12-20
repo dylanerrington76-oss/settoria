@@ -30,7 +30,7 @@ fn a_last_starting_settlement_beside_a_volcano_picks_one_free_card_then_places_i
     assert_eq!(g.players[p].hand.total(), beside_volcano, "the producing hexes paid out, the volcano waits for a pick");
     assert!(g.legal(p).roads.is_empty(), "the road comes after the pick");
     let view = g.view(p, &all_connected(2), &g.longest_roads());
-    let vol = view.volcano.expect("the pick is shown");
+    let vol = view.public.volcano.expect("the pick is shown");
     assert_eq!((vol.hex, vol.player, vol.left, vol.setup), (0, p, 1, true));
     let other = if p == P0 { P1 } else { P0 };
     assert!(g.apply(other, Action::VolcanoPick { resource: Resource::Ore }).is_err(), "only the settler picks");
