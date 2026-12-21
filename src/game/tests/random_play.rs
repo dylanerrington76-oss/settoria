@@ -45,6 +45,8 @@ fn random_settings(rng: &mut impl Rng) -> Settings {
         bridges: rng.gen_bool(0.5),
         harbourmaster: rng.gen_bool(0.5),
         city_walls: rng.gen_bool(0.5),
+        // (only played with 5 or more players, which these games don't have: see `special_build.rs` for those)
+        special_build: rng.gen_bool(0.5),
         max_city_walls: rng.gen_range(1..=6),
         max_roads: rng.gen_range((start + start_cities).max(3)..=20),
         max_cities: rng.gen_range(start_cities..=6),

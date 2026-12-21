@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { InfoHint } from './InfoHint';
 import { useIsPhone } from './Mobile';
 import { MAX_SETTINGS_BYTES, parseSettingsFile, randomSettings } from './settingsFile';
-import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPEED_ROLL_SECS, SWITCH_DEFAULTS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
+import { FRIENDLY_ROBBER_MAX_VP, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, SPECIAL_BUILD_MIN_PLAYERS, SPEED_ROLL_SECS, SWITCH_DEFAULTS, WALL_POINTS, type NumKey, type SettingSpec, type Settings, type SwitchKey } from './types';
 
 /*
  * What the server tells us about each number (`SettingSpec`: key, label, default, range and group) is the only place those
@@ -108,6 +108,14 @@ const TOGGLES: ToggleRow[] = [
   },
   {
     kind: 'toggle',
+    key: 'special_build',
+    group: 'Special Build Phase',
+    label: `Special Build Phase (${SPECIAL_BUILD_MIN_PLAYERS}+ players)`,
+    hint: `Only with ${SPECIAL_BUILD_MIN_PLAYERS} or more players. After each turn, every other player in turn order gets a timed mini-turn to build or buy a development card with the cards in their hand: 15 seconds on Very Fast, 20 on Fast, 30 on Normal, 45 on Slow. No trading and no development cards played. Reaching the points to win counts only on your own regular turn.`,
+    when: (s) => !s.speed,
+  },
+  {
+    kind: 'toggle',
     key: 'variable_speed',
     group: 'Speed mode',
     label: 'Variable roll timer',
@@ -133,7 +141,7 @@ const TOGGLES: ToggleRow[] = [
 ];
 
 /** The order of the headings. A heading the server adds that isn't listed here comes after these, in the server's order. */
-const GROUP_ORDER = ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Speed mode', 'Robber and trading'];
+const GROUP_ORDER = ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Special Build Phase', 'Speed mode', 'Robber and trading'];
 
 function numRow(sp: SettingSpec): NumRow {
   const look = NUM_LOOK[sp.key] ?? {};

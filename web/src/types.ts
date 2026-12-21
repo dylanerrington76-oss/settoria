@@ -170,6 +170,12 @@ export interface Settings {
   /** The Alchemist development card is in the deck (never in Speed mode). */
   alchemist: boolean;
   friendly_robber: boolean;
+  /**
+   * The Special Build Phase: after each turn every other player gets a short timed mini-turn to build or buy a development
+   * card with the cards in hand (no trading, no cards played). Played only with `SPECIAL_BUILD_MIN_PLAYERS` or more players
+   * and never in Speed mode, whatever this says.
+   */
+  special_build: boolean;
   bridges: boolean;
   /** The Harbourmaster award: 3 harbour points (a settlement on a harbour is 1, a city 2) take a card worth 2 points, until someone has more. */
   harbourmaster: boolean;
@@ -230,12 +236,16 @@ export interface SettingSpec {
   group: string;
 }
 
-/** The standard value of every on/off setting: all off except Friendly Robber (the server checks that, see `Settings::default`).
+/** The fewest players for the Special Build Phase (`SPECIAL_BUILD_MIN_PLAYERS` in src/game/settings.rs). */
+export const SPECIAL_BUILD_MIN_PLAYERS = 5;
+
+/** The standard value of every on/off setting: all off except Friendly Robber and the Special Build Phase (the server checks that, see `Settings::default`).
  *  The switches need no table of their own from the server. This is typed so that a new one must be listed. */
 export const SWITCH_DEFAULTS: Record<SwitchKey, boolean> = {
   variable_discard: false,
   alchemist: false,
   friendly_robber: true,
+  special_build: true,
   bridges: false,
   harbourmaster: false,
   city_walls: false,
@@ -272,7 +282,7 @@ export function friendlyRobberMaxVp(s: Pick<Settings, 'starting_settlements' | '
 export const diceWays = (total: number): number => (total >= 2 && total <= 12 ? 6 - Math.abs(7 - total) : 0);
 
 /** What the running countdown is for. Only `turn` is the standard per-turn clock. */
-export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll';
+export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll' | 'special_build';
 export const CLOCK_LABELS: Record<ClockKind, string> = {
   setup_settlement: 'Settlement',
   setup_city: 'City',
@@ -284,6 +294,7 @@ export const CLOCK_LABELS: Record<ClockKind, string> = {
   volcano: 'Volcano',
   turn: '',
   auto_roll: 'Next roll',
+  special_build: 'Build',
 };
 export const CLOCK_TITLES: Record<ClockKind, string> = {
   setup_settlement: 'Time left to place a settlement',
@@ -296,6 +307,7 @@ export const CLOCK_TITLES: Record<ClockKind, string> = {
   volcano: 'Time left to pick a free resource from the volcano (not counted against turn time)',
   turn: 'Time left on this turn',
   auto_roll: 'Time until the server rolls the dice',
+  special_build: 'Time left in the Special Build Phase (not counted against turn time)',
 };
 export interface TimerView {
   kind: ClockKind;
@@ -366,6 +378,7 @@ export type Phase =
   | 'volcano_pick'
   | 'main'
   | 'road_building'
+  | 'special_build'
   | 'game_over';
 
 export interface Hex {

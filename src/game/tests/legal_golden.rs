@@ -203,7 +203,7 @@ fn build_one(g: &mut Game, rng: &mut StdRng) {
 
 /// Where the game stands for a snapshot: any phase, any seat to move, the robber anywhere it may be.
 fn scene(g: &mut Game, rng: &mut StdRng) {
-    g.phase = *[Phase::Main, Phase::Main, Phase::Main, Phase::RoadBuilding, Phase::MoveRobber, Phase::Roll].choose(rng).unwrap();
+    g.phase = *[Phase::Main, Phase::Main, Phase::Main, Phase::SpecialBuild, Phase::RoadBuilding, Phase::MoveRobber, Phase::Roll].choose(rng).unwrap();
     g.current = PlayerId::new(rng.gen_range(0..g.n));
     g.robber = robber_spot(g, rng);
 }
@@ -349,6 +349,9 @@ fn legal_golden_covers_the_rules() {
         "walls in main",
         "roads in main",
         "bridges in main",
+        "settlements in special_build",
+        "cities in special_build",
+        "roads in special_build",
         "roads in road_building",
         "hexes in move_robber",
         "a list for a seat that is not to move (speed)",

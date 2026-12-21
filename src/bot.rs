@@ -31,6 +31,10 @@
 //! knights, Road Building, Year of Plenty and Monopoly are scored in the same units (see `Mind::play_dev_cards`),
 //! and a bot never proposes a trade and declines every offer it is sent.
 //!
+//! In the Special Build Phase (`Settings::special_build`) a bot has a short mini-turn in which it may only build or buy
+//! a development card with the cards it holds: it scores the builds it can pay for as above, never trades (not even with
+//! the bank) or plays a card, and ends its mini-turn when nothing scores above 0.
+//!
 //! A bot is also held to `MAX_ACTIONS_PER_TURN` actions in a turn; after that it ends its turn, so a move that
 //! scores badly can never keep it busy for ever.
 //!
@@ -692,6 +696,23 @@ impl<'a> Mind<'a> {
         pick(moves, rng)
     }
 
+    /// The Special Build Phase: what the bot's cards in hand can build or buy right now, or the end of its mini-turn.
+    /// No trading and no cards played, so unlike `main_move` it never looks for a way to make something affordable.
+    fn special_build_move<R: Rng>(&self, rng: &mut R) -> Option<Action> {
+        let hand = self.hand();
+        let mut moves = vec![(0, Action::EndTurn)];
+        for b in self.builds() {
+            if hand.covers(&b.cost) {
+                moves.push((b.value, b.action()));
+            }
+        }
+        // As in `main_move`: a diamond costs nothing a build needs, so it is exchanged whenever the deck has a card.
+        if self.g.players[self.me].diamonds > 0 && !self.g.deck.is_empty() {
+            moves.push((self.w.dev_base + self.w.dev_spare_bonus + self.w.dev_idle_bonus, Action::BuyDevWithDiamond));
+        }
+        pick(moves, rng)
+    }
+
     /// Playing the development cards the bot holds, in the same units as everything else.
     ///
     /// * Knight: the robber's best move (half), the bot's own production it frees, and Largest Army if it takes it.
@@ -810,8 +831,9 @@ pub fn choose_with<R: Rng>(g: &Game, me: PlayerId, acted: u32, w: &BotWeights, r
         Phase::Steal => mind.steal_move(rng),
         Phase::RoadBuilding => mind.free_road_move(rng),
         // Out of actions: stop, rather than let a bad score keep the bot busy.
-        Phase::Main if acted >= MAX_ACTIONS_PER_TURN => Some(Action::EndTurn),
+        Phase::Main | Phase::SpecialBuild if acted >= MAX_ACTIONS_PER_TURN => Some(Action::EndTurn),
         Phase::Main => mind.main_move(rng),
+        Phase::SpecialBuild => mind.special_build_move(rng),
         Phase::Discard | Phase::VolcanoPick | Phase::GameOver => None,
     }
 }
@@ -1320,6 +1342,47 @@ mod tests {
         for pick in all_picks(&g, P0, MAX_ACTIONS_PER_TURN - 1) {
             assert!(matches!(pick, Some(Action::BuildCity { vertex }) if vertex == h.v), "{pick:?}");
         }
+        for pick in all_picks(&g, P0, MAX_ACTIONS_PER_TURN) {
+            assert!(matches!(pick, Some(Action::EndTurn)), "{pick:?}");
+        }
+    }
+
+    #[test]
+    fn in_a_special_build_turn_it_builds_what_it_can_pay_for_and_never_trades_or_plays() {
+        // Plenty in hand, a bank port-free board and a development card in hand: only building or ending is on the menu.
+        let mut g = Game::new(names(2));
+        flat(&mut g);
+        homestead(&mut g, true);
+        g.phase = Phase::SpecialBuild;
+        g.players[P0].hand = Res::new(4, 4, 4, 4, 4);
+        g.players[P0].dev[DevCard::Knight] = 1;
+        g.players[P0].dev[DevCard::Monopoly] = 1;
+        for pick in all_picks(&g, P0, 0) {
+            let pick = pick.expect("the bot answers on its own mini-turn");
+            assert!(
+                matches!(
+                    pick,
+                    Action::BuildRoad { .. }
+                        | Action::BuildSettlement { .. }
+                        | Action::BuildCity { .. }
+                        | Action::BuyDev
+                        | Action::BuyDevWithDiamond
+                        | Action::EndTurn
+                ),
+                "{pick:?}"
+            );
+            let mut after = g.clone();
+            after.apply(P0, pick).expect("the rules allow what the bot chose in a special build turn");
+        }
+
+        // With nothing to spend the turn is simply handed on.
+        g.players[P0].hand = Res::default();
+        for pick in all_picks(&g, P0, 0) {
+            assert!(matches!(pick, Some(Action::EndTurn)), "{pick:?}");
+        }
+
+        // The cap on actions applies here too.
+        g.players[P0].hand = Res::new(4, 4, 4, 4, 4);
         for pick in all_picks(&g, P0, MAX_ACTIONS_PER_TURN) {
             assert!(matches!(pick, Some(Action::EndTurn)), "{pick:?}");
         }

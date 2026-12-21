@@ -55,6 +55,8 @@ function shortStatus(v: GameView): string {
       return mine ? 'Your Turn' : 'Their Turn';
     case 'road_building':
       return mine ? `Place ${v.road_building_left} Road${v.road_building_left === 1 ? '' : 's'}` : 'Roads';
+    case 'special_build':
+      return mine ? 'Your Build' : 'Building';
     case 'game_over':
       return 'Game Over';
   }

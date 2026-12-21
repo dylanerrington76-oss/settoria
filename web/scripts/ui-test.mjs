@@ -309,10 +309,11 @@ const text = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const spec = (key) => SETTING_SPECS.find((sp) => sp.key === key);
 const withSpec = (key, over) => SETTING_SPECS.map((sp) => (sp.key === key ? { ...sp, ...over } : sp));
 
-test('the standard rules are the table\'s defaults, with every switch off except Friendly Robber', () => {
+test('the standard rules are the table\'s defaults, with every switch off except Friendly Robber and the Special Build Phase', () => {
   for (const sp of SETTING_SPECS) assert.equal(STANDARD[sp.key], sp.default, sp.key);
   const numbers = new Set(SETTING_SPECS.map((sp) => sp.key));
-  for (const [key, value] of Object.entries(STANDARD)) if (!numbers.has(key)) assert.equal(value, key === 'friendly_robber', `${key} is a switch and starts ${key === 'friendly_robber' ? 'on' : 'off'}`);
+  const startsOn = (key) => key === 'friendly_robber' || key === 'special_build';
+  for (const [key, value] of Object.entries(STANDARD)) if (!numbers.has(key)) assert.equal(value, startsOn(key), `${key} is a switch and starts ${startsOn(key) ? 'on' : 'off'}`);
   assert.equal(standardSettings(withSpec('points_to_win', { default: 12 })).points_to_win, 12);
 });
 
@@ -347,10 +348,34 @@ test('a group or a number the page has never heard of is still listed', () => {
 
 test('the groups come in the order of the rules panel, with the on/off rules among the numbers', () => {
   const titles = [...lobby().html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]);
-  assert.deepEqual(titles, ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Robber and trading']);
+  assert.deepEqual(titles, ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Special Build Phase', 'Robber and trading']);
   const robber = text(lobby().html).split('Robber and trading')[1];
   const at = (label) => robber.indexOf(label);
   assert.ok(at('Card discard limit') < at('Variable discard limit') && at('Variable discard limit') < at('Friendly Robber') && at('Friendly Robber') < at('Bank trade ratio'));
+});
+
+test('the Special Build Phase is a rule that starts on, and is not offered in Speed mode', () => {
+  const label = 'Special Build Phase (5+ players)';
+  const on = lobby();
+  assert.ok(text(on.html).includes(label), 'listed with the standard rules');
+  const off = lobby({ settings: { ...STANDARD, special_build: false } });
+  assert.match(text(off.html), /1 rule changed from standard/, 'switching it off is a change');
+  const speed = lobby({ settings: { ...STANDARD, speed: true } });
+  assert.ok(!text(speed.html).includes('Special Build'), 'a game with no turns has no Special Build Phase to set');
+  assert.ok(!text(lobby({ settings: { ...STANDARD, speed: true, special_build: false } }).html).includes('Special Build'));
+});
+
+test('the status of a Special Build mini-turn names whose it is, and only its player can end it', () => {
+  const base = fixture('main').view;
+  const mini = (current) => ({ ...base, phase: 'special_build', current });
+  const mine = drawGame(mini(base.you));
+  assert.match(plain(mine), /special build/i);
+  assert.ok(mine.includes('Done building'), 'your own mini-turn has the button that ends it');
+  const other = (base.you + 1) % base.players.length;
+  const theirs = drawGame(mini(other));
+  assert.match(plain(theirs), /special build/i);
+  assert.ok(plain(theirs).includes(base.players[other].name), 'it says whose it is');
+  assert.ok(!theirs.includes('Done building'));
 });
 
 test('the rules of a running game are labelled from the table', () => {

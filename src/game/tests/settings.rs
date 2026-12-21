@@ -594,12 +594,13 @@ fn the_table_describes_every_number_of_settings_exactly_once() {
         assert!(n.min <= n.default && n.default <= n.max, "{}: the default is inside the range", n.key);
         assert!(!n.label.is_empty() && !n.group.is_empty() && !n.about.is_empty(), "{}", n.key);
     }
-    // Every number is in the table, and everything else is a switch. Only Friendly Robber starts on (the client's
-    // `SWITCH_DEFAULTS` in types.ts says the same).
+    // Every number is in the table, and everything else is a switch. Only Friendly Robber and the Special Build Phase
+    // start on (the client's `SWITCH_DEFAULTS` in types.ts says the same).
+    let starts_on = |key: &str| matches!(key, "friendly_robber" | "special_build");
     for (key, value) in fields {
         match value {
             serde_json::Value::Number(_) => assert!(NUM_SETTINGS.iter().any(|n| n.key == key.as_str()), "{key} is a number but has no row in NUM_SETTINGS"),
-            serde_json::Value::Bool(on) => assert_eq!(*on, key == "friendly_robber", "{key} is a switch and must start {}", if key == "friendly_robber" { "on" } else { "off" }),
+            serde_json::Value::Bool(on) => assert_eq!(*on, starts_on(key), "{key} is a switch and must start {}", if starts_on(key) { "on" } else { "off" }),
             other => panic!("{key}: unexpected {other}"),
         }
     }

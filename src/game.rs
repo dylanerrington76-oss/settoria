@@ -95,7 +95,20 @@ pub enum Phase {
     Main,
     /// Placing the free roads from a Road Building card.
     RoadBuilding,
+    /// The Special Build Phase (`Settings::special_build`): a turn has ended and `current` has a timed mini-turn to
+    /// build, or buy a development card, with the cards in hand. No trading, no development cards played, no dice.
+    /// Ends with `Action::EndTurn` or when the mini-turn's clock runs out, and goes on to the next player in turn
+    /// order, then (after the last) to `Phase::Roll` for whoever's regular turn is next. See `Game::end_special_build`.
+    SpecialBuild,
     GameOver,
+}
+
+impl Phase {
+    /// Whether the current player may spend cards here: build, or buy a development card. (The main phase of a turn, and
+    /// the Special Build Phase, where that is all they may do.)
+    pub fn spends_cards(self) -> bool {
+        matches!(self, Phase::Main | Phase::SpecialBuild)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -189,11 +202,18 @@ pub struct Game {
     /// `order[rotation % n]` (see `Game::speed_lead`): the robber moves down the line of players.
     pub rotation: usize,
     pub timer_mode: TimerMode,
+    /// Special Build Phase: the players still to have their mini-turn after `current`, in turn order. Empty outside the
+    /// phase, and for its last player.
+    pub special_queue: Vec<PlayerId>,
+    /// Special Build Phase: whose regular turn comes when the phase is over (the player after the one whose turn ended).
+    special_next: PlayerId,
     clock: Option<Clock>,
     /// Turn-clock time left while the clock is paused (robber sequence) or not yet started.
     turn_left: Duration,
     /// Roll-clock time left when a Knight is played before rolling.
     roll_left: Option<Duration>,
+    /// Mini-turn time left while a free pick (a road that turned a gold field or volcano over) has paused it.
+    special_left: Option<Duration>,
     /// Bonus earned by the action being applied; consumed by `apply_at`.
     bonus: Duration,
 }

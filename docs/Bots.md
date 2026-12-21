@@ -65,6 +65,9 @@ whoever has the most public points among the others.
 - **Main.** All the builds (settlement, city, road, bridge, development card) are listed with their value. An affordable
   one is scored at its value; one that is worth at least 30 and not yet affordable may be reached by a bank trade, scored
   as above. Development cards in hand are scored in the same units, below.
+- **Special Build Phase** (5 or more players). In its mini-turn a bot builds or buys a development card only with the cards it
+  already holds, scored as in the main phase (anything that scores above 0 beats ending the mini-turn). It never trades, not
+  even with the bank, and never plays a card.
 - **Harbourmaster** (when the setting is on). A settlement on a harbour, or a city that replaces a settlement on one, is
   worth the card's points on top of its usual score if the harbour point it adds would take the card (or claim it): that is,
   if the bot would have at least 3 and more than anyone else. A starting city counts 2 harbour points. Nothing is added

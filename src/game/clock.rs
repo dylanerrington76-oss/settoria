@@ -47,6 +47,17 @@ impl TimerMode {
             TimerMode::Slow => 240,
         }
     }
+
+    /// The time each player has for their mini-turn in the Special Build Phase (`Settings::special_build`). It does not
+    /// come out of the turn clock, and nothing earns more of it.
+    pub fn special_build_secs(self) -> u64 {
+        match self {
+            TimerMode::VeryFast => 15,
+            TimerMode::Fast => 20,
+            TimerMode::Normal => 30,
+            TimerMode::Slow => 45,
+        }
+    }
 }
 
 /// What the running countdown is for.
@@ -66,6 +77,8 @@ pub enum ClockKind {
     Turn,
     /// Speed mode: the countdown to the next automatic roll (see `Settings::speed_roll_secs_after`).
     AutoRoll,
+    /// A player's mini-turn in the Special Build Phase (see `Phase::SpecialBuild`).
+    SpecialBuild,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -99,6 +112,7 @@ impl Game {
             Phase::VolcanoPick => Some(ClockKind::Volcano),
             Phase::Main if self.settings.speed => Some(ClockKind::AutoRoll),
             Phase::Main | Phase::RoadBuilding => Some(ClockKind::Turn),
+            Phase::SpecialBuild => Some(ClockKind::SpecialBuild),
             Phase::GameOver => None,
         }
     }
@@ -123,6 +137,7 @@ impl Game {
             ClockKind::Volcano => VOLCANO_SECS,
             ClockKind::Turn => self.timer_mode.secs(),
             ClockKind::AutoRoll => self.speed_roll_secs_now(),
+            ClockKind::SpecialBuild => self.timer_mode.special_build_secs(),
         })
     }
 
@@ -133,8 +148,9 @@ impl Game {
     }
 
     /// Bring the running countdown in line with the game state. Called after every
-    /// state change. Only the turn clock and the roll clock are paused and resumed
-    /// (around a Knight); every other countdown starts fresh when its phase begins.
+    /// state change. Only the turn clock, the roll clock and a Special Build mini-turn are paused and resumed
+    /// (around a Knight, and around the free pick a road turning a gold field or volcano over earns); every other
+    /// countdown starts fresh when its phase begins.
     pub(super) fn sync_clock(&mut self, now: Instant) {
         let want = self.clock_kind().map(|k| (self.clock_player(), k));
         let have = self.clock.map(|c| (c.player, c.kind));
@@ -150,6 +166,7 @@ impl Game {
                 match c.kind {
                     ClockKind::Turn => self.turn_left = left,
                     ClockKind::Roll | ClockKind::AutoRoll => self.roll_left = Some(left),
+                    ClockKind::SpecialBuild => self.special_left = Some(left),
                     _ => {}
                 }
             }
@@ -159,6 +176,7 @@ impl Game {
             let left = match kind {
                 ClockKind::Turn => self.turn_left,
                 ClockKind::Roll | ClockKind::AutoRoll => self.roll_left.take().unwrap_or(total),
+                ClockKind::SpecialBuild => self.special_left.take().unwrap_or(total),
                 _ => total,
             };
             self.clock = Some(Clock { player, kind, deadline: now + left, total });

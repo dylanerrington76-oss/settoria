@@ -17,8 +17,9 @@ impl Game {
             return false;
         }
         let p = c.player;
-        if c.kind != ClockKind::AutoRoll {
-            // (the automatic roll is not anybody running out of time)
+        if !matches!(c.kind, ClockKind::AutoRoll | ClockKind::SpecialBuild) {
+            // (the automatic roll is not anybody running out of time, and a Special Build mini-turn that is let run out
+            // is how most players pass: it would put a line in the log for each of them after every turn)
             self.log(LogEvent::TimedOut { player: p, kind: c.kind });
         }
         let mut rng = rand::thread_rng();
@@ -42,6 +43,7 @@ impl Game {
                 let _ = self.do_roll();
             }
             ClockKind::AutoRoll => self.speed_roll(),
+            ClockKind::SpecialBuild => self.end_special_build(),
             ClockKind::Discard => {
                 while self.phase == Phase::Discard {
                     let Some(&(q, need)) = self.discards.first() else { break };

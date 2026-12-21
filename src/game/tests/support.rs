@@ -127,6 +127,21 @@ pub(super) fn invariants(g: &Game) {
     for &v in &g.damaged {
         assert!(matches!(g.buildings[v], Some(b) if !b.city), "a loan must be a settlement");
     }
+    // The Special Build Phase: the players still to have a mini-turn are each listed once, are not the one who is up, and
+    // only wait while the phase lasts. Nothing is traded in it.
+    if g.phase == Phase::SpecialBuild {
+        assert!(g.settings.special_build_for(g.n), "a Special Build Phase in a game that doesn't play it");
+        assert!(!g.special_queue.contains(&g.current), "the player who is up is also waiting");
+        let mut queued = g.special_queue.clone();
+        queued.sort();
+        queued.dedup();
+        assert_eq!(queued.len(), g.special_queue.len(), "a player is waiting twice");
+        assert!(g.trades.is_empty());
+    } else if !g.special_queue.is_empty() {
+        // (a free pick that a road turned over earned pauses a mini-turn, and gives it back)
+        assert_eq!(g.phase, Phase::VolcanoPick, "players are waiting for a Special Build Phase that is not on");
+        assert!(g.mist_pick.is_some());
+    }
     // A volcano only waits while its phase lasts.
     if g.phase == Phase::VolcanoPick {
         assert!(g.volcano_active.is_some() && !g.volcano_picks.is_empty());
@@ -229,6 +244,52 @@ pub(super) fn play_random(g: &mut Game, rng: &mut impl Rng) {
                 let l = g.legal(p);
                 g.apply(p, Action::BuildRoad { edge: pick(&l.roads, rng).unwrap() })
                     .unwrap();
+            }
+            Phase::SpecialBuild => {
+                let l = g.legal(p);
+                // Building and buying go through as in the main phase; trading, playing cards, and rolling must be refused.
+                let refused = [
+                    Action::Roll,
+                    Action::BankTrade { give: random_resource(rng), get: random_resource(rng) },
+                    Action::OfferTrade { give: Res::new(1, 0, 0, 0, 0), want: Res::new(0, 1, 0, 0, 0) },
+                    Action::PlayKnight,
+                    Action::PlayRoadBuilding,
+                    Action::PlayYearOfPlenty { a: random_resource(rng), b: random_resource(rng) },
+                    Action::PlayMonopoly { resource: random_resource(rng) },
+                    Action::PlayAlchemist { dice: (3, 4) },
+                ];
+                let before = (g.players[p].hand, g.bank);
+                assert!(g.apply(p, refused.choose(rng).unwrap().clone()).is_err());
+                assert_eq!((g.players[p].hand, g.bank), before, "a refused action changed something");
+                // Another seat has no say in somebody else's mini-turn.
+                let other = PlayerId::new((p.index() + 1) % g.n);
+                assert!(g.apply(other, Action::EndTurn).is_err());
+                match rng.gen_range(0..9) {
+                    0 => {
+                        if let Some(v) = pick(&l.cities, rng) {
+                            let _ = g.apply(p, Action::BuildCity { vertex: v });
+                        }
+                    }
+                    1..=2 => {
+                        if let Some(v) = pick(&l.settlements, rng) {
+                            let _ = g.apply(p, Action::BuildSettlement { vertex: v });
+                        }
+                    }
+                    3..=4 => {
+                        if let Some(e) = pick(&l.roads, rng) {
+                            let _ = g.apply(p, Action::BuildRoad { edge: e });
+                        }
+                    }
+                    5 => {
+                        if let Some(v) = pick(&l.walls, rng) {
+                            let _ = g.apply(p, Action::BuildWall { vertex: v });
+                        }
+                    }
+                    6 => {
+                        let _ = g.apply(p, if rng.gen_bool(0.5) { Action::BuyDevWithDiamond } else { Action::BuyDev });
+                    }
+                    _ => g.apply(p, Action::EndTurn).unwrap(),
+                }
             }
             Phase::Main => {
                 let l = g.legal(p);

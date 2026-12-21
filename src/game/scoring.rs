@@ -247,8 +247,12 @@ impl Game {
     /// Declare the winner if somebody has reached the points target. A classic game only looks at the player whose
     /// turn it is. In Speed mode there are no turns, so anybody who has the points wins the moment they have them:
     /// `actor` (whoever's action this was) first if several have, else whoever has the most.
+    ///
+    /// Nobody wins in the Special Build Phase, where `current` is whoever's mini-turn it is: a player who gets to the
+    /// target there holds it until their own regular turn, and wins as that turn begins (this runs again after the
+    /// action or the timeout that ends the phase, by which time `current` is the player whose turn it is).
     pub(super) fn check_win_for(&mut self, actor: Option<PlayerId>) {
-        if self.phase == Phase::Setup || self.phase == Phase::GameOver {
+        if matches!(self.phase, Phase::Setup | Phase::SpecialBuild | Phase::GameOver) {
             return;
         }
         let target = self.settings.points_to_win as usize;

@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### [Unreleased]
+- new game rule **Special Build Phase** (on by default, in the lobby under Special Build Phase; played with 5 or more players and not offered in Speed mode): after each turn every other player, in turn order, gets a timed mini-turn (15 s Very Fast, 20 s Fast, 30 s Normal, 45 s Slow) to build or buy a development card with the cards in hand. No trading and no development cards played in a mini-turn. A player who reaches the points to win in a mini-turn wins when their next regular turn begins. Bots play it too
+
 ### [v2026.12.18]
 - new default rules: **Friendly Robber** is now on unless the host switches it off, and the **points to win** are 15 for games of 1 to 3 players and 10 for 4 or more (when the host leaves the setting at its default). A value the host picks is never changed. The game log now announces "Friendly Robber off" instead of "Friendly Robber on"
 

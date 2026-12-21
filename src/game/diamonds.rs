@@ -9,11 +9,11 @@
 //! the discard limit, discarding and stealing all read the hand, so a diamond never counts towards the limit and the robber
 //! can't take one. The supply is unlimited (the development deck is what runs out). Every seat sees every player's count.
 //!
-//! One diamond buys one development card in the player's own main phase (any time in Speed mode), exactly as if they had
+//! One diamond buys one development card in the player's own main phase or Special Build mini-turn (any time in Speed mode), exactly as if they had
 //! paid `COST_DEV`: the card is not playable until the next turn (the next roll in Speed mode), it counts as bought for the
 //! stats and earns the turn clock's time bonus.
 
-use super::{Game, Phase};
+use super::Game;
 use crate::log_event::LogEvent;
 use crate::types::PlayerId;
 
@@ -30,7 +30,7 @@ impl Game {
 
     /// Exchange one of `p`'s diamonds for the top card of the development deck.
     pub(super) fn do_buy_dev_with_diamond(&mut self, p: PlayerId) -> Result<(), String> {
-        if self.phase != Phase::Main {
+        if !self.phase.spends_cards() {
             return Err("You can't exchange a diamond right now".into());
         }
         if self.players[p].diamonds == 0 {

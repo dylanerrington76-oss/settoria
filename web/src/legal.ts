@@ -106,7 +106,8 @@ export function computeLegal(v: LegalInput): Legal {
       }
       break;
     }
-    case 'main': {
+    case 'main':
+    case 'special_build': {
       l.roads = legalRoads();
       l.bridges = legalBridges();
       if (v.settings.city_walls && mine.walls_left > 0) {

@@ -436,9 +436,9 @@ function reference(v, pending) {
     if (pending !== undefined) out.roads = sides[pending].filter((e) => roads[e] === null && !board.edges[e].bridge);
     else if (v.setup_needs === 'city') out.cities = board.vertices.map((_, c) => c).filter((c) => free(c) && !hexes[c].some(hidden));
     else out.settlements = board.vertices.map((_, c) => c).filter((c) => free(c) && !hexes[c].some(hidden));
-  } else if (phase === 'main' || phase === 'road_building') {
+  } else if (phase === 'main' || phase === 'special_build' || phase === 'road_building') {
     if (me.roads_left > 0) out.roads = roadList(false);
-    if (phase === 'main') {
+    if (phase === 'main' || phase === 'special_build') {
       if (settings.bridges && me.roads_left > 0) out.bridges = roadList(true);
       if (settings.city_walls && me.walls_left > 0) out.walls = board.vertices.map((_, c) => c).filter((c) => buildings[c] !== null && buildings[c].owner === p && buildings[c].city && !v.walls.includes(c));
       if (me.settlements_left > 0) out.settlements = board.vertices.map((_, c) => c).filter((c) => free(c) && sides[c].some((e) => roads[e] === p));
@@ -478,7 +478,7 @@ function randomPosition(id) {
   const dense = pick([0.05, 0.15, 0.4]);
   const buildings = board.vertices.map(() => (chance(dense) ? { owner: Math.floor(rand() * n), city: chance(0.3) } : null));
   const roads = board.edges.map(() => (chance(dense * 2) ? Math.floor(rand() * n) : null));
-  const phase = pick(['setup', 'main', 'main', 'main', 'road_building', 'move_robber', 'move_robber', 'roll']);
+  const phase = pick(['setup', 'main', 'main', 'main', 'special_build', 'road_building', 'move_robber', 'move_robber', 'roll']);
   const current = Math.floor(rand() * n);
   const settings = {
     speed: chance(0.3),

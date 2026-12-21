@@ -606,6 +606,8 @@ function statusFor(v: GameView): string {
       return mine ? 'Your Turn' : `${cur}'s Turn`;
     case 'road_building':
       return mine ? `Place ${v.road_building_left} Free Road${v.road_building_left === 1 ? '' : 's'}` : `${cur} is placing roads`;
+    case 'special_build':
+      return mine ? 'Special Build: Your Turn' : `Special Build: ${cur}`;
     case 'game_over':
       return 'Game Over';
   }
@@ -644,6 +646,8 @@ function statusParts(v: GameView): { label: string; main: string } {
       return mine
         ? { label: 'Free roads', main: `Place ${v.road_building_left}` }
         : { label: 'Placing roads', main: cur };
+    case 'special_build':
+      return { label: 'Special build', main: mine ? 'You' : cur };
     case 'game_over':
       return { label: '', main: 'Game Over' };
   }
@@ -822,6 +826,10 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
   // In Speed mode nobody has a turn: whatever `current` is (setup, the robber), the table is open to everyone in `main`.
   const mine = v.current === v.you;
   const main = v.phase === 'main' && (speed || mine);
+  // The Special Build Phase: your mini-turn to build or buy a development card (no trading, no cards played).
+  const special = v.phase === 'special_build' && mine;
+  // Where you may spend cards: the main phase, or your Special Build mini-turn.
+  const builds = main || special;
   const me = v.players[v.you];
   const act = useCallback(
     (a: object) => {
@@ -840,32 +848,32 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
       ? v.setup_needs === 'city'
         ? legal.cities
         : legal.settlements
-      : main && mode === 'settlement'
+      : builds && mode === 'settlement'
         ? legal.settlements
-        : main && mode === 'city'
+        : builds && mode === 'city'
           ? legal.cities
-          : main && mode === 'wall'
+          : builds && mode === 'wall'
             ? legal.walls
             : EMPTY_IDS;
-  const edgeTargets = (mine && placing) || (main && mode === 'road') ? legal.roads : main && mode === 'bridge' ? legal.bridges : EMPTY_IDS;
+  const edgeTargets = (mine && placing) || (builds && mode === 'road') ? legal.roads : builds && mode === 'bridge' ? legal.bridges : EMPTY_IDS;
   const hexTargets = mine && v.phase === 'move_robber' ? legal.hexes : EMPTY_IDS;
 
   // The board is memoized, so what it is handed has to stay the same function until what it reads has changed.
   const { phase, setup_needs: setupNeeds } = v;
   const onVertex = useCallback(
     (i: number) => {
-      const city = (mine && phase === 'setup' && setupNeeds === 'city') || (mode === 'city' && main);
-      act({ type: main && mode === 'wall' ? 'build_wall' : city ? 'build_city' : 'build_settlement', vertex: i });
+      const city = (mine && phase === 'setup' && setupNeeds === 'city') || (mode === 'city' && builds);
+      act({ type: builds && mode === 'wall' ? 'build_wall' : city ? 'build_city' : 'build_settlement', vertex: i });
       setMode(null);
     },
-    [act, mine, main, phase, setupNeeds, mode],
+    [act, mine, builds, phase, setupNeeds, mode],
   );
   const onEdge = useCallback(
     (i: number) => {
-      act({ type: main && mode === 'bridge' ? 'build_bridge' : 'build_road', edge: i });
-      if (phase === 'main') setMode(null);
+      act({ type: builds && mode === 'bridge' ? 'build_bridge' : 'build_road', edge: i });
+      if (phase === 'main' || phase === 'special_build') setMode(null);
     },
-    [act, main, phase, mode],
+    [act, builds, phase, mode],
   );
   const onHex = useCallback((i: number) => act({ type: 'move_robber', hex: i }), [act]);
 
@@ -876,7 +884,11 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
   }, [discardNeed]);
 
   const pickMode = (m: Exclude<BuildMode, null>) => setMode((cur) => (cur === m ? null : m));
-  const afford = (c: Res) => main && covers(v.hand, c);
+  const afford = (c: Res) => builds && covers(v.hand, c);
+  // A build mode left selected when the turn (or the mini-turn) ended, by the clock for one, doesn't carry over to the next.
+  useEffect(() => {
+    if (!builds) setMode(null);
+  }, [builds]);
   // A Road Building card in Speed mode leaves free roads to place whenever you like.
   const freeRoads = main && v.road_building_left > 0;
 
@@ -895,6 +907,7 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
     const p = who === null ? undefined : v.players[who];
     if (!p) return null;
     if (v.phase === 'game_over') return { color: p.color, text: who === v.you ? 'You won' : `${p.name} won` };
+    if (v.phase === 'special_build') return { color: p.color, text: who === v.you ? 'Your special build' : `${p.name}\u2019s special build` };
     return { color: p.color, text: who === v.you ? 'Your turn' : `${p.name}\u2019s turn` };
   })();
   // Speed mode with the table open: the countdown and the next robber as two hexagons (see SpeedHud) instead of the chip.
@@ -1003,7 +1016,7 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
           label="Exchange a diamond for a development card"
           title={`Exchange a diamond for a development card (${me.diamonds} diamond${me.diamonds === 1 ? '' : 's'}, ${v.deck_left} card${v.deck_left === 1 ? '' : 's'} left)`}
           badge={me.diamonds}
-          disabled={!main || me.diamonds === 0 || v.deck_left === 0}
+          disabled={!builds || me.diamonds === 0 || v.deck_left === 0}
           onClick={() => act({ type: 'buy_dev_with_diamond' })}
         />
       )}
@@ -1059,9 +1072,9 @@ export function GameScreen({ v, specs, send, clockOverride, room }: { v: GameVie
       {!speed && (
         <ActBtn
           kind="turn"
-          label="End turn"
-          title="End your turn"
-          disabled={!main}
+          label={special ? 'Done building' : 'End turn'}
+          title={special ? 'Done building: end your Special Build turn' : 'End your turn'}
+          disabled={!builds}
           onClick={() => {
             setMode(null);
             act({ type: 'end_turn' });

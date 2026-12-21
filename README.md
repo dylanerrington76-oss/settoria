@@ -6,7 +6,7 @@ computer runs the server.
 - **2 to 15 players**, with CPU players to fill empty seats.
 - **Maps**: Standard (2 to 4 players), Earth and USA (up to 8), plus any map you make with the built-in map editor or write
   as a JSON file. Custom maps can use volcano and gold hexes.
-- **Game rules** the host can switch on or tune in the lobby: bridges, Friendly Robber, Harbourmaster (an award for settlements and cities on harbours), city walls (a walled city is safe from the robber), and twenty-two numbers (points to win,
+- **Game rules** the host can switch on or tune in the lobby: bridges, Friendly Robber, the Special Build Phase for 5 or more players, Harbourmaster (an award for settlements and cities on harbours), city walls (a walled city is safe from the robber), and twenty-two numbers (points to win,
   piece limits, bank ratio, ...).
 - **Fair trading**: harbour owners can't make bank-rate deals with players, and a Monopoly is locked after you give away
   cards in trades.
