@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { AnchorIcon, Avatar, Chevron, CityWall, CountCard, DieFace, KnightsIcon, PersonIcon, PieceShape, RoadLenIcon, ToolIcon, isVeryDark, pieceEdge, shade } from './art';
-import { BankRow, diamondsInPlay, harbourTitle, Log, WinBar } from './ui';
+import { BankRow, diamondsInPlay, harbourTitle, Log, pickPlace, WinBar } from './ui';
 import type { ZoomEdge } from './mapZoom';
 import { GameView, luminance, total } from './types';
 
@@ -49,7 +49,7 @@ function shortStatus(v: GameView): string {
     case 'steal':
       return mine ? 'Rob a Player' : 'Robbing';
     case 'volcano_pick':
-      return 'Volcano';
+      return pickPlace(v) === 'ranch' ? 'Ranch' : 'Volcano';
     case 'main':
       if (v.settings.speed) return mine ? 'Robber next' : 'Next robber';
       return mine ? 'Your Turn' : 'Their Turn';

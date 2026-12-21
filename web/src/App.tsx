@@ -9,7 +9,6 @@ import Lobbies from './Lobbies';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
 import { PlayedPart, fetchPlayedFile, saveFile } from './playedGame';
-import { seenTerrain } from './mist';
 import { ResourcesPanel } from './ResourceCharts';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
 import { GameSettingsPanel, settingsDifferences } from './GameSettings';
@@ -29,6 +28,7 @@ import {
   SettingsDialog,
   TradeBanners,
   TradeModal,
+  pickPlace,
 } from './ui';
 import { loadSeat } from './roomStore';
 import { useRoute } from './route';
@@ -599,8 +599,8 @@ function statusFor(v: GameView): string {
       return mine ? 'Select Player to Rob' : `${cur} is choosing who to rob`;
     case 'volcano_pick':
       return v.volcano?.player === v.you
-        ? 'Pick a Free Resource'
-        : `${v.players[v.volcano?.player ?? v.current]?.name} is picking from the ${v.volcano && seenTerrain(v.board, v.revealed, v.volcano.hex) === 'gold' ? 'gold field' : 'volcano'}`;
+        ? pickPlace(v) === 'ranch' ? 'Pick a Resource' : 'Pick a Free Resource'
+        : `${v.players[v.volcano?.player ?? v.current]?.name} is picking from the ${pickPlace(v)}`;
     case 'main':
       if (v.settings.speed) return mine ? 'Next robber: you' : `Next robber: ${cur}`;
       return mine ? 'Your Turn' : `${cur}'s Turn`;
@@ -635,10 +635,10 @@ function statusParts(v: GameView): { label: string; main: string } {
     case 'steal':
       return mine ? { label: 'Your turn', main: 'Select Player to Rob' } : { label: 'Choosing who to rob', main: cur };
     case 'volcano_pick': {
-      const gold = v.volcano && seenTerrain(v.board, v.revealed, v.volcano.hex) === 'gold';
+      const place = pickPlace(v);
       return v.volcano?.player === v.you
-        ? { label: gold ? 'Gold field' : 'Volcano', main: 'Pick a Free Resource' }
-        : { label: `Picking from the ${gold ? 'gold field' : 'volcano'}`, main: v.players[v.volcano?.player ?? v.current]?.name ?? cur };
+        ? { label: place[0].toUpperCase() + place.slice(1), main: place === 'ranch' ? 'Pick a Resource' : 'Pick a Free Resource' }
+        : { label: `Picking from the ${place}`, main: v.players[v.volcano?.player ?? v.current]?.name ?? cur };
     }
     case 'main':
       return { label: v.settings.speed ? 'Next robber' : 'Turn', main: mine ? 'You' : cur };

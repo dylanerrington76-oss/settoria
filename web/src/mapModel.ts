@@ -11,6 +11,7 @@
 //   volcano       a numbered hex that is always a volcano (its number is always a 6 or 8): { "q": 0, "r": 0, "terrain": "volcano" }
 //   gold          a numbered hex that is always gold (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "gold" }
 //   diamond_mine  a numbered hex that pays diamonds (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "diamond_mine" }
+//   ranch         a numbered hex that swaps sheep for a free card (it takes an ordinary number): { "q": 0, "r": 0, "terrain": "ranch" }
 //   mist          any land hex can also be under mist (face down in the game until a road reaches it): add "mist": true
 //   port          a harbour on a coast edge, kind dealt at random: { "q": 0, "r": 0, "side": 4 }
 //

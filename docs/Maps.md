@@ -86,11 +86,12 @@ For big maps there are tools and a selection, described [below](#building-big-ma
 | Volcano | a numbered hex with `"terrain": "volcano"`: free resources, then lava (see [Volcanoes and gold](#volcanoes-and-gold)) |
 | Gold | a numbered hex with `"terrain": "gold"`: free resources, no lava |
 | Diamond | a numbered hex with `"terrain": "diamond_mine"`: pays diamonds, which buy development cards (see [Rules](Rules.md#diamond-mines)) |
+| Ranch | a numbered hex with `"terrain": "ranch"`: buildings swap sheep for cards of the owner's choice (see [Rules](Rules.md#ranches)) |
 | Mist (the **Mist** button, or the M key, with a hex selected) | `"mist": true` on the hex. The hex keeps its terrain and number in the editor, drawn under a thin fog; in a game nobody sees them until a road reaches it (see [Mist](#mist)) |
 | Port | a harbour on the coast of a hex, its kind dealt at random (a port can only sit on a coast edge; a hex placed against it removes it) |
 
 Striped means "dealt at random" everywhere in the editor. Hexes you place with a terrain (a resource, desert, volcano,
-gold or diamond mine) are never part of the random deal, so they don't change what the striped hexes become. The `terrain_pool`, `token_pool`
+gold, diamond mine or ranch) are never part of the random deal, so they don't change what the striped hexes become. The `terrain_pool`, `token_pool`
 and harbour `pool` are worked out from what is on the map, so they always add up: resources are shared out evenly (Standard's 4/4/4/3/3 split when the
 numbers don't divide), number tokens follow the Standard set, and about a fifth of the harbours are 3:1. **Settings** sets
 the author, the player range (by default worked out from how many starting settlements fit) and how many of the striped
@@ -163,13 +164,13 @@ random is written `"?"` (or left out).
 | `recommended_settings` | The rules the map suggests (see [Rules](Rules.md#game-settings)); the validator checks room for the starting settlements against them. |
 | `style` | How the browser draws the map; cosmetic only. `{ "sea_grid": true }` draws a faint hex grid across the open sea (Earth does). Unknown keys are refused. |
 
-- **Terrains** are `hills`, `forest`, `mountains`, `fields`, `pasture`, `desert`, `volcano`, `gold` and `diamond_mine`.
+- **Terrains** are `hills`, `forest`, `mountains`, `fields`, `pasture`, `desert`, `volcano`, `gold`, `diamond_mine` and `ranch`.
 - **Harbour kinds** are `any` (3:1) and one for each resource: `brick`, `lumber`, `ore`, `grain` and `wool` (2:1).
 - **Harbour sides** run clockwise from the east: 0 east, 1 south-east, 2 south-west, 3 west, 4 north-west, 5 north-east.
   A harbour can only sit on a coast edge.
 - **Bridge sites** are not in the file: they are worked out from the geometry when a game with bridges starts (see
   [Rules](Rules.md#bridges)).
-- **Number tokens** go to every hex that has one: all the resource hexes, gold, diamond mines and volcanoes. A desert never has one. A diamond mine's token is dealt like a resource hex's.
+- **Number tokens** go to every hex that has one: all the resource hexes, gold, diamond mines, ranches and volcanoes. A desert never has one. A diamond mine's or a ranch's token is dealt like a resource hex's.
 
 An example of the hexes of a map that fixes some things:
 

@@ -68,6 +68,14 @@ pub enum LogEvent {
     /// A gold field's number came up while the robber sat on it: nobody picks.
     GoldBlocked { hex: usize },
 
+    // ---- ranch ---------------------------------------------------------------------------
+    /// A ranch's number was rolled and `player` had to hand `count` sheep back to the bank; `count` picks follow.
+    RanchReturned { player: PlayerId, count: u8 },
+    /// `player` took the card they are owed for a sheep at a ranch.
+    RanchPicked { player: PlayerId, resource: Resource },
+    /// A ranch's number came up while the robber sat on it: nobody swaps.
+    RanchBlocked { hex: usize },
+
     // ---- mist ---------------------------------------------------------------------------
     /// `player`'s road or bridge turned over the hex `hex` (it was under mist) and it is `terrain`. `card` is the
     /// resource they were given for it: `None` for a desert, a gold field or a volcano (those pick, see

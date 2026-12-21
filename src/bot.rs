@@ -24,7 +24,7 @@
 //! | Bank trade | only if it leads to a build the bot can afford this turn; a share of what that build is worth |
 //! | Robber | the opponent pips on a hex, doubled for cities and weighted toward the public-points leader; a heavy penalty for the bot's own buildings |
 //! | Steal | the victim with the most cards, then the most public points |
-//! | Discard, volcano or gold pick | keep, or take, what completes the bot's current target (its best build, affordable or not) |
+//! | Discard, volcano, gold or ranch pick | keep, or take, what completes the bot's current target (its best build, affordable or not) |
 //! | End turn | 0, so the bot ends its turn when nothing scores above it |
 //!
 //! The spec above is silent about playing development cards and about player-to-player trades, so:
@@ -45,6 +45,7 @@
 //! `choose` is the whole brain: it looks at a `Game` and says what one seat would do. `Driver` is what the
 //! server runs: it gives the bots turns at a human pace, applies their moves, and counts their actions.
 
+use crate::terrain::Trigger;
 use crate::board::dice_ways;
 use crate::game::{Action, Game, Phase, Reply, COST_BRIDGE, COST_CITY, COST_DEV, COST_ROAD, COST_SETTLEMENT, COST_WALL, HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 use crate::types::{ByResource, DevCard, PlayerId, Res, Resource};
@@ -566,12 +567,19 @@ impl<'a> Mind<'a> {
                 continue;
             }
             let weight = spec.bot_yield_half_cards;
+            // A ranch swaps only what there is to give: the bot counts its own sheep (nobody else's hand is its to see).
+            let mut spare = spec.exchange_on(Trigger::Roll).map(|(give, _)| i32::from(g.players[self.me].hand[give]));
             for &v in &hex.vertices {
                 if g.robber_stops(hi, v) {
                     continue;
                 }
                 if let Some(b) = g.buildings[v] {
-                    let half_cards = weight * if b.city { 2 } else { 1 };
+                    let mut size = if b.city { 2 } else { 1 };
+                    if let (true, Some(left)) = (b.owner == self.me, spare.as_mut()) {
+                        size = size.min(*left);
+                        *left -= size;
+                    }
+                    let half_cards = weight * size;
                     if b.owner == self.me {
                         mine += half_cards;
                     } else {
@@ -1617,6 +1625,12 @@ mod tests {
             start(3, "standard", Settings::default(), |def| {
                 def.terrain_pool.insert(Terrain::Fields, 2);
                 def.terrain_pool.insert(Terrain::Volcano, 2);
+            })
+        });
+        check_games("ranch/3", || {
+            start(3, "standard", Settings::default(), |def| {
+                def.terrain_pool.insert(Terrain::Fields, 2);
+                def.terrain_pool.insert(Terrain::Ranch, 2);
             })
         });
         check_games("earth/4 bridges", || start(4, "earth", Settings { bridges: true, ..Settings::default() }, |_| {}));

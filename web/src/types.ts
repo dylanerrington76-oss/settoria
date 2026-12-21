@@ -282,7 +282,7 @@ export function friendlyRobberMaxVp(s: Pick<Settings, 'starting_settlements' | '
 export const diceWays = (total: number): number => (total >= 2 && total <= 12 ? 6 - Math.abs(7 - total) : 0);
 
 /** What the running countdown is for. Only `turn` is the standard per-turn clock. */
-export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'turn' | 'auto_roll' | 'special_build';
+export type ClockKind = 'setup_settlement' | 'setup_city' | 'setup_road' | 'roll' | 'discard' | 'robber' | 'steal' | 'volcano' | 'ranch' | 'turn' | 'auto_roll' | 'special_build';
 export const CLOCK_LABELS: Record<ClockKind, string> = {
   setup_settlement: 'Settlement',
   setup_city: 'City',
@@ -292,6 +292,7 @@ export const CLOCK_LABELS: Record<ClockKind, string> = {
   robber: 'Robber',
   steal: 'Rob',
   volcano: 'Volcano',
+  ranch: 'Ranch',
   turn: '',
   auto_roll: 'Next roll',
   special_build: 'Build',
@@ -305,6 +306,7 @@ export const CLOCK_TITLES: Record<ClockKind, string> = {
   robber: 'Time left to move the robber (not counted against turn time)',
   steal: 'Time left to choose who to rob (not counted against turn time)',
   volcano: 'Time left to pick a free resource from the volcano (not counted against turn time)',
+  ranch: 'Time left to pick a resource at the ranch (not counted against turn time)',
   turn: 'Time left on this turn',
   auto_roll: 'Time until the server rolls the dice',
   special_build: 'Time left in the Special Build Phase (not counted against turn time)',
@@ -322,7 +324,7 @@ export interface TimerView {
   sent?: number;
 }
 
-export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold' | 'diamond_mine';
+export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold' | 'diamond_mine' | 'ranch';
 /** What the board says a hex is: a terrain, or `'mist'` for a hex that is face down (see mist.ts). */
 export type HexTerrain = Terrain | 'mist';
 
@@ -363,6 +365,8 @@ export interface TerrainSpec {
   free_pick: boolean;
   /** It pays its buildings diamonds, not cards (diamond mine): 1 for a settlement, 2 for a city. */
   diamonds: boolean;
+  /** Its buildings swap sheep for a card of the owner's choice (ranch): once for a settlement, twice for a city. */
+  exchange: boolean;
   palette: TerrainPalette;
   /** The resource symbol's colors, for a hex that makes a resource. */
   glyph: TerrainGlyph | null;
@@ -531,7 +535,7 @@ export interface Lava {
   die: number;
   vertex: number;
 }
-/** Who is picking a free resource from an erupting volcano, and how many cards they still take (`VolcanoView` in src/game.rs). */
+/** Who is picking a resource at a volcano, gold field or ranch, and how many cards they still take (`VolcanoView` in src/game.rs). */
 export interface VolcanoView {
   hex: number;
   player: number;
@@ -584,6 +588,10 @@ export type LogEvent =
   | { type: 'volcano_blocked'; hex: number }
   | { type: 'gold_picked'; player: number; resource: number }
   | { type: 'gold_blocked'; hex: number }
+  /** A ranch's number was rolled and the player handed `count` sheep back to the bank; that many picks follow. */
+  | { type: 'ranch_returned'; player: number; count: number }
+  | { type: 'ranch_picked'; player: number; resource: number }
+  | { type: 'ranch_blocked'; hex: number }
   /** A road or bridge turned a hex over; `card` is the resource it paid the builder (null: a desert, an empty bank, or a free pick to come). */
   | { type: 'mist_lifted'; player: number; hex: number; terrain: Terrain; card: number | null }
   | { type: 'mist_picked'; player: number; resource: number }

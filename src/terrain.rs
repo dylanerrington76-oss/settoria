@@ -43,11 +43,15 @@ pub enum Terrain {
     /// is exchanged for a development card (`Action::BuyDevWithDiamond`). It is dealt its token like any resource hex.
     /// In map files it is `"diamond_mine"`.
     DiamondMine,
+    /// Produces no resource of its own. When its number is rolled, each building on it swaps sheep for a card of the
+    /// owner's choice: the sheep go back to the bank first (see `YieldKind::Exchange`). It is dealt its token like any
+    /// resource hex, and only a roll of its number does anything.
+    Ranch,
 }
 
 impl Terrain {
     /// Every terrain, in the order of `TERRAIN_SPECS` (which a compile-time check keeps equal to the enum's).
-    pub const ALL: [Terrain; 9] = [
+    pub const ALL: [Terrain; 10] = [
         Terrain::Hills,
         Terrain::Forest,
         Terrain::Mountains,
@@ -57,6 +61,7 @@ impl Terrain {
         Terrain::Volcano,
         Terrain::Gold,
         Terrain::DiamondMine,
+        Terrain::Ranch,
     ];
 
     /// This terrain's row in `TERRAIN_SPECS`.
@@ -79,7 +84,7 @@ impl Terrain {
     pub fn resource(self) -> Option<Resource> {
         match self.spec().yield_kind {
             YieldKind::Fixed(r) => Some(r),
-            YieldKind::None | YieldKind::FreePick { .. } | YieldKind::Diamonds { .. } => None,
+            YieldKind::None | YieldKind::FreePick { .. } | YieldKind::Diamonds { .. } | YieldKind::Exchange { .. } => None,
         }
     }
 
@@ -91,6 +96,11 @@ impl Terrain {
     /// A hex that pays diamonds instead of resource cards (`YieldKind::Diamonds`).
     pub fn gives_diamonds(self) -> bool {
         matches!(self.spec().yield_kind, YieldKind::Diamonds { .. })
+    }
+
+    /// A hex where buildings swap one resource for a card of the owner's choice (`YieldKind::Exchange`).
+    pub fn gives_exchange(self) -> bool {
+        matches!(self.spec().yield_kind, YieldKind::Exchange { .. })
     }
 }
 
@@ -131,6 +141,9 @@ pub enum YieldKind {
     /// Diamonds, not cards: `count` for a settlement, twice that for a city. A diamond is kept apart from the hand (it
     /// never counts towards the discard limit and the robber can't take it) and is exchanged for a development card.
     Diamonds { count: u8 },
+    /// A swap: `count` times for a settlement, twice that for a city, the owner must hand the bank one card of `give`
+    /// and then takes any one card from it. They give as many as they hold, up to that number; with none, nothing happens.
+    Exchange { give: Resource, count: u8 },
 }
 
 /// Something that can happen to a hex that pays out.
@@ -155,6 +168,7 @@ pub struct Triggers {
 impl Triggers {
     pub const NONE: Triggers = Triggers { roll: false, last_setup_settlement: false, mist_reveal: false };
     pub const ALL: Triggers = Triggers { roll: true, last_setup_settlement: true, mist_reveal: true };
+    pub const ROLL: Triggers = Triggers { roll: true, last_setup_settlement: false, mist_reveal: false };
 
     pub fn fires(self, t: Trigger) -> bool {
         match t {
@@ -262,20 +276,29 @@ impl TerrainSpec {
         }
     }
 
+    /// What a settlement beside it swaps when `t` comes up: the resource it must give, and how many times (a city
+    /// gets twice that).
+    pub fn exchange_on(&self, t: Trigger) -> Option<(Resource, u8)> {
+        match self.yield_kind {
+            YieldKind::Exchange { give, count } if self.triggers_on.fires(t) => Some((give, count)),
+            _ => None,
+        }
+    }
+
     /// Whether a roll of its number has to be worked through one hex at a time after the production is paid: it has free
-    /// picks to make or an effect to carry out (`Game::start_volcanoes`). A hex that only pays a fixed resource doesn't.
+    /// picks or swaps to make or an effect to carry out (`Game::start_volcanoes`). A hex that only pays a fixed resource doesn't.
     pub fn resolves_after_roll(&self) -> bool {
-        self.pick_on(Trigger::Roll).is_some() || self.post_roll_effect != PostRollEffect::None
+        self.pick_on(Trigger::Roll).is_some() || self.exchange_on(Trigger::Roll).is_some() || self.post_roll_effect != PostRollEffect::None
     }
 }
 
 /// What the browser is sent of a row (`ServerMsg::TerrainSpecs`): what it draws and words with. The rules stay on the
 /// server. `resource` is the resource's number, or `null`; `free_pick` tells the log and the pick bar what kind of hex it is
-/// and `diamonds` says that a building beside it is paid diamonds (the log words it differently);
+/// and `diamonds` says that a building beside it is paid diamonds (the log words it differently); `exchange` that it swaps cards;
 /// `robber_start_eligible` is for the map editor, which checks a map the way `validate::check_robber` does.
 impl Serialize for TerrainSpec {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let mut o = s.serialize_struct("TerrainSpec", 11)?;
+        let mut o = s.serialize_struct("TerrainSpec", 12)?;
         o.serialize_field("key", &self.terrain)?;
         o.serialize_field("name", self.name)?;
         o.serialize_field("article_name", self.article_name)?;
@@ -284,6 +307,7 @@ impl Serialize for TerrainSpec {
         o.serialize_field("resource", &self.terrain.resource())?;
         o.serialize_field("free_pick", &self.terrain.gives_free_pick())?;
         o.serialize_field("diamonds", &self.terrain.gives_diamonds())?;
+        o.serialize_field("exchange", &self.terrain.gives_exchange())?;
         o.serialize_field("palette", &self.palette)?;
         o.serialize_field("glyph", &self.glyph)?;
         o.serialize_field("reminder", &self.reminder)?;
@@ -436,6 +460,24 @@ pub const TERRAIN_SPECS: &[TerrainSpec] = &[
         ),
         ..BASE
     },
+    TerrainSpec {
+        terrain: Terrain::Ranch,
+        name: "ranch",
+        article_name: "a ranch",
+        yield_kind: YieldKind::Exchange { give: Resource::Wool, count: 1 },
+        // Only the dice: a starting settlement or a road turning it over from mist does nothing.
+        triggers_on: Triggers::ROLL,
+        // A swap adds no card, and needs a sheep to start with: half of one, to a bot.
+        bot_yield_half_cards: 1,
+        palette: palette("#a8dcea", "#6fbcd2", "#47869c", "#d5f1f7"),
+        reminder: Some(
+            "Ranch: when its number is rolled, each settlement next to it must return 1 sheep (wool) to the bank and then takes 1 card \
+             of your choice from the bank; a city does this twice. You swap only as many sheep as you hold, and with none nothing \
+             happens. The robber on the ranch stops the swap. Your starting placements get nothing from a ranch, and nor does a road \
+             that turns one over from mist.",
+        ),
+        ..BASE
+    },
 ];
 
 // `Terrain::spec` indexes the table by the enum's number: the rows must be in the enum's order, one for each.
@@ -492,6 +534,9 @@ mod tests {
             } else {
                 assert!(s.bot_yield_half_cards > 0, "{n}");
             }
+            if let YieldKind::Exchange { count, .. } = s.yield_kind {
+                assert!(count > 0, "{n}");
+            }
             assert_eq!(s.glyph.is_some(), matches!(s.yield_kind, YieldKind::Fixed(_)), "{n}: a resource symbol only where there is a resource");
             if let YieldKind::FreePick { count } | YieldKind::Diamonds { count } = s.yield_kind {
                 assert!(count > 0, "{n}");
@@ -525,14 +570,23 @@ mod tests {
         let robber: Vec<Terrain> = Terrain::ALL.into_iter().filter(|t| t.spec().robber_start_eligible).collect();
         assert_eq!(robber, [Terrain::Desert]);
         let resources: Vec<Option<Resource>> = Terrain::ALL.into_iter().map(Terrain::resource).collect();
-        assert_eq!(resources, [Some(Resource::Brick), Some(Resource::Lumber), Some(Resource::Ore), Some(Resource::Grain), Some(Resource::Wool), None, None, None, None]);
+        assert_eq!(resources, [Some(Resource::Brick), Some(Resource::Lumber), Some(Resource::Ore), Some(Resource::Grain), Some(Resource::Wool), None, None, None, None, None]);
+        // Only the ranch swaps, only a roll sets it off, and the robber stops it.
+        let swaps: Vec<Terrain> = Terrain::ALL.into_iter().filter(|t| t.gives_exchange()).collect();
+        assert_eq!(swaps, [Terrain::Ranch]);
+        let ranch = Terrain::Ranch.spec();
+        assert_eq!((ranch.has_number, ranch.token_priority, ranch.robber_start_eligible), (true, TokenPriority::Standard, false));
+        assert!(ranch.robber_blocks_yield && ranch.resolves_after_roll());
+        assert_eq!(ranch.exchange_on(Trigger::Roll), Some((Resource::Wool, 1)));
+        assert_eq!((ranch.exchange_on(Trigger::LastSetupSettlement), ranch.exchange_on(Trigger::MistReveal)), (None, None));
+        assert_eq!((ranch.fixed_on(Trigger::Roll), ranch.pick_on(Trigger::Roll), ranch.diamonds_on(Trigger::Roll)), (None, None, None));
         assert_eq!(Terrain::Desert.spec().spot_rule, SpotRule::AvoidFixedSame);
         // Only the volcano has lava, and the robber stops what it yields but not the eruption.
         let lava: Vec<Terrain> = Terrain::ALL.into_iter().filter(|t| t.spec().post_roll_effect == PostRollEffect::LavaFlow).collect();
         assert_eq!(lava, [Terrain::Volcano]);
         assert!(Terrain::Volcano.spec().robber_blocks_yield && !Terrain::Volcano.spec().robber_blocks_post_effect);
         // A roll makes something happen at every hex that yields, and at no desert.
-        assert_eq!(Terrain::ALL.into_iter().filter(|t| t.spec().fixed_on(Trigger::Roll).is_some() || t.spec().resolves_after_roll()).count(), 7);
+        assert_eq!(Terrain::ALL.into_iter().filter(|t| t.spec().fixed_on(Trigger::Roll).is_some() || t.spec().resolves_after_roll()).count(), 8);
         assert_eq!(Terrain::Volcano.spec().bot_yield_half_cards * 2, Terrain::Gold.spec().bot_yield_half_cards);
         assert_eq!(Terrain::Volcano.spec().pick_on(Trigger::MistReveal), Some(1));
         assert_eq!(Terrain::Forest.spec().fixed_on(Trigger::Roll), Some(Resource::Lumber));
@@ -546,7 +600,7 @@ mod tests {
         assert_eq!(
             forest,
             serde_json::json!({
-                "key": "forest", "name": "forest", "article_name": "a forest", "has_number": true, "robber_start_eligible": false, "resource": 1, "free_pick": false, "diamonds": false,
+                "key": "forest", "name": "forest", "article_name": "a forest", "has_number": true, "robber_start_eligible": false, "resource": 1, "free_pick": false, "diamonds": false, "exchange": false,
                 "palette": { "center": "#17a047", "edge": "#08893c", "border": "#066a2d", "hi": "#69d252" },
                 "glyph": { "fill": "#3aa24a", "fill2": "#58bd5c", "stroke": "#176d2b" },
                 "reminder": null
@@ -568,10 +622,13 @@ mod tests {
         assert!(mine["resource"].is_null() && mine["glyph"].is_null());
         assert_eq!((&mine["free_pick"], &mine["diamonds"]), (&serde_json::json!(false), &serde_json::json!(true)));
         assert!(mine["reminder"].as_str().unwrap().starts_with("Diamond mine: "));
+        let ranch = serde_json::to_value(Terrain::Ranch.spec()).unwrap();
+        assert_eq!((&ranch["key"], &ranch["exchange"], &ranch["free_pick"]), (&serde_json::json!("ranch"), &serde_json::json!(true), &serde_json::json!(false)));
+        assert!(ranch["resource"].is_null() && ranch["glyph"].is_null());
         for s in TERRAIN_SPECS {
             // (the keys of a JSON object come out in alphabetical order)
             let keys: Vec<String> = serde_json::to_value(s).unwrap().as_object().unwrap().keys().cloned().collect();
-            let mut want = ["key", "name", "article_name", "has_number", "robber_start_eligible", "resource", "free_pick", "diamonds", "palette", "glyph", "reminder"].map(String::from);
+            let mut want = ["key", "name", "article_name", "has_number", "robber_start_eligible", "resource", "free_pick", "diamonds", "exchange", "palette", "glyph", "reminder"].map(String::from);
             want.sort();
             assert_eq!(keys, want, "{}", s.name);
         }

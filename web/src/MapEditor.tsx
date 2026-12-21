@@ -1,5 +1,5 @@
 // The map editor page (/map-editor). Drag striped hexes, resource hexes (forest, pasture, fields, mountains, hills),
-// deserts, volcanoes, gold, diamond mines and ports from the bar at the bottom onto the sea, move them around, and download the result as a map file the lobby accepts. An existing map file can be
+// deserts, volcanoes, gold, diamond mines, ranches and ports from the bar at the bottom onto the sea, move them around, and download the result as a map file the lobby accepts. An existing map file can be
 // opened first. What the pieces mean and how the file is written is in mapModel.ts.
 //
 // For big maps there are also tools (left of the sea): a brush that paints or erases whole stretches of hexes in one
@@ -80,7 +80,7 @@ interface View {
   y: number;
   k: number;
 }
-/** A bar piece: the striped hex, a port, or a hex of one fixed terrain (a resource, desert, volcano, gold or diamond mine). */
+/** A bar piece: the striped hex, a port, or a hex of one fixed terrain (a resource, desert, volcano, gold, diamond mine or ranch). */
 type Piece = 'wild' | 'port' | Terrain;
 
 /** The terrain a hex piece is written with: a striped hex is dealt at random (null). */
@@ -193,6 +193,7 @@ const TILES: { piece: Piece; label: string}[] = [
   { piece: 'volcano', label: 'Volcano'},
   { piece: 'gold', label: 'Gold'},
   { piece: 'diamond_mine', label: 'Diamond' },
+  { piece: 'ranch', label: 'Ranch' },
 ];
 
 const pieceName = (p: Piece) => (p === 'wild' ? 'Striped' : (TILES.find((t) => t.piece === p)?.label ?? p));

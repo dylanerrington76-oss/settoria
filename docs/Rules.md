@@ -2,7 +2,7 @@
 
 This is how Settoria plays, as the server implements it (`src/game/`; the rules engine validates every action, so
 what is written here is what is enforced). The base rules are the familiar ones, plus a handful of Settoria's own: special hexes
-(volcano and gold), bridges, two trading rules aimed at fairness, and a chosen set of **game settings** the host can
+(volcano, gold, diamond mine and ranch), bridges, two trading rules aimed at fairness, and a chosen set of **game settings** the host can
 change in the lobby.
 
 - [The game at a glance](#the-game-at-a-glance)
@@ -11,6 +11,7 @@ change in the lobby.
 - [Building](#building)
 - [Special hexes: volcano and gold](#special-hexes-volcano-and-gold)
 - [Diamond mines](#diamond-mines)
+- [Ranches](#ranches)
 - [Mist](#mist)
 - [Bridges](#bridges)
 - [Trading](#trading)
@@ -162,6 +163,29 @@ built-in maps has one: they come with custom maps (the [map editor](Maps.md#the-
 - Diamond counts are **public**: everyone sees each player's diamonds. A mine's diamonds are not counted as dice income
   or in Luck and Blocked.
 - A mine takes its number token like any resource hex (no special priority).
+
+## Ranches
+
+A **ranch** is a numbered hex where **sheep** (wool) are swapped for cards of your choice. None of the built-in maps has
+one: they come with custom maps (the [map editor](Maps.md#the-map-editor) has a piece for it).
+
+- When its number is rolled (not on a 7), each player with buildings on the ranch **must** return sheep to the bank: **1
+  for each settlement and 2 for each city**, added up over their buildings on that hex. For each sheep returned they
+  take **1 card of their choice** from the bank, which may be a sheep.
+- You swap only as many sheep as you hold (a city with one sheep swaps once). With no sheep, nothing happens.
+- The roll's production is paid out first, so a sheep collected on the same roll can be swapped.
+- Everybody's sheep go back **first**, and the picks follow one player at a time, in turn order starting with whoever's
+  turn it is. A sheep taken in a pick is not asked for again by the same ranch.
+- Each pick has **15 seconds** (the clock reads *Ranch*) and does not count against the turn clock. If the time runs out,
+  everything that player is still owed there is picked at random.
+- The **robber** on the ranch stops the swap: nothing is returned and nothing is taken. As elsewhere, a walled city is
+  safe from the robber and still swaps.
+- If several pick hexes carry the number rolled (volcano, gold or ranch), they come up one after another in the order of
+  the map file.
+- Only dice rolls set a ranch off. A last starting settlement or city beside it gets nothing, and so does a road that
+  turns it over from [mist](#mist).
+- A swap is not dice income, and doesn't count in Luck or Blocked.
+- A ranch takes its number token like any resource hex (no special priority).
 
 ## Mist
 
@@ -409,7 +433,7 @@ beside the status pill counts down whichever timer is running, and turns red und
 | Discard after a 7 (everyone at once) | 20 s | each player who hasn't discarded loses random cards |
 | Move the robber | 20 s | placed on a random 6 or 8 hex (never the one it is on), or any allowed hex if Friendly Robber rules those out |
 | Choose who to rob | 15 s | a random candidate |
-| Pick free resources at a volcano or gold field | 15 s | everything that player still owes is picked at random from what the bank has |
+| Pick resources at a volcano, gold field or ranch | 15 s | everything that player still owes is picked at random from what the bank has |
 | Special Build Phase: each player's mini-turn | 15 / 20 / 30 / 45 s by mode | the mini-turn ends (nothing is logged) |
 | Your turn (the **turn clock**) | 30 / 60 / 120 / 240 s by mode | the turn ends (unplaced Road Building roads are placed at random) |
 

@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { Glyph, PortLabel, shade } from './art';
 import { DiamondMineArt, GoldArt, MistArt, VolcanoArt, hexPoints } from './Board';
 import { DesertArt, DesertDefs } from './DesertArt';
+import { RanchArt } from './RanchArt';
 import { EdHex, PortKind, S } from './mapModel';
 import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
 
@@ -57,6 +58,7 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
       <polygon points={hexPoints(0, 0, S * 0.935)} fill={st ? st.border : STRIPE_BLACK} />
       <polygon points={hexPoints(0, 0, S * 0.885)} fill={t ? `url(#${uid}-g-${t})` : `url(#${uid}-stripes)`} />
       {t === 'desert' && <DesertArt cx={0} cy={0} uid={uid} scale={S} />}
+      {t === 'ranch' && <RanchArt cx={0} cy={0} scale={S} />}
       <polygon points={hexPoints(0, 0, S * 0.845)} fill="none" stroke={st ? st.hi : '#ffffff'} strokeWidth={1.6} opacity={st ? 0.75 : 0.35} />
       {t && (t === 'pasture' || t === 'fields' || t === 'forest') &&
         [-1, 1].map((d) => (

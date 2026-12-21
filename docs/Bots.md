@@ -87,6 +87,7 @@ whoever has the most public points among the others.
 
 ## Special hexes and bridges
 
+- A **ranch's** roll counts as 1 half-card (a swap adds no card). When weighing a roll, a bot counts its own ranch swaps only as far as its sheep go.
 - A **diamond mine's** roll counts as 4 half-cards (`bot_yield_half_cards`); its diamonds are spent on development cards. A **volcano's** production counts for **half**, because its lava can wreck the building, and a **gold** field counts in
   full, because gold gives the same free pick with no lava. Both are valued by their number's pips. See
   [Rules](Rules.md#special-hexes-volcano-and-gold).
@@ -106,7 +107,7 @@ whoever has the most public points among the others.
 - It lets **one bot make one move** at a time, with a random pause of 450 to 900 ms after each, so people can follow what
   happens. The first move comes a moment after the game appears on everyone's screen.
 - It counts each seat's actions in its current turn, and ends the turn after 15.
-- A bot is asked about moves even when it isn't its turn: to discard, to pick at a volcano or gold field, and to decline
+- A bot is asked about moves even when it isn't its turn: to discard, to pick at a volcano, gold field or ranch, and to decline
   trade offers.
 - The bot only ever picks moves the rules list as legal. If the rules refuse one anyway, that is a bug: it is logged to
   stderr, the bots stay still for 2 seconds, and the game's own clocks play the seat if it keeps happening.

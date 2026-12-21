@@ -93,7 +93,7 @@ All of these are sent after joining, in a game, and are checked against the rule
 | `play_alchemist{dice}` | Play an Alchemist before the roll, in place of it: `dice` is `[first, second]`, each 1 to 6, and the roll is carried out with them. Refused after the roll, in Speed mode, or with a die outside 1 to 6. |
 | `move_robber{hex}`, `steal{victim}` | The robber steps after a 7 or a Knight. |
 | `discard{cards}` | Discard a bundle of exactly the required number of cards. |
-| `volcano_pick{resource}` | One free resource, by the player whose pick it is at a volcano or gold field. |
+| `volcano_pick{resource}` | One resource, by the player whose pick it is at a volcano, gold field or ranch. |
 | `bank_trade{give,get}` | Trade at the best ratio you have; `give` and `get` are single resources. |
 | `offer_trade{give,want}` | Open another player offer (bundles). Refused for an exact duplicate or beyond 4 open offers. |
 | `respond_trade{id,accept}` | Accept or decline one offer. |
@@ -214,7 +214,7 @@ have declined. Up to 4 offers can be open at once, each with its own `id`, uniqu
 
 `timer` is `null` or `{kind, player, remaining_ms, total_ms}`:
 
-- `kind` is `setup_settlement`, `setup_city`, `setup_road`, `roll`, `discard`, `robber`, `steal`, `volcano`, `turn`, `special_build` (a mini-turn: 15, 20, 30 or 45 s by the timer mode) or, in Speed mode,
+- `kind` is `setup_settlement`, `setup_city`, `setup_road`, `roll`, `discard`, `robber`, `steal`, `volcano`, `ranch`, `turn`, `special_build` (a mini-turn: 15, 20, 30 or 45 s by the timer mode) or, in Speed mode,
   `auto_roll`: the countdown to the next automatic roll (10 s, longer with a variable roll timer, in which case `total_ms` is the length of the countdown that is running; see [Rules](Rules.md#speed-mode)).
 - `player` is whose action the clock waits for (during a volcano pick, the player whose pick it is).
 - `remaining_ms` is measured when the view was built, so clients count down from the moment the message arrives, and need
@@ -233,8 +233,9 @@ for the whole game, and a view carries the newest 25. They are defined in `src/l
 | Dice and the robber | `rolled{player,dice}`, `dice_rolled{dice}` (Speed mode: the server's roll), `collected{player,cards}`, `bank_short{resource}`, `must_discard{limit}`, `discarded{player,count}`, `robber_must_move`, `robber_moved{player}`, `stole{player,victim}` |
 | Volcano and gold | `volcano_picked{player,resource}`, `volcano_blocked{hex}`, `volcano_bank_empty`, `lava_flow{hex,die,effect,owner}` with `effect` of `nothing`, `destroyed` or `demoted`, `gold_picked{player,resource}`, `gold_blocked{hex}` |
 | Building and cards | `placed_settlement`, `placed_city`, `built_settlement`, `built_road`, `built_bridge`, `built_city`, `bought_dev_card`, `played_knight`, `played_road_building`, `played_year_of_plenty{player,first,second}`, `played_monopoly{player,resource,taken}`, `played_alchemist{player}` (followed by the `rolled` event with the chosen dice) |
+| Ranch | `ranch_returned{player,count}` (`count` sheep went back to the bank and that many picks follow), `ranch_picked{player,resource}`, `ranch_blocked{hex}` |
 | Diamonds | `diamonds_collected{player,count}` (a roll, the last starting placement or a mist reveal paid `count` diamonds), `bought_dev_card_with_diamond{player}` |
-| Mist | `mist_lifted{player,hex,terrain,card}` (a road or bridge turned `hex` over; `card` is the resource it paid, or `null` for a desert, an empty bank, or a gold field or volcano whose free pick follows), `mist_picked{player,resource}` (that free pick) |
+| Mist | `mist_lifted{player,hex,terrain,card}` (a road or bridge turned `hex` over; `card` is the resource it paid, or `null` for a desert, a ranch, a diamond mine, an empty bank, or a gold field or volcano whose free pick follows), `mist_picked{player,resource}` (that free pick) |
 | Trading | `bank_trade{player,give,get,ratio}`, `trade_proposed{player}`, `trade_completed{player,with}` |
 | Awards and the end | `longest_road_taken{player,roads}`, `longest_road_lost`, `largest_army_taken{player,knights}`, `harbourmaster_taken{player,points}` (`points` are the harbour points that took it), `harbourmaster_lost` (nobody holds it any more), `won{player,points}` |
 | Timers | `timed_out{player,kind}` (`kind` as in the [timer](#the-timer)) |
@@ -354,7 +355,7 @@ and `r`, so the server does not send them. `board` is:
 - `map` is the id of the map the game is on, and `style` is the map's `style` (`{sea_grid}`; the browser draws from this,
   never from the map's name).
 - `hexes` are `[q, r, terrain, number]` in the order of the map file. That order numbers the corners and sides, so it is
-  part of the protocol. `terrain` includes `volcano`, `gold` and `diamond_mine`.
+  part of the protocol. `terrain` includes `volcano`, `gold`, `diamond_mine` and `ranch`.
 - `ports` name their two corners by number, and `desert` is the hex the robber starts on.
 - `bridges` are the bridge sites as pairs of corner numbers, in side order; it is left out when there are none.
 
