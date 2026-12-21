@@ -120,9 +120,18 @@ impl Game {
         bank_rate_deal(give, get.total(), h.any, &h.resource)
     }
 
+    /// Why a trade is refused outside the main phase.
+    fn no_trading_now(&self) -> &'static str {
+        if self.phase == Phase::SpecialBuild {
+            "You can't trade in the Special Build Phase"
+        } else {
+            "You can only trade after rolling"
+        }
+    }
+
     pub(super) fn do_bank_trade(&mut self, p: PlayerId, give: Resource, get: Resource) -> Result<(), String> {
         if self.phase != Phase::Main {
-            return Err("You can only trade after rolling".into());
+            return Err(self.no_trading_now().into());
         }
         if give == get {
             return Err("Pick two different resources".into());
@@ -146,7 +155,7 @@ impl Game {
     /// Open another offer to every other player
     pub(super) fn do_offer_trade(&mut self, p: PlayerId, give: Res, want: Res) -> Result<(), String> {
         if self.phase != Phase::Main {
-            return Err("You can only trade after rolling".into());
+            return Err(self.no_trading_now().into());
         }
         if give.total() == 0 || want.total() == 0 {
             return Err("A trade needs cards on both sides".into());

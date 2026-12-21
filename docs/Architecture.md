@@ -61,7 +61,9 @@ check (`Game::apply`), and the lobby code only decides who may ask for what.
 
 1. The browser sends an action, for example `{"type":"build_road","edge":17}` (`useGame.ts`).
 2. `handle_socket` parses it, takes the lock of the room the connection is attached to (and no other) and calls `Room::handle`. A room message (lobby, bots) is dealt with
-   there; anything else is a game `Action` for the seat whose token the connection joined with.
+   there; anything else is a game `Action` for the seat whose token the connection joined with. `start` is the exception (`start_game`): the seats, choices and map are copied out under the
+   lock, the game is built (the board is dealt) with `spawn_blocking` and no lock held, and the room is locked again to
+   put it on the table. Until then the table counts as playing: nobody new sits down and the lobby can't be changed.
 3. `Game::apply` runs the rules. Only the current player may act, except to discard, respond to a trade or pick a free
    resource. If it is allowed, the state changes; if not it returns the reason in words, and `Room` sends it as an `error`.
 4. After a successful action the game checks for a win, withdraws trade offers that no longer make sense, moves the
@@ -91,11 +93,19 @@ show, from the `remaining_ms` in the last message.
 | `volcano_pick` | the player whose free pick it is | `volcano` |
 | `main` | the current player to build, trade, play cards or end the turn | `turn` |
 | `road_building` | the two free roads of a Road Building card | `turn` |
+| `special_build` | a mini-turn of the Special Build Phase: `current` builds or buys a development card, or ends it with `end_turn` | `special_build` |
 | `game_over` | `reset`, from each person in turn (each goes to the lobby alone; the game is dropped after the last) | none |
 
 The usual path is `setup` → (`roll` → `main`)\*, where `roll` may detour through `discard` → `move_robber` → `steal` after a
 7, and `main` through `volcano_pick` right after production when a volcano or gold number came up. A Knight sends either
 `roll` or `main` through `move_robber` and back to wherever it came from (`resume_phase`).
+
+With the Special Build Phase on (`Settings::special_build_for`: 5 or more players, no Speed mode), ending a turn goes to
+`special_build` instead of `roll`: `special_queue` holds the other players in turn order, `current` is the one up, and
+`end_special_build` (an `end_turn` or the mini-turn's clock) moves on to the next, and after the last to `roll` for
+`special_next`. A free pick from a road that turns mist over detours through `volcano_pick` and back, and the clock
+keeps the time that was left (`special_left`). `check_win_for` never declares a winner in this phase: the points of
+a player who reached the target there are counted when their own turn begins.
 
 Exactly one countdown runs at a time (`Game::clock`, kept in step with the phase by `sync_clock`). The turn clock's
 remaining time is saved when another clock takes over and restored after, which is how the 7 sequence and the volcano
@@ -196,7 +206,7 @@ a sentence for the docs): that adds the field, the default, the range check in `
 [Protocol](Protocol.md#room-messages) and to `Settings` in `types.ts`; a unit or hint for the form goes in `NUM_LOOK` in
 `GameSettings.tsx`. Run `UPDATE_GOLDEN=1 cargo test settings` to write the Rules table and the client's mock table
 (`web/src/mock/settingSpecs.json`) again. A rule that relates two numbers is a check in `Settings::validate` only; the client shows the
-server's message. An on/off setting is a name and its default in the `switches` list there (`name = default`; only Friendly Robber is on), and also in `SWITCH_DEFAULTS`
+server's message. An on/off setting is a name and its default in the `switches` list there (`name = default`; only Friendly Robber and the Special Build Phase are on), and also in `SWITCH_DEFAULTS`
 (`types.ts`) and `TOGGLES` (`GameSettings.tsx`).
 
 **A new action.** Add a variant to `Action`, handle it in `apply_at`/`do_current`, add what it needs to `Legal` (and to `legal.ts`, which

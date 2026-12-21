@@ -108,7 +108,7 @@ impl Game {
                         .collect();
                 }
             }
-            Phase::Main => {
+            Phase::Main | Phase::SpecialBuild => {
                 let pl = &self.players[p];
                 if self.settings.city_walls && pl.walls_left > 0 {
                     l.walls = (0..self.buildings.len())

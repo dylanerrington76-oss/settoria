@@ -11,6 +11,8 @@ pub const MAX_SETUP_SETTLEMENTS_TOTAL: usize = 75;
 pub const LARGE_TABLE: usize = 4;
 /// The points to win at a table of `LARGE_TABLE` or more players, where the host left the setting at its default.
 pub const POINTS_TO_WIN_LARGE_TABLE: u8 = 10;
+/// The fewest players for which the Special Build Phase is played (see `Settings::special_build_for`).
+pub const SPECIAL_BUILD_MIN_PLAYERS: usize = 5;
 /// Standard development deck: knights, road building, year of plenty, monopoly, victory points, alchemists.
 /// (In a 25-card deck: 14 knights, 2 + 2 + 2, 5 victory points and no alchemist.)
 const STANDARD_DECK: ByDev<usize> = ByDev([14, 2, 2, 2, 5, 0]);
@@ -231,6 +233,12 @@ settings! {
         /// Players may wall their cities (`COST_WALL`). A walled city is unaffected by the robber and is worth
         /// `WALL_POINTS`. Lava that reduces the city to a settlement destroys the wall. See `Game::do_build_wall`.
         city_walls = false,
+        /// The Special Build Phase (the 5-6 player extension of the board game, here for any table of
+        /// `SPECIAL_BUILD_MIN_PLAYERS` or more): when a turn ends, every other player in turn order gets a short timed
+        /// mini-turn (`TimerMode::special_build_secs`) to build, or buy a development card, with the cards they hold.
+        /// No trading, no development cards played. On by default; it has no effect below 5 players or in Speed mode
+        /// (which has no turns), see `Settings::special_build_for`. See `Game::end_special_build`.
+        special_build = true,
         /// Settoria Speed: there are no turns. After setup the server rolls the dice every `SPEED_ROLL_SECS`
         /// seconds (more with `variable_speed`), and every player can build and trade at any time. See `Game::do_speed`.
         speed = false,
@@ -264,6 +272,13 @@ pub(crate) fn rules_table() -> String {
 }
 
 impl Settings {
+    /// Whether a table of `players` plays the Special Build Phase: the host left it on, there are
+    /// `SPECIAL_BUILD_MIN_PLAYERS` or more of them, and the game has turns (Speed mode has none, so the setting is
+    /// ignored there, as `alchemist` is).
+    pub fn special_build_for(&self, players: usize) -> bool {
+        self.special_build && !self.speed && players >= SPECIAL_BUILD_MIN_PLAYERS
+    }
+
     /// Total starting buildings (settlements plus cities) each player places during setup.
     pub fn starting_buildings(&self) -> usize {
         self.starting_settlements as usize + self.starting_cities as usize
@@ -403,6 +418,9 @@ impl Settings {
         }
         if self.bridges {
             v.push("Bridges on".to_string());
+        }
+        if self.special_build != d.special_build && !self.speed {
+            v.push(format!("Special Build Phase {}", if self.special_build { "on" } else { "off" }));
         }
         if self.harbourmaster {
             v.push("Harbourmaster on".to_string());

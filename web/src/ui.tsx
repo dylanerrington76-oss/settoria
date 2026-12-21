@@ -984,6 +984,8 @@ const TIMEOUT_TEXT: Record<ClockKind, string> = {
   turn: ' ran out of time; their turn was ended',
   // The automatic roll of Speed mode is not logged as anybody running out of time.
   auto_roll: 'The dice were rolled',
+  // A Special Build mini-turn that runs out is how most players pass: the server doesn't log it.
+  special_build: ' ran out of time; their Special Build turn was ended',
 };
 
 /** The player a log entry is about, if it has one: they get the leading icon and drive the turn separators. */

@@ -40,7 +40,7 @@ impl Game {
     }
 
     pub(super) fn do_buy_dev(&mut self, p: PlayerId) -> Result<(), String> {
-        if self.phase != Phase::Main {
+        if !self.phase.spends_cards() {
             return Err("You can't buy a development card right now".into());
         }
         if self.deck.is_empty() {
@@ -57,7 +57,7 @@ impl Game {
     }
 
     /// Take the top card of the deck for `p`: it is theirs, but not playable until the next turn (the next roll in Speed
-    /// mode), and it counts as bought. Shared by buying with resources and with a diamond (`diamonds.rs`); the caller has
+    /// mode; in the Special Build Phase, the player's next regular turn), and it counts as bought. Shared by buying with resources and with a diamond (`diamonds.rs`); the caller has
     /// checked that the deck isn't empty and has taken the payment.
     pub(super) fn draw_dev_card(&mut self, p: PlayerId) {
         let card = self.deck.pop().expect("the caller checked that the deck is not empty");
@@ -68,7 +68,12 @@ impl Game {
     fn check_dev_play(&self, p: PlayerId, kind: DevCard) -> Result<(), String> {
         let allowed = if self.settings.speed { self.phase == Phase::Main } else { matches!(self.phase, Phase::Roll | Phase::Main) };
         if !allowed {
-            return Err("You can't play a development card right now".into());
+            return Err(if self.phase == Phase::SpecialBuild {
+                "You can't play a development card in the Special Build Phase"
+            } else {
+                "You can't play a development card right now"
+            }
+            .into());
         }
         if self.dev_played_by(p) {
             return Err(if self.settings.speed {

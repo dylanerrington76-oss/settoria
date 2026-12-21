@@ -15,6 +15,7 @@ mod random_play;
 mod road_cache;
 mod rules;
 mod settings;
+mod special_build;
 mod speed;
 mod stats;
 mod support;

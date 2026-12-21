@@ -300,6 +300,23 @@ players to **15**, again **only if the host left Points to win at its standard v
 more cannot be told apart from leaving it alone and is played to 10. The game log and the rules panel show the number the game
 is actually played to.
 
+### Special Build Phase
+
+At **5 or more players** (and not in [Speed mode](#speed-mode)) the **Special Build Phase** is played, unless the host
+switches it off in the lobby (it is on by default; the switch is hidden in Speed mode, which has no turns). When a
+player ends their turn, every *other* player gets a short timed mini-turn, in turn order, starting with the player on the
+ended turn's left, and then the next regular turn begins.
+
+- In a mini-turn a player may **build** (road, bridge, settlement, city, city wall) or **buy a development card** (with
+  cards, or with a diamond), paying from the cards they hold. Nothing is rolled or produced.
+- **No trading** (with players or the bank) and **no development card is played**, a card bought in a mini-turn can be played
+  from the buyer's next regular turn.
+- The mini-turn ends with **Done building** (the End turn button) or when its clock runs out, whichever comes first. The
+  clock is 15 s on Very Fast, 20 s on Fast, 30 s on Normal and 45 s on Slow. It is separate from the turn clock, and
+  building earns no extra time. A free pick that a road earns by turning a gold field or volcano over pauses it.
+- A player who reaches the points to win in a mini-turn **does not win yet**: points are only counted on a player's own
+  regular turn, so they win as that turn begins, if they still have enough.
+
 The number of starting settlements the table can have is limited
 by what fits: players times starting settlements may not be more than 75 (fifteen players with the most starting settlements, 5, each).
 
@@ -342,7 +359,7 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 
 <!-- settings-table:end -->
 
-**Switches.** These are written by hand; every switch is off by default except Friendly Robber, which is on.
+**Switches.** These are written by hand; every switch is off by default except Friendly Robber and the Special Build Phase, which are on.
 
 | Setting (`Settings` field) | Default | Allowed | What it does |
 |---|---|---|---|
@@ -350,6 +367,7 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 | Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
 | Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
 | Friendly Robber (`friendly_robber`) | on | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
+| Special Build Phase (`special_build`) | on | on/off | After each turn the other players get a timed mini-turn to build (see [Special Build Phase](#special-build-phase)). Played only with 5 or more players and never in Speed mode, whatever this says; the lobby hides it in Speed mode. |
 | Bridges (`bridges`) | off | on/off | Players may build [bridges](#bridges). |
 | Harbourmaster (`harbourmaster`) | off | on/off | Adds the Harbourmaster award (see [Awards and winning](#awards-and-winning)): 3 harbour points take a card worth 2 points. |
 
@@ -392,6 +410,7 @@ beside the status pill counts down whichever timer is running, and turns red und
 | Move the robber | 20 s | placed on a random 6 or 8 hex (never the one it is on), or any allowed hex if Friendly Robber rules those out |
 | Choose who to rob | 15 s | a random candidate |
 | Pick free resources at a volcano or gold field | 15 s | everything that player still owes is picked at random from what the bank has |
+| Special Build Phase: each player's mini-turn | 15 / 20 / 30 / 45 s by mode | the mini-turn ends (nothing is logged) |
 | Your turn (the **turn clock**) | 30 / 60 / 120 / 240 s by mode | the turn ends (unplaced Road Building roads are placed at random) |
 
 The host chooses the mode: **Very Fast** 30 s, **Fast** 60 s, **Normal** 120 s (the default) or **Slow** 240 s.

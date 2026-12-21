@@ -242,6 +242,27 @@ impl Seat {
     }
 }
 
+/// Everything a new game is made from, copied out of the room so that it can be built without the room's lock.
+struct StartJob {
+    /// Which start this is (`Room::starting`).
+    ticket: u64,
+    names: Vec<String>,
+    colors: Vec<String>,
+    timer: TimerMode,
+    settings: Settings,
+    map: String,
+    def: Arc<map_def::MapDef>,
+}
+
+impl StartJob {
+    /// Deal the board and set the game up. This can take a while on a big map (`Board::from_def`), so the server
+    /// runs it on a blocking thread.
+    fn build(self) -> Result<Game, String> {
+        Game::try_with_def(self.names, self.colors, self.timer, self.settings, &self.map, &self.def)
+            .map_err(|e| format!("Can't start on this map: {e}"))
+    }
+}
+
 /// A fresh seat token: 16 random hex digits.
 fn new_token() -> String {
     format!("{:016x}", rand::thread_rng().gen::<u64>())
@@ -528,6 +549,11 @@ struct Room {
     /// Set when the room has been taken off the list of rooms (`Table::close`). Whoever still holds it, such as a
     /// connection that looked it up a moment before, is told so instead of being seated at a table nobody can find.
     closed: bool,
+    /// `Some` while a game is being built off this room's lock (see `start_game`), holding the number of that start.
+    /// Until it is done the table counts as playing: nobody new sits down and the lobby can't be changed.
+    starting: Option<u64>,
+    /// Start presses that have got as far as building a game, to number them.
+    starts: u64,
     /// When the room was opened, so the list of open lobbies (`GET /api/rooms`) can put the newest first.
     opened: Instant,
 }
@@ -544,6 +570,8 @@ impl Room {
             maps,
             bots: bot::Driver::new(Instant::now(), &mut rand::thread_rng()),
             closed: false,
+            starting: None,
+            starts: 0,
             opened: Instant::now(),
         }
     }
@@ -674,8 +702,8 @@ impl Room {
     /// Whether `me` may do something only the host does in the lobby (`what` finishes "Only the host can ..."), and
     /// the reason if not.
     fn host_job(&self, me: PlayerId, what: &str) -> Result<(), String> {
-        if self.game.is_some() && !self.game_over() {
-            // A game is being played: as ever, a guest is told it is the host's job and the host that it is too late.
+        if self.starting.is_some() || (self.game.is_some() && !self.game_over()) {
+            // A game is being dealt or played: as ever, a guest is told it is the host's job and the host that it is too late.
             return Err(if me != HOST { format!("Only the host can {what}") } else { "The game has already started".into() });
         }
         if !self.in_lobby(me) {
@@ -804,7 +832,7 @@ impl Room {
                     self.broadcast();
                     return;
                 }
-                if self.game.is_some() {
+                if self.game.is_some() || self.starting.is_some() {
                     return error(tx, "A game is already in progress");
                 }
                 if self.seats.len() >= MAX_PLAYERS {
@@ -860,40 +888,11 @@ impl Room {
             ClientMsg::Control(Control::Resync) => {
                 self.resend(me);
             }
+            // The server takes `start` in `start_game`, which builds the game off the lock. This does the same in one go.
             ClientMsg::Control(Control::Start) => {
-                if let Err(e) = self.host_job(me, "start the game") {
-                    return error(tx, e);
-                }
-                if self.game.is_some() {
-                    // The last game is held until everyone has left its results screen; a new one waits for them.
-                    let waiting: Vec<&str> = self.seats.iter().filter(|s| !s.bot && s.tx.is_some() && s.returned.is_none()).map(|s| s.name.as_str()).collect();
-                    if !waiting.is_empty() {
-                        return error(tx, format!("Waiting for {} to leave the results screen", waiting.join(", ")));
-                    }
-                    self.finish_game();
-                }
-                if self.seats.len() < 2 {
-                    return error(tx, "You need at least 2 players");
-                }
-                if let Err(e) = self.settings.check_players(self.seats.len()) {
-                    return error(tx, e);
-                }
-                let names = self.seats.iter().map(|s| s.name.clone()).collect();
-                let colors = self.seats.iter().map(|s| s.color.to_string()).collect();
-                // Random draft/turn order, with the timer mode, rules and map the host picked.
-                // A map that can't be built (or isn't for this many players) leaves the table in the
-                // lobby, and only the host who pressed Start is told why.
-                let Some(def) = maps::find(&self.maps, &self.map) else {
-                    return error(tx, "Can't start: the chosen map is no longer available. Pick another.");
-                };
-                match Game::try_with_def(names, colors, self.timer, self.settings, &self.map, &def) {
-                    Ok(game) => {
-                        self.game = Some(game);
-                        // The bots' first move comes a moment after the game appears on everyone's screen.
-                        self.bots = bot::Driver::new(Instant::now(), &mut rand::thread_rng());
-                        self.broadcast();
-                    }
-                    Err(e) => return error(tx, format!("Can't start on this map: {e}")),
+                if let Some(job) = self.begin_start(tx, me) {
+                    let ticket = job.ticket;
+                    self.finish_start(tx, ticket, job.build());
                 }
             }
             ClientMsg::Control(Control::SetTimer { mode }) => {
@@ -994,6 +993,85 @@ impl Room {
         }
     }
 
+    /// The first half of `start`: check that seat `me` may start a game now, and copy out what it is made from.
+    /// `None` if it can't be started, after telling the sender why. Every `Some` must be followed by `finish_start`.
+    fn begin_start(&mut self, tx: &Tx, me: PlayerId) -> Option<StartJob> {
+        if let Err(e) = self.host_job(me, "start the game") {
+            error(tx, e);
+            return None;
+        }
+        if self.game.is_some() {
+            // The last game is held until everyone has left its results screen; a new one waits for them.
+            let waiting: Vec<&str> = self.seats.iter().filter(|s| !s.bot && s.tx.is_some() && s.returned.is_none()).map(|s| s.name.as_str()).collect();
+            if !waiting.is_empty() {
+                error(tx, format!("Waiting for {} to leave the results screen", waiting.join(", ")));
+                return None;
+            }
+            self.finish_game();
+        }
+        if self.seats.len() < 2 {
+            error(tx, "You need at least 2 players");
+            return None;
+        }
+        if let Err(e) = self.settings.check_players(self.seats.len()) {
+            error(tx, e);
+            return None;
+        }
+        // Random draft/turn order, with the timer mode, rules and map the host picked.
+        // A map that can't be built (or isn't for this many players) leaves the table in the
+        // lobby, and only the host who pressed Start is told why.
+        let Some(def) = maps::find(&self.maps, &self.map) else {
+            error(tx, "Can't start: the chosen map is no longer available. Pick another.");
+            return None;
+        };
+        self.starts += 1;
+        self.starting = Some(self.starts);
+        Some(StartJob {
+            ticket: self.starts,
+            names: self.seats.iter().map(|s| s.name.clone()).collect(),
+            colors: self.seats.iter().map(|s| s.color.to_string()).collect(),
+            timer: self.timer,
+            settings: self.settings,
+            map: self.map.clone(),
+            def,
+        })
+    }
+
+    /// The second half of `start`: put the game that was built on the table, or say why there is none.
+    fn finish_start(&mut self, tx: &Tx, ticket: u64, built: Result<Game, String>) {
+        // Everyone left while it was being built: there is no table to put it on.
+        if self.closed || self.starting != Some(ticket) {
+            return;
+        }
+        self.starting = None;
+        match built {
+            Ok(game) => {
+                self.game = Some(game);
+                // The bots' first move comes a moment after the game appears on everyone's screen.
+                self.bots = bot::Driver::new(Instant::now(), &mut rand::thread_rng());
+                self.broadcast();
+            }
+            Err(e) => {
+                error(tx, e);
+                // Whoever dropped out meanwhile kept their seat for the game. There is none, so they lose it.
+                let mut all = Vec::new();
+                while !self.seats.is_empty() {
+                    all.push(self.seats.remove(HOST));
+                }
+                let before = all.len();
+                all.retain(|s| s.tx.is_some() || s.bot);
+                let dropped = all.len() != before;
+                for seat in all {
+                    self.seats.push(seat);
+                }
+                if dropped {
+                    self.humans_first();
+                    self.broadcast();
+                }
+            }
+        }
+    }
+
     /// Fire any countdown that has run out, let a bot move if one has something to do, and tell everyone if the
     /// game changed.
     fn tick(&mut self) {
@@ -1020,7 +1098,8 @@ impl Room {
             Some(cur) if cur.same_channel(tx) => {}
             _ => return,
         }
-        if self.game.is_some() {
+        // (A game that is being built was made for these seats, so they keep their places: see `finish_start`.)
+        if self.game.is_some() || self.starting.is_some() {
             self.seats[i].tx = None;
         } else {
             self.seats.remove(i);
@@ -1030,6 +1109,7 @@ impl Room {
             // see `handle_socket`.)
             self.seats.clear();
             self.game = None;
+            self.starting = None;
             self.timer = TimerMode::default();
             self.settings = Settings::default();
             self.map = builtin::DEFAULT_MAP.to_string();
@@ -1149,7 +1229,7 @@ async fn open_rooms(State(app): State<AppState>) -> Response {
     for (code, room) in app.rooms.snapshot() {
         let (opened, host, colors, map_id, maps) = {
             let table = room.lock().unwrap();
-            if table.closed || table.game.is_some() || table.seats.len() >= MAX_PLAYERS {
+            if table.closed || table.game.is_some() || table.starting.is_some() || table.seats.len() >= MAX_PLAYERS {
                 continue;
             }
             let host = table.seats.iter().next().map(|s| s.name.clone()).unwrap_or_default();
@@ -1309,6 +1389,25 @@ fn create_room(app: &AppState, tx: &Tx, token: &mut Option<String>, name: String
     Some((code, room))
 }
 
+/// `start`, from a socket. Building the game (dealing the board above all) can take long enough on a big map to hold up
+/// everything else on the thread, so it runs on a blocking thread, and the room is not locked while it does.
+async fn start_game(room: &Shared, tx: &Tx, token: Option<&str>) {
+    let job = {
+        let mut table = room.lock().unwrap();
+        match token.and_then(|t| table.seat_of(t)) {
+            _ if table.closed => return send(tx, &ServerMsg::Error { message: NO_SUCH_ROOM.into(), code: Some("no_such_room") }),
+            Some(me) => table.begin_start(tx, me),
+            None => return error(tx, "Join the table first"),
+        }
+    };
+    let Some(job) = job else { return };
+    let ticket = job.ticket;
+    let built = tokio::task::spawn_blocking(move || job.build())
+        .await
+        .unwrap_or_else(|_| Err("Something went wrong while setting up the game".to_string()));
+    room.lock().unwrap().finish_start(tx, ticket, built);
+}
+
 async fn handle_socket(mut socket: WebSocket, app: AppState, asked: Option<String>) {
     // Which room is this connection for? One that came as `?room=CODE` is attached to that room before it says anything.
     // Without a room it belongs to none yet, and `create_room` gives it one. Either way it never changes rooms.
@@ -1346,8 +1445,11 @@ async fn handle_socket(mut socket: WebSocket, app: AppState, asked: Option<Strin
                 Ok(ClientMsg::Control(Control::CreateRoom { name, color, delta })) if attached.is_none() => {
                     attached = create_room(&app, &tx, &mut token, name, color, delta);
                 }
+                // (Waited for here, so what this connection says next is heard after the game is on the table.)
                 // Only this room's lock is taken: another room's game is not waited for.
                 Ok(m) => match &attached {
+                    // (Waited for here, so what this connection says next is heard after the game is on the table.)
+                    Some((_, room)) if matches!(m, ClientMsg::Control(Control::Start)) => start_game(room, &tx, token.as_deref()).await,
                     Some((_, room)) => room.lock().unwrap().handle(&tx, &mut token, m),
                     None => send(&tx, &ServerMsg::Error { message: "Create a room or join one first".into(), code: Some("no_room") }),
                 },
@@ -2381,7 +2483,7 @@ mod tests {
                 None => json!({ "type": "build_road", "edge": legal.roads[0] }),
             },
             Phase::Roll => json!({ "type": "roll" }),
-            Phase::Main => json!({ "type": "end_turn" }),
+            Phase::Main | Phase::SpecialBuild => json!({ "type": "end_turn" }),
             _ => return None,
         };
         Some((me.index(), action))
@@ -2686,6 +2788,8 @@ mod tests {
                 let edge = *g.legal(p).roads.choose(rng).unwrap();
                 g.apply(p, Action::BuildRoad { edge }).unwrap();
             }
+            // (a mini-turn in the Special Build Phase, which tables of 5 or more have: this one is simply ended)
+            Phase::SpecialBuild => g.apply(p, Action::EndTurn).unwrap(),
             Phase::Main => {
                 let l = g.legal(p);
                 let r = *Resource::ALL.choose(rng).unwrap();
@@ -3416,5 +3520,70 @@ mod tests {
         assert_eq!(answer(upload(None).await).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(answer(upload(Some("ZZZZ")).await).await.0, StatusCode::NOT_FOUND);
         assert_eq!(answer(upload(Some(code.as_str())).await).await.0, StatusCode::CREATED);
+    }
+
+    // ---- a game being built off the room's lock ----
+
+    #[test]
+    fn while_a_game_is_being_built_the_table_is_left_as_it_was_dealt_for() {
+        let (mut room, mut c) = table(&["Ada", "Bo"]);
+        let tx = c[0].tx.clone();
+        let job = room.begin_start(&tx, HOST).expect("a game to build");
+
+        c[0].say(&mut room, json!({ "type": "start" }));
+        assert_eq!(c[0].errors(), ["The game has already started"]);
+        c[0].say(&mut room, json!({ "type": "add_bot" }));
+        assert_eq!(c[0].errors(), ["The game has already started"]);
+        let mut late = Client::new();
+        late.say(&mut room, json!({ "type": "join", "name": "Cy" }));
+        assert_eq!(late.errors(), ["A game is already in progress"]);
+        // someone who drops out keeps the seat the game is being made for
+        room.disconnect(c[1].token.as_deref().unwrap(), &c[1].tx);
+        assert_eq!(room.seats.len(), 2);
+
+        let ticket = job.ticket;
+        room.finish_start(&tx, ticket, job.build());
+        assert!(room.starting.is_none());
+        assert!(room.game.is_some());
+        assert!(c[0].latest("game").is_some());
+    }
+
+    #[test]
+    fn a_game_that_cannot_be_built_leaves_the_table_open() {
+        let (mut room, mut c) = table(&["Ada", "Bo", "Cy"]);
+        let tx = c[0].tx.clone();
+        let ticket = room.begin_start(&tx, HOST).expect("a game to build").ticket;
+        room.disconnect(c[2].token.as_deref().unwrap(), &c[2].tx);
+        room.finish_start(&tx, ticket, Err("no luck".to_string()));
+        assert_eq!(c[0].errors(), ["no luck"]);
+        assert!(room.starting.is_none() && room.game.is_none());
+        assert_eq!(room.seats.len(), 2, "the one who left gives up the seat");
+        c[0].say(&mut room, json!({ "type": "add_bot" }));
+        assert!(c[0].errors().is_empty());
+    }
+
+    #[test]
+    fn a_game_built_for_a_table_everyone_has_left_is_dropped() {
+        let (mut room, c) = table(&["Ada", "Bo"]);
+        let tx = c[0].tx.clone();
+        let job = room.begin_start(&tx, HOST).expect("a game to build");
+        for client in &c {
+            room.disconnect(client.token.as_deref().unwrap(), &client.tx);
+        }
+        let ticket = job.ticket;
+        room.finish_start(&tx, ticket, job.build());
+        assert!(room.game.is_none() && room.starting.is_none());
+        assert_eq!(room.seats.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn start_from_a_socket_builds_the_game_on_a_blocking_thread() {
+        let (room, mut c) = table(&["Ada", "Bo"]);
+        let room: Shared = Arc::new(Mutex::new(room));
+        start_game(&room, &c[1].tx, c[1].token.as_deref()).await;
+        assert_eq!(c[1].errors(), ["Only the host can start the game"]);
+        start_game(&room, &c[0].tx, c[0].token.as_deref()).await;
+        assert!(room.lock().unwrap().game.is_some(), "{:?}", c[0].errors());
+        assert!(c[0].latest("game").is_some());
     }
 }

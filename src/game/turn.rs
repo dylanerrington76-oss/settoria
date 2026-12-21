@@ -256,6 +256,11 @@ impl Game {
         if self.settings.speed {
             return Err("There are no turns in Speed mode".into());
         }
+        if self.phase == Phase::SpecialBuild {
+            // "End turn" in the Special Build Phase is the end of the player's mini-turn.
+            self.end_special_build();
+            return Ok(());
+        }
         if self.phase != Phase::Main {
             return Err("You can't end your turn right now".into());
         }
@@ -270,11 +275,49 @@ impl Game {
         self.traded_away = Res::ZERO;
         self.rolled = false;
         self.dice = None;
-        self.current = self.next_player(p);
-        self.phase = Phase::Roll;
-        // A fresh turn: full turn clock, full roll window.
+        // A fresh turn for whoever is next: full turn clock, full roll window.
         self.turn_left = Duration::from_secs(self.timer_mode.secs());
         self.roll_left = None;
+        let next = self.next_player(p);
+        if self.settings.special_build_for(self.n) {
+            // Everybody but `p` has a mini-turn first, starting with the player to `p`'s left; the turn is then `next`'s.
+            let at = self.order.iter().position(|&x| x == p).unwrap_or(0);
+            self.special_queue = (1..self.n).map(|k| self.order[(at + k) % self.n]).collect();
+            self.special_next = next;
+            self.start_special_turn();
+        } else {
+            self.current = next;
+            self.phase = Phase::Roll;
+        }
         Ok(())
+    }
+
+    /// Special Build Phase: the first of the players in `special_queue` takes over with a fresh mini-turn.
+    fn start_special_turn(&mut self) {
+        self.current = self.special_queue.remove(0);
+        self.phase = Phase::SpecialBuild;
+        self.special_left = None;
+    }
+
+    /// Special Build Phase: the player whose mini-turn it is is done (they ended it, or the clock ran out). The next
+    /// player in `special_queue` is up, or, after the last, the regular turn of `special_next` begins.
+    ///
+    /// Cards bought in the phase become playable here, as they do at the end of a turn: the player's next regular turn
+    /// is the first they can be played in. A player who has reached the points to win doesn't win now: the points
+    /// are only counted on their own turn (see `check_win_for`), which is the moment the handoff below makes it theirs.
+    pub(super) fn end_special_build(&mut self) {
+        let p = self.current;
+        for card in DevCard::ALL {
+            let c = self.players[p].dev_new[card];
+            self.players[p].dev[card] += c;
+            self.players[p].dev_new[card] = 0;
+        }
+        if self.special_queue.is_empty() {
+            self.current = self.special_next;
+            self.phase = Phase::Roll;
+            self.special_left = None;
+        } else {
+            self.start_special_turn();
+        }
     }
 }

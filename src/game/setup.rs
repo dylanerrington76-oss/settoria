@@ -143,6 +143,7 @@ impl Game {
             deck,
             phase: Phase::Setup,
             current: order[0],
+            special_next: order[0],
             rolled: false,
             dice: None,
             roll_counts: [0; 11],
@@ -175,9 +176,11 @@ impl Game {
             order,
             rotation: 0,
             timer_mode: mode,
+            special_queue: vec![],
             clock: None,
             turn_left: Duration::from_secs(mode.secs()),
             roll_left: None,
+            special_left: None,
             bonus: Duration::ZERO,
         };
         g.log(LogEvent::GameStarted);

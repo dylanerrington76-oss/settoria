@@ -44,7 +44,7 @@ fn check_terrain(def: &MapDef, geo: &Geometry, errors: &mut Vec<MapError>) -> bo
         // (Each terrain on its own: with the desert the only one that carries no number, that is exactly what the deal needs.)
         for terrain in unnumbered_terrains() {
             let wanted = pooled(def, terrain);
-            let available = pool_spots(def, &geo.coords, terrain).len();
+            let available = pool_spots(def, &geo.hex_neighbors, terrain).len();
             if available < wanted {
                 errors.push(MapError::NotEnoughSpots { terrain, wanted, available });
             }

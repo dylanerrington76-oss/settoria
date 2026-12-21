@@ -56,7 +56,7 @@ impl Game {
                 self.lift_mist(p, edge);
                 Ok(())
             }
-            Phase::Main => {
+            Phase::Main | Phase::SpecialBuild => {
                 if self.players[p].roads_left == 0 {
                     return Err("You have no roads left".into());
                 }
@@ -87,14 +87,14 @@ impl Game {
         }
     }
 
-    /// Build a bridge: a road over water, paid for with `COST_BRIDGE`. Main phase only (so not in setup and
-    /// not with a Road Building card). It takes one of the player's road pieces, joins their road network
+    /// Build a bridge: a road over water, paid for with `COST_BRIDGE`. Main phase or Special Build Phase only (so not in
+    /// setup and not with a Road Building card). It takes one of the player's road pieces, joins their road network
     /// like any road and counts as one road for Longest Road.
     pub(super) fn do_build_bridge(&mut self, p: PlayerId, edge: usize) -> Result<(), String> {
         if edge >= self.roads.len() {
             return Err("Unknown bridge location".into());
         }
-        if self.phase != Phase::Main {
+        if !self.phase.spends_cards() {
             return Err("You can't build a bridge right now".into());
         }
         if !self.settings.bridges {
@@ -205,7 +205,7 @@ impl Game {
         }
         match self.phase {
             Phase::Setup => self.place_starting_building(p, v, false),
-            Phase::Main => {
+            Phase::Main | Phase::SpecialBuild => {
                 if self.players[p].settlements_left == 0 {
                     return Err("You have no settlements left".into());
                 }
@@ -235,7 +235,7 @@ impl Game {
         if self.phase == Phase::Setup {
             return self.place_starting_building(p, v, true);
         }
-        if self.phase != Phase::Main {
+        if !self.phase.spends_cards() {
             return Err("You can't build a city right now".into());
         }
         if self.players[p].cities_left == 0 {
@@ -273,12 +273,12 @@ impl Game {
         self.walls.contains(&v)
     }
 
-    /// Put a wall around one of `p`'s cities. Main phase only.
+    /// Put a wall around one of `p`'s cities. Main phase or Special Build Phase only.
     pub(super) fn do_build_wall(&mut self, p: PlayerId, v: usize) -> Result<(), String> {
         if v >= self.buildings.len() {
             return Err("Unknown city location".into());
         }
-        if self.phase != Phase::Main {
+        if !self.phase.spends_cards() {
             return Err("You can't build a city wall right now".into());
         }
         if !self.settings.city_walls {
