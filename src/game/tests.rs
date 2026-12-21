@@ -12,6 +12,7 @@ mod longest_road;
 mod maps;
 mod mist;
 mod random_play;
+mod ranch;
 mod road_cache;
 mod rules;
 mod settings;

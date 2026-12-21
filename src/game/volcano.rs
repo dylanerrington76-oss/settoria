@@ -1,4 +1,4 @@
-//! Volcanoes and gold fields: the free picks when their number is rolled, and the lava that follows a volcano.
+//! Volcanoes, gold fields and ranches: the picks when their number is rolled, and the lava that follows a volcano.
 //!
 //! What a hex does here is read from its row in `TERRAIN_SPECS` (terrain.rs): `YieldKind::FreePick` says how many
 //! cards a building gets, `triggers_on` when, `post_roll_effect` what follows the picks of a roll and
@@ -6,6 +6,9 @@
 //! `Phase::VolcanoPick` as a volcano; it differs only in its row: no lava flows afterwards (see `Game::advance_volcano`).
 //! Its log events are `GoldPicked` and `GoldBlocked`: the two sets of events are named for the terrains there are, and a
 //! hex with free picks but no effect logs the gold way.
+//!
+//! A ranch (`YieldKind::Exchange`) uses the same queue and phase too, but its picks are paid for: when it comes up, each
+//! player's sheep go back to the bank first (`Game::take_exchange`) and they are owed one pick for each.
 
 use crate::log_event::{LavaEffect, LogEvent};
 use crate::terrain::{PostRollEffect, Trigger};
@@ -51,6 +54,34 @@ impl Game {
     /// Whether the robber is on `hex` and its terrain says that stops the hex's yield.
     fn yield_blocked(&self, hex: usize) -> bool {
         hex == self.robber && self.board.hexes[hex].terrain.spec().robber_blocks_yield
+    }
+
+    /// Whether `hex` swaps cards (a ranch), so its picks are paid for.
+    fn is_ranch(&self, hex: usize) -> bool {
+        self.board.hexes[hex].terrain.spec().exchange_on(Trigger::Roll).is_some()
+    }
+
+    /// A ranch's number came up. Each player with buildings on `hex` must hand the bank one card of `give` for every swap
+    /// their buildings are worth (`each` for a settlement, twice that for a city), as far as their hand goes, and is
+    /// returned here as owed one pick for each. Everybody's cards go back before anybody picks, and the number is fixed
+    /// now, so a sheep taken in a pick can't be handed in again at the same ranch.
+    fn take_exchange(&mut self, hex: usize, give: Resource, each: u8) -> Vec<(PlayerId, u8)> {
+        // (the robber is mentioned whoever holds what: saying it only to sheep owners would tell the table about their hands)
+        if self.yield_blocked(hex) && !self.volcano_cards(hex, each, |v| self.robber_stops(hex, v)).is_empty() {
+            self.log(LogEvent::RanchBlocked { hex });
+        }
+        let mut owed = vec![];
+        for (p, worth) in self.volcano_owed(hex, each) {
+            let count = worth.min(self.players[p].hand[give]);
+            if count == 0 {
+                continue;
+            }
+            self.players[p].hand[give] -= count;
+            self.bank[give] += count;
+            self.log(LogEvent::RanchReturned { player: p, count });
+            owed.push((p, count));
+        }
+        owed
     }
 
     /// Whether `hex` is one of the free-pick hexes that has no effect after the picks (gold), which the log words as gold.
@@ -144,6 +175,8 @@ impl Game {
                 let each = spec.pick_on(Trigger::LastSetupSettlement).unwrap_or(1);
                 let count = each * if self.setup_is_city() { 2 } else { 1 };
                 self.volcano_picks = vec![(self.current, count)];
+            } else if let Some((give, each)) = spec.exchange_on(Trigger::Roll) {
+                self.volcano_picks = self.take_exchange(hex, give, each);
             } else {
                 let each = spec.pick_on(Trigger::Roll).unwrap_or(0);
                 self.volcano_picks = self.volcano_owed(hex, each);
@@ -180,9 +213,10 @@ impl Game {
         }
         self.bank[r] -= 1;
         self.players[p].hand[r] += 1;
-        if !self.setup_pick && self.mist_pick.is_none() {
+        let swap = matches!(self.volcano_active, Some(h) if self.is_ranch(h));
+        if !self.setup_pick && self.mist_pick.is_none() && !swap {
             // (a starting card is not dice income, like the cards a last starting settlement collects; nor is
-            // the card for turning over a hex)
+            // the card for turning over a hex, nor a card a sheep paid for at a ranch)
             let mut card = Res::ZERO;
             card[r] = 1;
             self.add_dice_income(p, &card);
@@ -194,6 +228,8 @@ impl Game {
         let from_gold = matches!(self.volcano_active, Some(h) if self.logs_as_gold(h));
         if self.mist_pick.is_some() {
             self.log(LogEvent::MistPicked { player: p, resource: r });
+        } else if swap {
+            self.log(LogEvent::RanchPicked { player: p, resource: r });
         } else if from_gold {
             self.log(LogEvent::GoldPicked { player: p, resource: r });
         } else {

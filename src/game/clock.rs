@@ -16,7 +16,7 @@ pub const ROLL_SECS: u64 = 10;
 pub const DISCARD_SECS: u64 = 20;
 pub const ROBBER_SECS: u64 = 20;
 pub const STEAL_SECS: u64 = 15;
-/// Time a player has to pick a free resource from an erupting volcano (not counted against the turn clock).
+/// Time a player has to pick a resource at a volcano, gold field or ranch (not counted against the turn clock).
 pub const VOLCANO_SECS: u64 = 15;
 /// Speed mode: seconds between two automatic dice rolls (the starting value: with `Settings::variable_speed` it grows
 /// as the game goes on, see `Settings::speed_roll_secs_after`). The countdown is always visible and starts again
@@ -73,6 +73,8 @@ pub enum ClockKind {
     Steal,
     /// Picking free resources from an erupting volcano (see `Phase::VolcanoPick`).
     Volcano,
+    /// Picking the cards that sheep paid for at a ranch (also `Phase::VolcanoPick`, with the same time to do it in).
+    Ranch,
     /// The standard per-turn clock (building, trading, playing cards).
     Turn,
     /// Speed mode: the countdown to the next automatic roll (see `Settings::speed_roll_secs_after`).
@@ -109,6 +111,7 @@ impl Game {
             Phase::Discard => Some(ClockKind::Discard),
             Phase::MoveRobber => Some(ClockKind::Robber),
             Phase::Steal => Some(ClockKind::Steal),
+            Phase::VolcanoPick if self.volcano_active.is_some_and(|h| self.board.hexes[h].terrain.gives_exchange()) => Some(ClockKind::Ranch),
             Phase::VolcanoPick => Some(ClockKind::Volcano),
             Phase::Main if self.settings.speed => Some(ClockKind::AutoRoll),
             Phase::Main | Phase::RoadBuilding => Some(ClockKind::Turn),
@@ -134,7 +137,7 @@ impl Game {
             ClockKind::Discard => DISCARD_SECS,
             ClockKind::Robber => ROBBER_SECS,
             ClockKind::Steal => STEAL_SECS,
-            ClockKind::Volcano => VOLCANO_SECS,
+            ClockKind::Volcano | ClockKind::Ranch => VOLCANO_SECS,
             ClockKind::Turn => self.timer_mode.secs(),
             ClockKind::AutoRoll => self.speed_roll_secs_now(),
             ClockKind::SpecialBuild => self.timer_mode.special_build_secs(),

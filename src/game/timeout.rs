@@ -74,7 +74,7 @@ impl Game {
                     let _ = self.do_move_robber(p, h);
                 }
             }
-            ClockKind::Volcano => {
+            ClockKind::Volcano | ClockKind::Ranch => {
                 // Every pick this player still owes is made at random from what the bank has.
                 while self.phase == Phase::VolcanoPick && matches!(self.volcano_picks.first(), Some(&(q, _)) if q == p) {
                     let open: Vec<Resource> = Resource::ALL.iter().copied().filter(|&r| self.bank[r] > 0).collect();

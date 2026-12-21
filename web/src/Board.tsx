@@ -7,6 +7,7 @@ import { useMapZoom } from './mapZoom';
 import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
 import { terrainSpec, terrainSpecs } from './terrainSpecs';
+import { RanchArt } from './RanchArt';
 import { GameView, Vertex, diceWays } from './types';
 
 // What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
@@ -651,6 +652,7 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
             <polygon points={hexPoints(cx, cy, S * 0.935)} fill={st.border} />
             <polygon points={hexPoints(cx, cy, S * 0.885)} fill={`url(#g-${h.terrain})`} />
             {h.terrain === 'desert' && <DesertArt cx={cx} cy={cy} uid="bd" scale={S} />}
+            {h.terrain === 'ranch' && <RanchArt cx={cx} cy={cy} />}
             <polygon points={hexPoints(cx, cy, S * 0.845)} fill="none" stroke={st.hi} strokeWidth={1.6} opacity={0.75} />
 
             {/* decorations */}

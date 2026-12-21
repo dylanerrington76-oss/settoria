@@ -2,6 +2,7 @@
   {
     "article_name": "hills",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": {
       "fill": "#f9d3c4",
@@ -24,6 +25,7 @@
   {
     "article_name": "a forest",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": {
       "fill": "#3aa24a",
@@ -46,6 +48,7 @@
   {
     "article_name": "mountains",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": {
       "fill": "#f6f8f7",
@@ -68,6 +71,7 @@
   {
     "article_name": "fields",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": {
       "fill": "#cf9021",
@@ -90,6 +94,7 @@
   {
     "article_name": "pasture",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": {
       "fill": "#ffffff",
@@ -112,6 +117,7 @@
   {
     "article_name": "a desert",
     "diamonds": false,
+    "exchange": false,
     "free_pick": false,
     "glyph": null,
     "has_number": false,
@@ -130,6 +136,7 @@
   {
     "article_name": "a volcano",
     "diamonds": false,
+    "exchange": false,
     "free_pick": true,
     "glyph": null,
     "has_number": true,
@@ -148,6 +155,7 @@
   {
     "article_name": "a gold field",
     "diamonds": false,
+    "exchange": false,
     "free_pick": true,
     "glyph": null,
     "has_number": true,
@@ -166,6 +174,7 @@
   {
     "article_name": "a diamond mine",
     "diamonds": true,
+    "exchange": false,
     "free_pick": false,
     "glyph": null,
     "has_number": true,
@@ -178,6 +187,25 @@
       "hi": "#7cc593"
     },
     "reminder": "Diamond mine: when its number is rolled, each settlement next to it is paid 1 diamond and each city 2, instead of cards. A diamond is exchanged for a development card in your own turn, with no ore, grain or wool to pay. Diamonds are kept apart from your cards: they never count towards the discard limit and the robber can't steal them. The robber on the mine stops its diamonds. Your last starting placement gets 1 diamond (2 for a city) for each diamond mine it touches, and a road that turns a mine over from mist gives 1 diamond.",
+    "resource": null,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "a ranch",
+    "diamonds": false,
+    "exchange": true,
+    "free_pick": false,
+    "glyph": null,
+    "has_number": true,
+    "key": "ranch",
+    "name": "ranch",
+    "palette": {
+      "border": "#47869c",
+      "center": "#a8dcea",
+      "edge": "#6fbcd2",
+      "hi": "#d5f1f7"
+    },
+    "reminder": "Ranch: when its number is rolled, each settlement next to it must return 1 sheep (wool) to the bank and then takes 1 card of your choice from the bank; a city does this twice. You swap only as many sheep as you hold, and with none nothing happens. The robber on the ranch stops the swap. Your starting placements get nothing from a ranch, and nor does a road that turns one over from mist.",
     "resource": null,
     "robber_start_eligible": false
   }

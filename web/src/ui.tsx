@@ -149,12 +149,18 @@ export function ResourceButtons({
   );
 }
 
+/** Where the pick under way is being made, as the status lines name it. */
+export function pickPlace(v: GameView): 'volcano' | 'gold field' | 'ranch' {
+  const terrain = v.volcano && seenTerrain(v.board, v.revealed, v.volcano.hex);
+  return terrain === 'ranch' ? 'ranch' : terrain === 'gold' ? 'gold field' : 'volcano';
+}
+
 /* ------------------------------------------------------------------ */
-/* Volcano and gold: free resource pick                                 */
+/* Volcano, gold and ranch: resource pick                               */
 /* ------------------------------------------------------------------ */
 
 /**
- * Shown over the board while a volcano's (or a gold field's) players pick their free cards, one player at a time.
+ * Shown over the board while a volcano's (a gold field's, or a ranch's) players pick their cards, one player at a time.
  * The player whose pick it is gets the five resource buttons (a resource the bank has run out of is disabled);
  * everybody else sees who is choosing.
  */
@@ -163,7 +169,20 @@ export function VolcanoBar({ v, onPick }: { v: GameView; onPick: (res: number) =
   if (!vol) return null;
   const mine = vol.player === v.you;
   const who = v.players[vol.player];
-  const gold = seenTerrain(v.board, v.revealed, vol.hex) === 'gold';
+  const terrain = seenTerrain(v.board, v.revealed, vol.hex);
+  if (terrain === 'ranch') {
+    return (
+      <section className="volcano-bar ranch" aria-label="Ranch" aria-live="polite">
+        <h2>
+          <span aria-hidden="true">🐑</span>{' '}
+          {mine ? 'Ranch! Your sheep went back to the bank. Pick a resource' : `${who.name} is picking a resource at the ranch`}
+          {vol.left > 1 && <small> ({vol.left} cards left to pick)</small>}
+        </h2>
+        {mine && <ResourceButtons selected={null} onPick={onPick} disabled={(i) => v.bank[i] === 0} label={(i) => `${v.bank[i]} in bank`} />}
+      </section>
+    );
+  }
+  const gold = terrain === 'gold';
   const place = gold ? 'a gold field' : 'a volcano';
   const lastPlaced = [...v.log].reverse().find((e) => (e.type === 'placed_city' || e.type === 'placed_settlement') && e.player === vol.player);
   const setupPiece = lastPlaced?.type === 'placed_city' ? 'city' : 'settlement';
@@ -538,7 +557,7 @@ function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /
           <li>
             Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement or city may be next to
             one, and the robber can't go there. A road or bridge that reaches a corner of a hex with mist turns it over for everyone and
-            pays the builder 1 card of what it makes (a desert pays nothing). Turning over a gold field or a volcano gives 1 free card of your
+            pays the builder 1 card of what it makes (a desert or a ranch pays nothing). Turning over a gold field or a volcano gives 1 free card of your
             choice instead, and no lava flows.
           </li>
         )}
@@ -981,6 +1000,7 @@ const TIMEOUT_TEXT: Record<ClockKind, string> = {
   robber: ' ran out of time; the robber was placed on a 6 or 8',
   steal: ' ran out of time; a victim was chosen at random',
   volcano: ' ran out of time; free resources were picked for them at random',
+  ranch: ' ran out of time; resources were picked for them at random',
   turn: ' ran out of time; their turn was ended',
   // The automatic roll of Speed mode is not logged as anybody running out of time.
   auto_roll: 'The dice were rolled',
@@ -996,6 +1016,9 @@ function actorOf(e: LogEvent): number | null {
 
 /** In the log, more than this many cards of one resource in a single payout are shown as a count, not as individual cards. */
 const LOG_MAX_CARDS_SHOWN = 5;
+
+/** The resource a ranch takes (wool), as an index into the five resources. */
+const SHEEP = 4;
 
 /** The words and icons for one entry, without the leading player (see `actorOf`). */
 function describe(e: LogEvent, v: GameView): ReactNode {
@@ -1125,6 +1148,31 @@ function describe(e: LogEvent, v: GameView): ReactNode {
           <MiniCard res="dev" />
         </>
       );
+    case 'ranch_returned':
+      return (
+        <>
+          {' returned '}
+          {e.count > LOG_MAX_CARDS_SHOWN ? (
+            <>
+              <b>{e.count}×</b>
+              <MiniCard res={SHEEP} />
+            </>
+          ) : (
+            Array.from({ length: e.count }, (_, k) => <MiniCard key={k} res={SHEEP} />)
+          )}
+          {' to the bank at the ranch'}
+        </>
+      );
+    case 'ranch_picked':
+      return (
+        <>
+          {' took a '}
+          <MiniCard res={e.resource} />
+          {' from the ranch'}
+        </>
+      );
+    case 'ranch_blocked':
+      return v.settings.city_walls ? 'The robber is on the ranch: no swaps, except for walled cities' : 'The robber is on the ranch: no swaps';
     case 'gold_blocked':
       return v.settings.city_walls ? 'gold resources blocked by robber, except for walled cities' : 'gold resources blocked by robber';
     case 'mist_lifted':
@@ -1136,7 +1184,7 @@ function describe(e: LogEvent, v: GameView): ReactNode {
               {' and took a '}
               <MiniCard res={e.card} />
             </>
-          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).diamonds ? '' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
+          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).diamonds || terrainSpec(e.terrain).exchange ? '' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
         </>
       );
     case 'mist_picked':

@@ -5,7 +5,7 @@ computer runs the server.
 
 - **2 to 15 players**, with CPU players to fill empty seats.
 - **Maps**: Standard (2 to 4 players), Earth and USA (up to 8), plus any map you make with the built-in map editor or write
-  as a JSON file. Custom maps can use volcano and gold hexes.
+  as a JSON file. Custom maps can use volcano, gold, diamond mine and ranch hexes.
 - **Game rules** the host can switch on or tune in the lobby: bridges, Friendly Robber, the Special Build Phase for 5 or more players, Harbourmaster (an award for settlements and cities on harbours), city walls (a walled city is safe from the robber), and twenty-two numbers (points to win,
   piece limits, bank ratio, ...).
 - **Fair trading**: harbour owners can't make bank-rate deals with players, and a Monopoly is locked after you give away
@@ -59,7 +59,7 @@ They use the bank but never trade with players. How they choose their moves is i
 - or write the JSON by hand and check it with `cargo run --release -- validate my-map.json`;
 - put the file in `maps/` and restart the server, or upload it from the lobby.
 
-Volcano and gold hexes, harbours, number tokens and recommended rules are all part of a map file. Everything about maps is
+Volcano, gold, diamond mine and ranch hexes, harbours, number tokens and recommended rules are all part of a map file. Everything about maps is
 in [Maps](docs/Maps.md), including the two extra map files, Texas and Europe, that are in `maps/builtin/` but not yet built in.
 
 ## Documentation

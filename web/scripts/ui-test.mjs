@@ -687,3 +687,42 @@ test('random rules reach both ends of every range', () => {
   for (let i = 0; i < 20000; i++) seen.add(randomSettings(SETTING_SPECS, 4, false).bank_ratio);
   assert.equal(seen.size, 8);
 });
+
+// ---------------------------------------------------------------- ranch
+
+/** The mid-game fixture with its first hex turned into a ranch numbered 8, and a ranch pick under way. */
+function ranchView(over = {}) {
+  const { board } = fixture('main').view;
+  const hexes = board.hexes.map((h, i) => (i === 0 ? { ...h, terrain: 'ranch', number: 8 } : h));
+  return volcanoView({ board: { ...board, hexes }, timer: { kind: 'ranch', player: 0, remaining_ms: 12_000, total_ms: 15_000 }, ...over });
+}
+
+test('a ranch hex is drawn in its own colors, and a board without one is not', () => {
+  assert.ok(drawBoard(ranchView()).includes('url(#g-ranch)'));
+  assert.ok(!drawBoard(fixture('main').view).includes('url(#g-ranch)'));
+});
+
+test('the ranch pick says the sheep went back and offers the five resources', () => {
+  const html = drawGame(ranchView({ bank: [0, 4, 4, 4, 4] }));
+  assert.match(plain(html), /Ranch! Your sheep went back to the bank\. Pick a resource/);
+  const bar = html.slice(html.indexOf('class="volcano-bar ranch"'));
+  assert.equal((bar.match(/<button[^>]*res-btn/g) ?? []).length, 5);
+  assert.doesNotMatch(plain(html), /volcano erupts/);
+});
+
+test('everybody else is told who is picking at the ranch', () => {
+  const v = ranchView();
+  v.volcano = { hex: 0, player: 1, left: 1, setup: false, mist: false };
+  assert.match(plain(drawGame(v)), new RegExp(`${v.players[1].name} is picking a resource at the ranch`));
+});
+
+test('the log words what happened at a ranch', () => {
+  const v = ranchView();
+  const text = (event) => plain(renderToStaticMarkup(createElement(Log, { lines: [event], v })));
+  assert.match(text({ type: 'ranch_returned', player: 1, count: 2 }), /returned .*to the bank at the ranch/);
+  assert.match(text({ type: 'ranch_picked', player: 1, resource: 2 }), /took a .*from the ranch/);
+  assert.match(text({ type: 'ranch_blocked', hex: 0 }), /The robber is on the ranch: no swaps/);
+  assert.match(text({ type: 'mist_lifted', player: 1, hex: 0, terrain: 'ranch', card: null }), /turned over a ranch/);
+  assert.doesNotMatch(text({ type: 'mist_lifted', player: 1, hex: 0, terrain: 'ranch', card: null }), /nothing there/);
+});
+

@@ -19,6 +19,7 @@
   --accent-text: #1f7a99;
   --volcano-text: #b23a0c;
   --gold-text: #8a5a0b;
+  --ranch-text: #2b6276;
   --field: #fff; /* text fields, selects */
   --veil: rgba(255, 255, 255, 0.6); /* a light wash over a panel, for boxes inside it */
   --ring: rgba(0, 0, 0, 0.12); /* the 1px outline round panels */
@@ -72,6 +73,7 @@
   --accent-text: #6fd0ee;
   --volcano-text: #ff9d6e;
   --gold-text: #f2c75c;
+  --ranch-text: #a8dcea;
   --field: #141a22;
   --veil: rgba(255, 255, 255, 0.07);
   --ring: rgba(255, 255, 255, 0.16);
@@ -571,6 +573,8 @@ button.stack:disabled { opacity: 1; cursor: default; }
 .volcano-bar h2 { margin: 0 0 8px; font-size: 16px; font-weight: 700; color: var(--volcano-text); }
 .volcano-bar.gold { box-shadow: 0 0 0 2px #e0a526, 0 8px 24px rgba(0, 30, 60, 0.4); }
 .volcano-bar.gold h2 { color: var(--gold-text); }
+.volcano-bar.ranch { box-shadow: 0 0 0 2px #6fbcd2, 0 8px 24px rgba(0, 30, 60, 0.4); }
+.volcano-bar.ranch h2 { color: var(--ranch-text); }
 .volcano-bar h2 small { font-weight: 400; color: var(--mute); }
 .lava { animation: lava-pulse 1.4s ease-in-out infinite; }
 @keyframes lava-pulse { 50% { opacity: 0.6; } }
