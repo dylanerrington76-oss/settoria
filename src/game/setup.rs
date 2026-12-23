@@ -70,7 +70,7 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn try_build(
+    pub(super) fn try_build(
         names: Vec<String>,
         colors: Vec<String>,
         mode: TimerMode,
@@ -182,6 +182,7 @@ impl Game {
             roll_left: None,
             special_left: None,
             bonus: Duration::ZERO,
+            recorder: None,
         };
         g.log(LogEvent::GameStarted);
         if map != crate::builtin::DEFAULT_MAP {
@@ -194,6 +195,7 @@ impl Game {
         let order = g.order.clone();
         g.log(LogEvent::TurnOrder { order });
         g.sync_clock(now);
+        g.start_recording(now);
         Ok(g)
     }
 

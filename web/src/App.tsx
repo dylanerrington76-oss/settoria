@@ -8,7 +8,7 @@ import { IdentityFields, useIdentity } from './JoinFields';
 import Lobbies from './Lobbies';
 import { MobileTable, useIsPhone } from './Mobile';
 import { MAX_FILES_AT_ONCE, UploadResult, uploadMapFile } from './mapUpload';
-import { PlayedPart, fetchPlayedFile, saveFile } from './playedGame';
+import { PlayedPart, fetchPlayedFile, fetchReplayFile, saveFile } from './playedGame';
 import { ResourcesPanel } from './ResourceCharts';
 import { formatLuck, formatPostgame, postgamePercent } from './postgame';
 import { GameSettingsPanel, settingsDifferences } from './GameSettings';
@@ -68,10 +68,11 @@ import {
   total,
 } from './types';
 
-// The two extra pages are only ever opened from a link in the footer, so each is its own file that the browser fetches
-// when that page is first shown, instead of every player downloading the map editor along with the game.
+// The extra pages are only ever opened from a link, so each is its own file that the browser fetches when that page is
+// first shown, instead of every player downloading the map editor along with the game.
 const Changelog = lazy(() => import('./Changelog'));
 const MapEditor = lazy(() => import('./MapEditor'));
+const Replay = lazy(() => import('./ReplayPage'));
 
 /** What shows for the moment it takes to fetch one of those pages. */
 const PageLoading = () => (
@@ -85,12 +86,12 @@ type BuildMode = 'road' | 'bridge' | 'settlement' | 'city' | 'wall' | null;
 type Dialog = null | 'trade' | 'plenty' | 'monopoly' | 'alchemist' | 'info' | 'settings';
 
 export default function App() {
-  const { home, changelog, editor, origin, room, go, goRoom } = useRoute();
+  const { home, changelog, editor, replay, origin, room, go, goRoom } = useRoute();
   const { screen, error, online, name, send, join, create, leave } = useGame(room, goRoom);
 
-  // The game connection above stays open while the home page, the changelog or the map editor is showing, so going back
+  // The game connection above stays open while the home page or one of the extra pages is showing, so going back
   // (to where the page was opened from) finds the lobby as it was.
-  if (home) return <Home onPlay={() => go('app')} onMapEditor={() => go('editor')} onChangelog={() => go('changelog')} />;
+  if (home) return <Home onPlay={() => go('app')} onMapEditor={() => go('editor')} onReplay={() => go('replay')} onChangelog={() => go('changelog')} />;
   if (changelog) {
     return (
       <Suspense fallback={<PageLoading />}>
@@ -102,6 +103,13 @@ export default function App() {
     return (
       <Suspense fallback={<PageLoading />}>
         <MapEditor onBack={() => go(origin)} />
+      </Suspense>
+    );
+  }
+  if (replay) {
+    return (
+      <Suspense fallback={<PageLoading />}>
+        <Replay onBack={() => go(origin)} />
       </Suspense>
     );
   }
@@ -136,7 +144,7 @@ export default function App() {
       ) : (
         <div className="entry">
           {body}
-          <Footer onHome={() => go('home')} onChangelog={() => go('changelog')} onMapEditor={() => go('editor')} />
+          <Footer onHome={() => go('home')} onChangelog={() => go('changelog')} onMapEditor={() => go('editor')} onReplay={() => go('replay')} />
         </div>
       )}
       {error && (
@@ -1337,6 +1345,12 @@ function GameOver({ v, send, room }: { v: GameView; send: Send; room?: string | 
     if (result.ok) saveFile(result.fileName, result.text);
     else setDownloadIssues(result.issues);
   };
+  const downloadReplay = async () => {
+    setDownloadIssues([]);
+    const result = await fetchReplayFile(room ? (loadSeat(room)?.token ?? null) : null, room ?? null, v.board.map);
+    if (result.ok) saveFile(result.fileName, result.bytes);
+    else setDownloadIssues(result.issues);
+  };
   const winner = v.winner !== null ? v.players[v.winner] : null;
   const ranked = [...v.players].sort((a, b) => (b.vp_total ?? 0) - (a.vp_total ?? 0));
   // The Diamonds column shows only in a game where somebody earned one.
@@ -1426,6 +1440,9 @@ function GameOver({ v, send, room }: { v: GameView; send: Send; room?: string | 
             </button>
             <button onClick={() => download('settings')} title="The game rules it was played with. Load them in a lobby with “Upload settings…”">
               Download settings
+            </button>
+            <button onClick={downloadReplay} title="The whole game, move by move. Watch it on the Replay page (linked from the home page)">
+              Download replay
             </button>
           </div>
           {downloadIssues.length > 0 && (

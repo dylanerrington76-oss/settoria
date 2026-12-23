@@ -1,26 +1,27 @@
-// The "pages" the app has: the home page (`/`), the game itself (`/play`, or `/r/ABCD` inside a room), /changelog and
-// /map-editor. The server
+// The "pages" the app has: the home page (`/`), the game itself (`/play`, or `/r/ABCD` inside a room), /changelog,
+// /map-editor and /replay. The server
 // answers every unknown path with index.html, so each address works when typed in, shared or reloaded. Moving between
 // them with the links below does not reload the page, so the websocket stays connected and "Back to lobby" returns to the
 // live lobby at once.
 import { MouseEvent, useCallback, useEffect, useState } from 'react';
 import { roomFromPath, roomPath } from './roomStore';
 
-export type Page = 'home' | 'app' | 'changelog' | 'editor';
+export type Page = 'home' | 'app' | 'changelog' | 'editor' | 'replay';
 /** Where the game's start page (create or join a room) lives when no room is open. */
 const PLAY = '/play';
-const PATHS = { home: '/', changelog: '/changelog', editor: '/map-editor' };
+const PATHS = { home: '/', changelog: '/changelog', editor: '/map-editor', replay: '/replay' };
 const pathFor = (to: Page, room: string | null): string => (to === 'app' ? (room ? roomPath(room) : PLAY) : PATHS[to]);
 const currentPage = (): Page => {
   const path = location.pathname.replace(/\/+$/, '');
-  return path === '' ? 'home' : path === PATHS.changelog ? 'changelog' : path === PATHS.editor ? 'editor' : 'app';
+  if (path === '') return 'home';
+  return path === PATHS.changelog ? 'changelog' : path === PATHS.editor ? 'editor' : path === PATHS.replay ? 'replay' : 'app';
 };
 
 export function useRoute() {
   const [page, setPage] = useState<Page>(currentPage);
-  // Which of the two main pages the changelog or the map editor was opened from, so its back link returns there.
+  // Which of the two main pages the changelog, the map editor or the replay page was opened from, so its back link returns there.
   const [origin, setOrigin] = useState<'home' | 'app'>('home');
-  // The room the address names. The other two pages have no room in theirs, but the connection to the room stays open
+  // The room the address names. The other pages have no room in theirs, but the connection to the room stays open
   // under them, so `room` is kept while they show and only an address of the game itself changes it.
   const [room, setRoom] = useState<string | null>(() => roomFromPath(location.pathname));
   useEffect(() => {
@@ -35,7 +36,7 @@ export function useRoute() {
   const go = useCallback(
     (to: Page) => {
       history.pushState(null, '', pathFor(to, room));
-      if ((to === 'changelog' || to === 'editor') && (page === 'home' || page === 'app')) setOrigin(page);
+      if (to !== 'home' && to !== 'app' && (page === 'home' || page === 'app')) setOrigin(page);
       setPage(to);
     },
     [room, page],
@@ -48,7 +49,7 @@ export function useRoute() {
     setRoom(code);
     setPage('app');
   }, []);
-  return { home: page === 'home', changelog: page === 'changelog', editor: page === 'editor', origin, room, go, goRoom };
+  return { home: page === 'home', changelog: page === 'changelog', editor: page === 'editor', replay: page === 'replay', origin, room, go, goRoom };
 }
 
 /**

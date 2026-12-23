@@ -29,6 +29,8 @@ RUN touch src/main.rs && cargo build --release
 FROM builder AS tests
 # The board test compares the server's corner and side numbering with this file, which the browser's test reads too.
 COPY web/scripts/board-golden.json ./web/scripts/board-golden.json
+# The sample replay: a test checks the server still writes it, and the browser's reader is tested against it.
+COPY web/scripts/replay-golden.strp web/scripts/replay-golden.json ./web/scripts/
 CMD ["cargo", "test", "--release"]
 
 # ---------- 3. what actually runs ----------

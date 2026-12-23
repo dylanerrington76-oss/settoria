@@ -2,7 +2,7 @@
 
 Everything the browser and the server say to each other: one WebSocket at `/ws` for the lobby and the game, and two
 small HTTP routes. The server hosts any number of games at once, each in a **room** with a four-letter code; see
-[Rooms](#rooms). The code is `src/main.rs` (messages and the room), `src/rooms.rs` (the list of rooms), `src/game/`
+[Rooms](#rooms). A finished game can be saved as a [replay file](#replay-files). The code is `src/main.rs` (messages and the room), `src/rooms.rs` (the list of rooms), `src/game/`
 (actions and the view), `src/patch.rs` and `src/board_wire.rs`; the browser's half is in `web/src/useGame.ts`,
 `roomStore.ts`, `types.ts`, `patch.ts`, `boardGeometry.ts` and `hexGrid.ts`.
 
@@ -17,6 +17,7 @@ small HTTP routes. The server hosts any number of games at once, each in a **roo
 - [The game log](#the-game-log)
 - [HTTP](#http)
 - [Patches](#patches)
+- [Replay files](#replay-files)
 - [The board on the wire](#the-board-on-the-wire)
 
 ## Conventions
@@ -298,8 +299,13 @@ The results screen saves each as a file of its own. Failures are answered with `
 address, `404` the room isn't open, `401` no known token (in that room), `409` there is no finished game (the map would
 give away what is under the mist).
 
+`GET /api/replay?room=ABCD`, with the same seat token, answers the [replay file](#replay-files) of the finished game as
+`application/octet-stream`, with `Cache-Control: no-store`. The failures are the same: `400`, `404`, `401`, and `409` while
+there is no finished game (a replay shows every hand). Like the two files above it can be had until the last person has
+left the results screen; after that the game is gone.
+
 Anything else is served from `STATIC_DIR` (default `web/dist`), and unknown paths get `index.html`, so the browser's
-routes (`/play`, `/map-editor`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
+routes (`/play`, `/map-editor`, `/replay`, the changelog, and `/r/ABCD` for a room) work when a page is reloaded.
 
 ## Patches
 
@@ -340,6 +346,57 @@ doesn't fit, or comes when the client holds no lobby, is answered with `resync`.
 
 A client that doesn't send `delta` is sent a whole `game{view}` after every action, and a whole `lobby` after every change,
 exactly as before, with no `seq`. `src/patch.rs` makes patches and `web/src/patch.ts` applies them.
+
+## Replay files
+
+A replay is a finished game saved as a file (`.strp`), which the replay page (`/replay`) opens in the browser without the
+server. It records what happened, not what was done: after every change to the game, how the game differs from a moment
+before. The reader therefore needs no game rules, and dice, steals, lava and timeouts need nothing special. The writer is
+`src/game/replay.rs` and the reader `web/src/replay.ts`; they must be changed together.
+
+    "STRP"  version  gzip( header  snapshot  opening_frame  frame* )
+
+The first four bytes are the letters, the fifth the format version (`1`), and the rest is gzip. The version changes when
+the encoding below does. A new field in the game view does not change it: it is recorded like the others.
+
+Numbers called *uint* are unsigned LEB128. Inside the gzip:
+
+- **header**: a uint length, then that many bytes of JSON: `{"board", "map_name", "frames", "truncated"}`. `board` is
+  [the board on the wire](#the-board-on-the-wire) as dealt (with `"mist"` for what began face down), `frames` the number of
+  frames after the opening one, and `truncated` is true if the record reached its limit and stops short of the end.
+- **snapshot**: one *value*, the game when it started. It is [the game view](#the-game-view) without `board`, `log`,
+  `log_start`, `timer` and the fields that belong to one seat, plus `seats`: an array, by seat, of those fields (`you`,
+  `hand`, `dev`, `dev_new`, `vp_you`, `dev_played`, `ratios`, `harbours`, `monopoly_locked`, `road_building_left`). Every
+  player is `connected`. Points (`vp`, `vp_you`, `vp_total`), longest road lengths and award holders are all in it, so a
+  reader never works them out.
+- **frame**: the time since the frame before in milliseconds (uint); the number of changes (uint) and the changes, each a
+  *path* and a *value*, as in [patches](#patches); the number of new [log events](#the-game-log) (uint) and each as a
+  *value*. The opening frame holds the events of the game being set up and belongs to the first moment, so a file has
+  `frames + 1` of them and `frames + 1` moments to show.
+
+A **value** is a tag byte and what follows it:
+
+| Tag | Value | Followed by |
+|---|---|---|
+| 0 | null | |
+| 1 | false | |
+| 2 | true | |
+| 3 | integer | a uint, zigzag encoded (0, -1, 1, -2 are 0, 1, 2, 3) |
+| 4 | other number | 8 bytes, a little-endian float |
+| 5 | string | a *string* |
+| 6 | array | a uint count, then that many values |
+| 7 | object | a uint count, then that many pairs of a *string* (the key) and a value |
+| 8 | removed | nothing. Only as the value of a change: the key at the path is removed |
+
+Strings and paths are numbered in the order the file first uses them, from 0, each kind on its own. A **string** is a uint
+number; if it is the next unused number, it is followed by a uint length and that many bytes of UTF-8. A **path** is a uint
+number; if it is new, it is followed by a uint count of steps and the steps, each `0` and a *string* (a field) or `1` and a
+uint (a position in an array).
+
+**Limits.** The server records at most 4 MiB before compression (`MAX_REPLAY_BYTES`), so a table cannot fill its memory by
+offering and withdrawing trades for ever. The reader refuses files over 8 MiB, or 16 MiB unpacked, and values nested more
+than 32 deep. In the tests' random games a move takes about 15 bytes of the file: a 15-player game of some 11,500 moves is
+about 160 KB.
 
 ## The board on the wire
 

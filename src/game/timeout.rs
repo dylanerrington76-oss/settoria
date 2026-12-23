@@ -134,6 +134,7 @@ impl Game {
                 self.clock = Some(Clock { deadline: now + n.total, ..n });
             }
         }
+        self.record(now);
         true
     }
 }

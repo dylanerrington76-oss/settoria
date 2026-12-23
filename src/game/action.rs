@@ -71,6 +71,7 @@ impl Game {
             self.prune_trades();
             self.sync_clock(now);
             self.apply_bonus(now);
+            self.record(now);
         }
         res
     }

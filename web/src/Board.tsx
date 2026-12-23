@@ -8,7 +8,7 @@ import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
 import { terrainSpec, terrainSpecs } from './terrainSpecs';
 import { RanchArt } from './RanchArt';
-import { GameView, Vertex, diceWays } from './types';
+import { GameView, HexTerrain, TerrainSpec, Vertex, diceWays } from './types';
 
 // What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
 // (`terrainSpecs.ts`, which the server sends): this file draws it, and keeps only the pictures.
@@ -257,9 +257,8 @@ function roadPaint(col: string): RoadPaint {
   };
 }
 
-/** A road as it is drawn: its shape, its paint, and its outline as an SVG `points` value. */
+/** A road as it is drawn: its shape, and its outline as an SVG `points` value. */
 interface RoadPiece extends RoadShape {
-  paint: RoadPaint;
   points: string;
 }
 
@@ -540,46 +539,52 @@ function useScreenScale(box: { w: number; h: number }) {
 /** By how much to enlarge the click targets so they stay easy to hit when the board is drawn small (1 = not at all). */
 const targetGrow = (scale: number): number => Math.min(MAX_TARGET_GROW, Math.max(1, MIN_TARGET_PX / (TARGET_R * scale)));
 
-/**
- * The part of the board that never changes during a game: sea, shoreline, harbours, tiles and
- * number tokens (about 90% of the board's elements). It is memoized, so a new game message
- * does not re-render it; it only redraws when the board itself or the pips setting changes.
- * It is drawn in an `<svg>` of its own (see `Board`) that the browser keeps as a GPU layer, so what it
- * references (gradients, filters) is defined here; the pieces drawn over it have their own `<defs>`.
+/*
+ * The static map is the part of the board that never changes during a game: sea, shoreline, harbours, tiles and number
+ * tokens (about 90% of the board's elements). It is drawn in an `<svg>` of its own (see `Board`) that the browser keeps
+ * as a GPU layer, so what it references (gradients, filters) is defined here; the pieces drawn over it have their own
+ * `<defs>`. Each part is memoized by itself: turning over a hex under mist redraws that one tile and nothing else.
  */
-const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board: BoardData; geo: Geometry; showPips: boolean }) {
-  const { ports, shore, wave, tileShadow, sea } = geo;
+
+/** The gradients and symbols the static map refers to by id. */
+const StaticDefs = memo(function StaticDefs({ specs }: { specs: readonly TerrainSpec[] }) {
+  return (
+    <defs>
+      {specs.map((t) => (
+        <radialGradient key={t.key} id={`g-${t.key}`} cx="50%" cy="46%" r="62%">
+          <stop offset="0" stopColor={t.palette.center} />
+          <stop offset="1" stopColor={t.palette.edge} />
+        </radialGradient>
+      ))}
+      <radialGradient id="g-mist" cx="50%" cy="46%" r="62%">
+        <stop offset="0" stopColor={MIST_STYLE.center} />
+        <stop offset="1" stopColor={MIST_STYLE.edge} />
+      </radialGradient>
+      <DesertDefs uid="bd" scale={S} />
+      {/* black copies of the resource symbols: drawn translucent and a little lower, they are the symbols' shadows */}
+      {[0, 1, 2, 3, 4].map((r) => (
+        <g key={r} id={`gs-${r}`}>
+          <Glyph res={r} fill="#000" fill2="#000" silhouette />
+        </g>
+      ))}
+      <linearGradient id="sail" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#ffffff" />
+        <stop offset="0.7" stopColor="#f4f4f2" />
+        <stop offset="1" stopColor="#d2d7da" />
+      </linearGradient>
+      <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#f0b040" />
+        <stop offset="1" stopColor="#d88a1c" />
+      </linearGradient>
+    </defs>
+  );
+});
+
+/** The sea grid, if the map has one, and the shoreline: what lies under the harbours and tiles. */
+const Coast = memo(function Coast({ geo }: { geo: Geometry }) {
+  const { shore, wave, sea } = geo;
   return (
     <>
-      <defs>
-        {terrainSpecs().map((t) => (
-          <radialGradient key={t.key} id={`g-${t.key}`} cx="50%" cy="46%" r="62%">
-            <stop offset="0" stopColor={t.palette.center} />
-            <stop offset="1" stopColor={t.palette.edge} />
-          </radialGradient>
-        ))}
-        <radialGradient id="g-mist" cx="50%" cy="46%" r="62%">
-          <stop offset="0" stopColor={MIST_STYLE.center} />
-          <stop offset="1" stopColor={MIST_STYLE.edge} />
-        </radialGradient>
-        <DesertDefs uid="bd" scale={S} />
-        {/* black copies of the resource symbols: drawn translucent and a little lower, they are the symbols' shadows */}
-        {[0, 1, 2, 3, 4].map((r) => (
-          <g key={r} id={`gs-${r}`}>
-            <Glyph res={r} fill="#000" fill2="#000" silhouette />
-          </g>
-        ))}
-        <linearGradient id="sail" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="0.7" stopColor="#f4f4f2" />
-          <stop offset="1" stopColor="#d2d7da" />
-        </linearGradient>
-        <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f0b040" />
-          <stop offset="1" stopColor="#d88a1c" />
-        </linearGradient>
-      </defs>
-
       {sea.length > 0 && (
         <g fill="none" stroke="#3f86c4" strokeOpacity={0.55} strokeWidth={1.4}>
           {sea.map((pts, i) => (
@@ -593,8 +598,13 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
       <path className="wave-shallow" d={wave} fill="none" stroke="#86d4f8" strokeWidth={38} strokeLinecap="round" strokeLinejoin="round" />
       <path d={shore} fill="#f4ebc6" stroke="#f4ebc6" strokeWidth={27} strokeLinejoin="round" />
       <path d={shore} fill="#e3b86a" stroke="#e3b86a" strokeWidth={15} strokeLinejoin="round" />
+    </>
+  );
+});
 
-
+const Harbours = memo(function Harbours({ ports }: { ports: Geometry['ports'] }) {
+  return (
+    <>
       {/* harbours */}
       {ports.map(({ p, a, b, sx, sy }, i) => (
         <g key={i} className="port">
@@ -631,95 +641,113 @@ const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board:
           </g>
         </g>
       ))}
+    </>
+  );
+});
+
+/**
+ * One land tile with its number token. It is given plain values rather than the hex object, so it is redrawn only when
+ * what it shows changes. `x`, `y` is the hex's centre in hex radii; `spec` is null for a hex under mist.
+ */
+const HexTile = memo(function HexTile({ x, y, terrain, number, spec, showPips }: { x: number; y: number; terrain: HexTerrain; number: number | null; spec: TerrainSpec | null; showPips: boolean }) {
+  const cx = x * S;
+  const cy = y * S;
+  const under = terrain === 'mist';
+  const st = spec ? spec.palette : MIST_STYLE;
+  const res = spec ? spec.resource : null;
+  const art = spec?.glyph ?? null;
+  const hot = number === 6 || number === 8;
+  const pips = number ? diceWays(number) : 0;
+  const ty = cy + 0.31 * S;
+  return (
+    <g>
+      <polygon points={hexPoints(cx, cy, S * 0.935)} fill={st.border} />
+      <polygon points={hexPoints(cx, cy, S * 0.885)} fill={`url(#g-${terrain})`} />
+      {terrain === 'desert' && <DesertArt cx={cx} cy={cy} uid="bd" scale={S} />}
+      {terrain === 'ranch' && <RanchArt cx={cx} cy={cy} />}
+      <polygon points={hexPoints(cx, cy, S * 0.845)} fill="none" stroke={st.hi} strokeWidth={1.6} opacity={0.75} />
+
+      {/* decorations */}
+      {(terrain === 'pasture' || terrain === 'fields' || terrain === 'forest') &&
+        [-1, 1].map((d) => (
+          <path
+            key={d}
+            d={`M${cx + d * 0.5 * S - 6},${cy - 0.2 * S} l3,-6 l3,6 M${cx + d * 0.5 * S - 1},${cy - 0.2 * S} l3,-7 l3,7`}
+            fill="none"
+            stroke={shade(st.edge, 0.2)}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.85"
+          />
+        ))}
+      {(terrain === 'hills' || terrain === 'mountains') && (
+        <g fill={shade(st.edge, terrain === 'hills' ? -0.18 : -0.12)} opacity=".75">
+          <ellipse cx={cx - 0.55 * S} cy={cy - 0.28 * S} rx="7" ry="3.2" />
+          <ellipse cx={cx + 0.5 * S} cy={cy - 0.3 * S} rx="6" ry="3" />
+          <ellipse cx={cx + 0.58 * S} cy={cy - 0.22 * S} rx="4" ry="2.4" />
+        </g>
+      )}
+
+      {/* terrain symbol */}
+      {res !== null && art && (
+        <>
+          <use href={`#gs-${res}`} transform={`translate(${cx} ${cy - 0.5 * S + SHADOW_DY}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`} fillOpacity={SHADOW_OPACITY} strokeOpacity={SHADOW_OPACITY} />
+          <g transform={`translate(${cx} ${cy - 0.5 * S}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`}>
+            <Glyph res={res} fill={art.fill} fill2={art.fill2} stroke={art.stroke} />
+          </g>
+        </>
+      )}
+      {terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} numbers={false} />}
+      {terrain === 'gold' && <GoldArt cx={cx} cy={cy} />}
+      {terrain === 'diamond_mine' && <DiamondMineArt cx={cx} cy={cy} />}
+      {under && <MistArt cx={cx} cy={cy} />}
+
+      {/* number token */}
+      {number !== null && (
+        <g>
+          <rect x={cx - 21} y={ty - 20 + SHADOW_DY} width="42" height="40" rx="6.5" fill="#000" fillOpacity={SHADOW_OPACITY} />
+          <rect x={cx - 21} y={ty - 20} width="42" height="40" rx="6.5" fill="#eae9e5" />
+          <text
+            x={cx}
+            y={ty - (showPips ? 4 : 0)}
+            dy="0.36em"
+            textAnchor="middle"
+            fontSize="29"
+            fontWeight="800"
+            fill={hot ? '#cc0000' : '#114613'}
+            style={{ letterSpacing: '-0.02em' }}
+          >
+            {number}
+          </text>
+          {showPips &&
+            Array.from({ length: pips }).map((_, k) => (
+              <circle key={k} cx={cx + (k - (pips - 1) / 2) * 5.4} cy={ty + 13.5} r={1.55} fill={hot ? '#cc0000' : '#114613'} />
+            ))}
+        </g>
+      )}
+
+      {/* the volcano's corner numbers go on top of its number token */}
+      {terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} cone={false} />}
+    </g>
+  );
+});
+
+/** The static map. */
+const BoardStatic = memo(function BoardStatic({ board, geo, showPips }: { board: BoardData; geo: Geometry; showPips: boolean }) {
+  return (
+    <>
+      <StaticDefs specs={terrainSpecs()} />
+      <Coast geo={geo} />
+      <Harbours ports={geo.ports} />
 
       {/* the shadow under every tile, as one flat translucent path (so it never doubles up where tiles touch) */}
-      <path d={tileShadow} fill="#000" fillOpacity={SHADOW_OPACITY} />
+      <path d={geo.tileShadow} fill="#000" fillOpacity={SHADOW_OPACITY} />
 
       {/* land tiles */}
-      {board.hexes.map((h, i) => {
-        const cx = h.x * S;
-        const cy = h.y * S;
-        const under = h.terrain === 'mist';
-        const spec = h.terrain === 'mist' ? null : terrainSpec(h.terrain);
-        const st = spec ? spec.palette : MIST_STYLE;
-        const res = spec ? spec.resource : null;
-        const art = spec?.glyph ?? null;
-        const hot = h.number === 6 || h.number === 8;
-        const pips = h.number ? diceWays(h.number) : 0;
-        const ty = cy + 0.31 * S;
-        return (
-          <g key={i}>
-            <polygon points={hexPoints(cx, cy, S * 0.935)} fill={st.border} />
-            <polygon points={hexPoints(cx, cy, S * 0.885)} fill={`url(#g-${h.terrain})`} />
-            {h.terrain === 'desert' && <DesertArt cx={cx} cy={cy} uid="bd" scale={S} />}
-            {h.terrain === 'ranch' && <RanchArt cx={cx} cy={cy} />}
-            <polygon points={hexPoints(cx, cy, S * 0.845)} fill="none" stroke={st.hi} strokeWidth={1.6} opacity={0.75} />
-
-            {/* decorations */}
-            {(h.terrain === 'pasture' || h.terrain === 'fields' || h.terrain === 'forest') &&
-              [-1, 1].map((d) => (
-                <path
-                  key={d}
-                  d={`M${cx + d * 0.5 * S - 6},${cy - 0.2 * S} l3,-6 l3,6 M${cx + d * 0.5 * S - 1},${cy - 0.2 * S} l3,-7 l3,7`}
-                  fill="none"
-                  stroke={shade(st.edge, 0.2)}
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity="0.85"
-                />
-              ))}
-            {(h.terrain === 'hills' || h.terrain === 'mountains') && (
-              <g fill={shade(st.edge, h.terrain === 'hills' ? -0.18 : -0.12)} opacity=".75">
-                <ellipse cx={cx - 0.55 * S} cy={cy - 0.28 * S} rx="7" ry="3.2" />
-                <ellipse cx={cx + 0.5 * S} cy={cy - 0.3 * S} rx="6" ry="3" />
-                <ellipse cx={cx + 0.58 * S} cy={cy - 0.22 * S} rx="4" ry="2.4" />
-              </g>
-            )}
-
-            {/* terrain symbol */}
-            {res !== null && art && (
-              <>
-                <use href={`#gs-${res}`} transform={`translate(${cx} ${cy - 0.5 * S + SHADOW_DY}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`} fillOpacity={SHADOW_OPACITY} strokeOpacity={SHADOW_OPACITY} />
-                <g transform={`translate(${cx} ${cy - 0.5 * S}) scale(${[1.0, 1.0, 1.12, 1.08, 1.15][res]}) translate(-20 -18)`}>
-                  <Glyph res={res} fill={art.fill} fill2={art.fill2} stroke={art.stroke} />
-                </g>
-              </>
-            )}
-            {h.terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} numbers={false} />}
-            {h.terrain === 'gold' && <GoldArt cx={cx} cy={cy} />}
-            {h.terrain === 'diamond_mine' && <DiamondMineArt cx={cx} cy={cy} />}
-            {under && <MistArt cx={cx} cy={cy} />}
-
-            {/* number token */}
-            {h.number !== null && (
-              <g>
-                <rect x={cx - 21} y={ty - 20 + SHADOW_DY} width="42" height="40" rx="6.5" fill="#000" fillOpacity={SHADOW_OPACITY} />
-                <rect x={cx - 21} y={ty - 20} width="42" height="40" rx="6.5" fill="#eae9e5" />
-                <text
-                  x={cx}
-                  y={ty - (showPips ? 4 : 0)}
-                  dy="0.36em"
-                  textAnchor="middle"
-                  fontSize="29"
-                  fontWeight="800"
-                  fill={hot ? '#cc0000' : '#114613'}
-                  style={{ letterSpacing: '-0.02em' }}
-                >
-                  {h.number}
-                </text>
-                {showPips &&
-                  Array.from({ length: pips }).map((_, k) => (
-                    <circle key={k} cx={cx + (k - (pips - 1) / 2) * 5.4} cy={ty + 13.5} r={1.55} fill={hot ? '#cc0000' : '#114613'} />
-                  ))}
-              </g>
-            )}
-
-            {/* the volcano's corner numbers go on top of its number token */}
-            {h.terrain === 'volcano' && <VolcanoArt cx={cx} cy={cy} cone={false} />}
-          </g>
-        );
-      })}
+      {board.hexes.map((h, i) => (
+        <HexTile key={i} x={h.x} y={h.y} terrain={h.terrain} number={h.number} spec={h.terrain === 'mist' ? null : terrainSpec(h.terrain)} showPips={showPips} />
+      ))}
     </>
   );
 });
@@ -754,6 +782,26 @@ function BridgePlanks({ a, b, stroke }: { a: Vertex; b: Vertex; stroke: string }
 }
 
 /**
+ * One road: its colour gradient, its outline and, on a bridge, the planks. It is redrawn only when its own shape or paint
+ * changes: a road built elsewhere leaves it alone. `x1`..`y2` is the line across the road that the gradient follows, and
+ * `a`, `b` are the corners it joins.
+ */
+const Road = memo(function Road({ edge, points, x1, y1, x2, y2, paint, bridge, a, b }: { edge: number; points: string; x1: number; y1: number; x2: number; y2: number; paint: RoadPaint; bridge: boolean; a: Vertex; b: Vertex }) {
+  const { outline, stops } = paint;
+  return (
+    <g>
+      <linearGradient id={`road-${edge}`} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
+        {stops.map((c, k) => (
+          <stop key={k} offset={ROAD_STOP_OFFSETS[k]} stopColor={c} />
+        ))}
+      </linearGradient>
+      <polygon points={points} fill={`url(#road-${edge})`} stroke={outline} strokeWidth={ROAD_LINE} strokeLinejoin="miter" strokeMiterlimit={4} />
+      {bridge && <BridgePlanks a={a} b={b} stroke={outline} />}
+    </g>
+  );
+});
+
+/**
  * The board: a memoized static map plus the pieces that change with the game (roads, buildings,
  * robber, click targets), which are cheap to redraw on every message.
  *
@@ -770,23 +818,23 @@ function Board({ board: dealt, revealed, roads, buildings, walls, damaged, lava,
   const { box } = geo;
   const { ref, scale, size } = useScreenScale(box);
   // Zoom and pan move the two layers inside the host; nothing outside the board is touched (see mapZoom.ts).
-  const { layer, staticLayer, zoom, handlers } = useMapZoom({ host: ref, box, size, resetKey: board, api: zoomApi, onEdge: onZoomEdge });
-  const viewBox = `${box.x0} ${box.y0} ${box.w} ${box.h}`;
   // A board with many hexes is drawn small, so its click targets get more room, by what's actually on screen (zoomed in, hexes are bigger).
-  const grow = targetGrow(scale * zoom);
-  // `setZoom` re-renders the board on every wheel tick; the road outlines depend only on the board and the roads
-  // (patch.ts keeps an untouched `view.roads` identical), so they are worked out only when one of those changes. The
-  // gradient colours of a road depend on the player's colour alone, so they are worked out once per player here, not
-  // once per road at every render.
-  const roadPieces = useMemo<RoadPiece[]>(() => {
-    const paints = playerColors.map(roadPaint);
-    return roadShapes(board, roads).map((r) => ({ ...r, paint: paints[r.owner], points: r.pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') }));
-  }, [board, roads, playerColors]);
+  const growAt = (zoom: number) => targetGrow(scale * zoom);
+  const { layer, staticLayer, zoomed, grow, handlers } = useMapZoom({ host: ref, box, size, resetKey: board, api: zoomApi, onEdge: onZoomEdge, growAt });
+  const viewBox = `${box.x0} ${box.y0} ${box.w} ${box.h}`;
+  // The gradient colours of a road depend on the player's colour alone, so they are worked out once per player. Kept apart
+  // from the outlines below so that a road's paint stays the same object, and the road is not redrawn, when another is built.
+  const paints = useMemo(() => playerColors.map(roadPaint), [playerColors]);
+  // The road outlines depend only on the board and the roads (patch.ts keeps an untouched `view.roads` identical).
+  const roadPieces = useMemo<RoadPiece[]>(
+    () => roadShapes(board, roads).map((r) => ({ ...r, points: r.pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') })),
+    [board, roads],
+  );
   // Which corners have a walled city, to look up for each building.
   const wallSet = useMemo(() => new Set<number>(walls), [walls]);
 
   return (
-    <div ref={ref} className={'board' + (zoom > 1 ? ' zoomed' : '')} role="img" aria-label="Settoria board" {...handlers}>
+    <div ref={ref} className={'board' + (zoomed ? ' zoomed' : '')} role="img" aria-label="Settoria board" {...handlers}>
       <div ref={staticLayer} className="board-static">
         <svg className="board-svg" viewBox={viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
           <BoardStatic board={seen} geo={geo} showPips={showPips} />
@@ -797,18 +845,9 @@ function Board({ board: dealt, revealed, roads, buildings, walls, damaged, lava,
         <g ref={layer} className="board-layer">
           {/* roads */}
           {roadPieces.map((r) => {
-            const { outline, stops } = r.paint;
-            return (
-              <g key={r.edge}>
-                <linearGradient id={`road-${r.edge}`} gradientUnits="userSpaceOnUse" x1={r.across[0]} y1={r.across[1]} x2={r.across[2]} y2={r.across[3]}>
-                  {stops.map((c, k) => (
-                    <stop key={k} offset={ROAD_STOP_OFFSETS[k]} stopColor={c} />
-                  ))}
-                </linearGradient>
-                <polygon points={r.points} fill={`url(#road-${r.edge})`} stroke={outline} strokeWidth={ROAD_LINE} strokeLinejoin="miter" strokeMiterlimit={4} />
-                {board.edges[r.edge].bridge && <BridgePlanks a={board.vertices[board.edges[r.edge].a]} b={board.vertices[board.edges[r.edge].b]} stroke={outline} />}
-              </g>
-            );
+            const e = board.edges[r.edge];
+            const [x1, y1, x2, y2] = r.across;
+            return <Road key={r.edge} edge={r.edge} points={r.points} x1={x1} y1={y1} x2={x2} y2={y2} paint={paints[r.owner]} bridge={!!e.bridge} a={board.vertices[e.a]} b={board.vertices[e.b]} />;
           })}
 
           {/* buildings */}

@@ -1362,6 +1362,35 @@ fn played_game_of(room: Shared, headers: HeaderMap) -> Response {
     }
 }
 
+/// `GET /api/replay?room=ABCD`: the replay of the finished game in that room, as a file for the replay page (the format
+/// is in docs/Protocol.md). Who may ask, and when, is as for `GET /api/played`: it shows every hand.
+async fn replay(State(app): State<AppState>, Query(query): Query<RoomQuery>, headers: HeaderMap) -> Response {
+    let Some(code) = query.room.as_deref() else {
+        return refuse(StatusCode::BAD_REQUEST, vec!["Say which room you mean: `GET /api/replay?room=CODE`".to_string()]);
+    };
+    let Some((_, room)) = app.room(code) else { return no_such_room() };
+    replay_of(room, headers).await
+}
+
+/// `replay`, once the room is known.
+async fn replay_of(room: Shared, headers: HeaderMap) -> Response {
+    let record = {
+        let room = room.lock().unwrap();
+        if bearer_token(&headers).and_then(|token| room.seat_of(token)).is_none() {
+            return refuse(StatusCode::UNAUTHORIZED, vec!["Send your seat token as `Authorization: Bearer <token>`".to_string()]);
+        }
+        room.game.as_ref().and_then(Game::replay)
+    };
+    let Some(record) = record else {
+        return refuse(StatusCode::CONFLICT, vec!["There is no finished game to download".to_string()]);
+    };
+    // Compressing takes a moment for a long game: not under the room's lock, and off the async threads.
+    match tokio::task::spawn_blocking(move || game::pack_replay(&record)).await {
+        Ok(Ok(file)) => ([(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")], file).into_response(),
+        _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, vec!["The replay could not be made".to_string()]),
+    }
+}
+
 /// `GET /ws?room=ABCD` joins that room's table. `GET /ws` with no room is for a connection that is about to open one:
 /// its first message is `create_room`.
 async fn ws_handler(ws: WebSocketUpgrade, State(app): State<AppState>, Query(query): Query<RoomQuery>) -> impl IntoResponse {
@@ -1532,6 +1561,7 @@ fn router(app: AppState, static_dir: &str) -> Router {
         .route("/api/lobby", get(lobby_info))
         .route("/api/rooms", get(open_rooms))
         .route("/api/played", get(played_game))
+        .route("/api/replay", get(replay))
         // A map is small, so this route takes far less than axum's 2 MB default.
         .route("/api/maps", post(upload_map).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
         .nest_service("/assets", assets)
@@ -2062,6 +2092,31 @@ mod tests {
         let token = room.seats[HOST].token.clone();
         let (status, body) = answer(played_game_of(shared(room), bearer(&token))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    }
+
+    #[tokio::test]
+    async fn anyone_at_the_table_can_download_the_replay_of_a_finished_game_and_nobody_else_can() {
+        let (room, _clients) = finished_game_of_three();
+        let guest = room.seats[PlayerId::new(1)].token.clone();
+        let room = shared(room);
+        for headers in [HeaderMap::new(), bearer("0123456789abcdef")] {
+            assert_eq!(answer(replay_of(room.clone(), headers).await).await.0, StatusCode::UNAUTHORIZED);
+        }
+        let response = replay_of(room.clone(), bearer(&guest)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/octet-stream");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[..4], b"STRP");
+    }
+
+    #[tokio::test]
+    async fn the_replay_of_a_game_still_being_played_cannot_be_downloaded() {
+        let (mut room, mut c) = table(&["Ada", "Bo"]);
+        c[0].say(&mut room, json!({ "type": "start" }));
+        let token = room.seats[HOST].token.clone();
+        let (status, body) = answer(replay_of(shared(room), bearer(&token)).await).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(body["issues"].is_array(), "{body}");
     }
 
     #[test]
