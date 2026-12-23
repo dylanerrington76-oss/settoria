@@ -1,0 +1,66 @@
+/* The replay page (Replay.tsx). The board, bank and log are styled by style.css, as in a game. */
+.rp-page { height: 100%; min-height: 100vh; min-height: 100dvh; background: var(--sea); }
+.rp-page > .centered { min-height: inherit; }
+.rp-open.over { outline: 3px dashed #ffd84a; outline-offset: 4px; }
+.rp-problem { margin: 0; color: var(--bad); font-weight: 600; }
+.rp-toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 20; margin: 0; max-width: min(520px, 92vw); padding: 8px 14px; border-radius: 8px; background: var(--bad-bg); color: #fff; font-weight: 600; }
+
+.rp { height: 100vh; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) 370px; }
+.rp-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rp-top { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.rp-top h1 { flex: 1; min-width: 0; margin: 0; font-size: 20px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-top h1 span { font-weight: 400; opacity: 0.75; }
+.rp-note { margin: 0 8px; padding: 5px 10px; border-radius: 6px; background: var(--cream); color: var(--ink); font-size: 13px; }
+
+.rp-stage { flex: 1; position: relative; min-height: 0; --die: 56px; }
+.rp-zoom { position: absolute; left: 8px; top: 8px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
+.rp-zoom button { width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; }
+.rp-dice { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: flex; gap: 8px; pointer-events: none; }
+.rp-dice .die { width: var(--die); height: var(--die); border-radius: 10px; border-width: 2px; }
+
+.rp-controls { margin: 6px 8px 8px; padding: 8px 12px 10px; background: var(--cream); border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); }
+.rp-status { margin: 0 0 4px; font-weight: 700; min-height: 1.4em; }
+.rp-slider { width: 100%; margin: 0; }
+.rp-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.rp-buttons button { min-width: 42px; }
+.rp-buttons .rp-play { min-width: 80px; }
+.rp-speed { display: flex; align-items: center; gap: 6px; margin-left: 6px; font-size: 14px; }
+.rp-where { margin-left: auto; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* The bank and the log stay in sight: it is the list of players that scrolls when there isn't room for everyone. */
+.rp-rail { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 6px 0; }
+.rp-rail > * { flex: none; }
+.rp-rail > .rp-players { flex: 1 1 0; min-height: 160px; overflow-y: auto; padding: 3px; }
+.rp-rail .logunit { height: clamp(150px, 26vh, 300px); }
+.rp-rail .bank { height: 82px; }
+
+.rp-players, .rp-trades { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rp-player, .rp-trades li { background: var(--cream); color: var(--ink); border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); }
+.rp-player { padding: 8px 10px; }
+.rp-player.turn, .rp-player.won { box-shadow: 0 0 0 3px #ffd84a; }
+.rp-player-head { display: flex; align-items: center; gap: 8px; }
+.rp-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-points { font-size: 13px; color: var(--mute); }
+.rp-points b { font-size: 20px; color: var(--ink); }
+.rp-hand { display: flex; gap: 6px; margin: 8px 0 6px; }
+.rp-hand .cc { --cw: 32px; --ch: 45px; }
+.rp-hand .cc-badge { width: 19px; height: 19px; font-size: 13px; padding: 1px 2px 0 0; }
+.rp-hand .cc.none { opacity: 0.35; }
+.rp-facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; font-size: 13px; }
+.rp-facts div { display: flex; gap: 5px; }
+.rp-facts dt { color: var(--mute); }
+.rp-facts dd { margin: 0; font-weight: 700; }
+.rp-line { margin: 3px 0 0; font-size: 13px; }
+.rp-line span { color: var(--mute); }
+.rp-awards { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 0; }
+.rp-awards span { padding: 1px 8px; border-radius: 999px; background: #ffd84a; color: #4a3300; font-size: 12px; font-weight: 700; }
+.rp-trades li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; font-size: 14px; }
+
+@media (max-width: 960px) {
+  .rp { height: auto; grid-template-columns: minmax(0, 1fr); }
+  .rp-stage { flex: none; height: 78vw; min-height: 300px; max-height: 62vh; --die: 44px; }
+  .rp-rail { overflow: visible; padding: 0 8px 10px; }
+  .rp-rail > .rp-players { flex: none; overflow: visible; }
+  .rp-rail .logunit { height: 260px; }
+  .rp-where { margin-left: 0; width: 100%; }
+}

@@ -166,29 +166,42 @@ interface Options {
   api?: MutableRefObject<MapZoomApi | null>;
   /** Called when the zoom reaches its limits or leaves them, so a button can grey out. */
   onEdge?: (edge: ZoomEdge) => void;
+  /** By how much the board enlarges its click targets at zoom `zoom`. It must be pure: it is asked at every frame of a zoom. */
+  growAt: (zoom: number) => number;
+}
+
+/** The only two things about the view that the board draws differently. */
+interface Shown {
+  /** Zoomed in at all (the board can then be dragged). */
+  zoomed: boolean;
+  /** By how much the click targets are enlarged. */
+  grow: number;
 }
 
 /**
  * Makes the board zoomable and draggable. Put `layer` on the `<g>` that holds what is drawn over the map, `staticLayer`
  * on the `<div>` that holds the map itself, and spread `handlers` on the host. Both are moved straight in the DOM while a
- * finger or the wheel is at work, not through React state, so the (large) board is not redrawn at every pointer event;
- * `zoom` (rounded) is the only state, and the board uses it to keep its click targets a good size.
+ * finger or the wheel is at work, not through React state, so the (large) board is not redrawn at every pointer event.
+ * The only state is `zoomed` and `grow` (see `Shown`), and it is set only when one of them changes: on most screens that
+ * is once, on leaving the unzoomed view, and on a board drawn small also while its click targets are shrinking back.
  *
  * Pointer and wheel events can arrive many times per frame, so they only work out the new view (`view.current`, which the
- * gesture maths reads straight away) and queue it; the DOM writes, `zoom` and `onEdge` happen once per animation frame,
+ * gesture maths reads straight away) and queue it; the DOM writes, the state and `onEdge` happen once per animation frame,
  * for the newest view. The host's rectangle is measured on pointerdown and when its size changes, not on every event.
  */
-export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) {
+export function useMapZoom({ host, box, size, resetKey, api, onEdge, growAt }: Options) {
   const layer = useRef<SVGGElement>(null);
   const staticLayer = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const settleTimer = useRef<number | undefined>(undefined);
   const settledK = useRef(1);
   const view = useRef<View>(HOME);
-  const live = useRef({ box, size, onEdge });
-  live.current = { box, size, onEdge };
+  const live = useRef({ box, size, onEdge, growAt });
+  live.current = { box, size, onEdge, growAt };
   const lastEdge = useRef<ZoomEdge | null>(null); // null: nothing reported yet, so the first apply tells the buttons where things stand
-  const [zoom, setZoom] = useState(1);
+  const [shown, setShown] = useState<Shown>({ zoomed: false, grow: 1 });
+  /** What `shown` was last set to, so it is only set again when something in it differs. */
+  const lastShown = useRef(shown);
   /** The newest view that has been worked out but not yet drawn, and the animation frame that will draw it. */
   const pending = useRef<{ v: View; smooth: boolean } | null>(null);
   const frame = useRef<number | undefined>(undefined);
@@ -212,7 +225,7 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
     }, SETTLE_MS);
   }, [cancelSettle]);
 
-  /** Put `v` (already clamped) on screen: the one place that touches the DOM, the zoom state and `onEdge`. */
+  /** Put `v` (already clamped) on screen: the one place that touches the DOM, the state and `onEdge`. */
   const paint = useCallback(
     (v: View, smooth: boolean) => {
       const { box: b, size: sz } = live.current;
@@ -244,7 +257,13 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
           scheduleSettle();
         }
       }
-      setZoom(Math.round(v.k * 20) / 20);
+      const zoom = Math.round(v.k * 20) / 20; // to 1/20, so `grow` moves in small steps rather than at every frame
+      const zoomed = zoom > 1;
+      const grow = live.current.growAt(zoom);
+      if (zoomed !== lastShown.current.zoomed || grow !== lastShown.current.grow) {
+        lastShown.current = { zoomed, grow };
+        setShown(lastShown.current);
+      }
       const edge = edgeOf(v.k);
       if (edge !== lastEdge.current) {
         lastEdge.current = edge;
@@ -476,8 +495,8 @@ export function useMapZoom({ host, box, size, resetKey, api, onEdge }: Options) 
   return {
     layer,
     staticLayer,
-    /** The board's zoom, to 1/20, for sizing click targets. */
-    zoom,
+    zoomed: shown.zoomed,
+    grow: shown.grow,
     handlers: { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd, onClickCapture },
   };
 }

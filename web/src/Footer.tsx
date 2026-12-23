@@ -17,7 +17,7 @@ export function ThemeButton() {
   );
 }
 
-export default function Footer({ onHome, onChangelog, onMapEditor }: { onHome: () => void; onChangelog: () => void; onMapEditor: () => void }) {
+export default function Footer({ onHome, onChangelog, onMapEditor, onReplay }: { onHome: () => void; onChangelog: () => void; onMapEditor: () => void; onReplay: () => void }) {
   return (
     <footer className="site-footer">
       <span>Created by {AUTHOR_NAME}</span>
@@ -32,6 +32,9 @@ export default function Footer({ onHome, onChangelog, onMapEditor }: { onHome: (
       </a>
       <a href="/map-editor" onClick={linkClick(onMapEditor)}>
         map editor
+      </a>
+      <a href="/replay" onClick={linkClick(onReplay)}>
+        replay
       </a>
       <ThemeButton />
     </footer>

@@ -65,6 +65,7 @@ folder (`web/vite.config.ts`).
 | `cd web && node scripts/map-edit-test.mjs` | The map editor's brush, group moves, flips and turns, and copy/paste (`mapEdit.ts`): counts, undo-friendly results, harbours following their hexes, and that every flip and turn agrees with the side numbering | Node |
 | `cd web && node scripts/board-geometry-test.mjs` | The browser's corner and side numbering against the server's | Node 22.18+ |
 | `UPDATE_GOLDEN=1 cargo test --release golden` | Not a check: rewrites `web/scripts/board-golden.json` after you changed the board geometry **on purpose**; change `web/src/hexGrid.ts` or `web/src/boardGeometry.ts` to match, and the test above shows whether you did | Rust |
+| `cd web && node scripts/replay-test.mjs` | The reader of replay files (`replay.ts`) against `replay-golden.strp`, a sample game the server wrote, and the moments it should show (`replay-golden.json`). After a change to what a replay holds: `UPDATE_GOLDEN=1 cargo test replay`, then fix `replay.ts` until this passes | Node 22.18+ |
 | `cd web && node scripts/room-test.mjs` | Room codes, the `/r/CODE` address, a tab's seat kept per room, and a map sent to the right room | Node 22.18+ |
 | `node scripts/smoke.mjs [port]` | End to end: three WebSocket clients open a room and play through setup and several turns; a second room is separate; a closed room is gone | a running server |
 | `node scripts/timer.mjs [port]` | End to end, about 12 seconds: the 10 s auto-roll and the clock accounting, in a room of its own | a running server |

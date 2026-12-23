@@ -13,6 +13,7 @@ mod maps;
 mod mist;
 mod random_play;
 mod ranch;
+mod replay;
 mod road_cache;
 mod rules;
 mod settings;

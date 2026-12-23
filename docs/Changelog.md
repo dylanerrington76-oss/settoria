@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ### [Unreleased]
+- **replays**: when a game ends, anyone who played in it can **Download replay** from the results screen, and watch it on the new **Replay** page (linked from the home page): play, pause, step through move by move or drag to any moment, with every player's cards, points and longest road. The file is small and opens in your browser; nothing is uploaded
 - new hex **Ranch**: when its number is rolled, each settlement next to it must return 1 sheep to the bank and takes 1 card of the owner's choice, a city twice. With no sheep nothing happens, and the robber stops it. Ranches come with custom maps made in the map editor
 - new game rule **Special Build Phase** (on by default, in the lobby under Special Build Phase; played with 5 or more players and not offered in Speed mode): after each turn every other player, in turn order, gets a timed mini-turn (15 s Very Fast, 20 s Fast, 30 s Normal, 45 s Slow) to build or buy a development card with the cards in hand. No trading and no development cards played in a mini-turn. A player who reaches the points to win in a mini-turn wins when their next regular turn begins. Bots play it too
 

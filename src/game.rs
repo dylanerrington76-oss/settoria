@@ -22,6 +22,7 @@
 //! | `clock.rs`, `timeout.rs` | the countdowns, and the move played for a player who ran out of time |
 //! | `player.rs` | colours, a player's hand and pieces, their stats |
 //! | `view.rs` | `Game::view` and the types a client is sent |
+//! | `replay.rs` | the record of a game that is downloaded to watch it again |
 //!
 //! Everything a caller needs is re-exported here, so the rest of the program says `game::Action`, not
 //! `game::action::Action`.
@@ -35,6 +36,7 @@ mod export;
 mod legal;
 mod mist;
 mod player;
+mod replay;
 mod road_treewidth;
 mod robber;
 mod scoring;
@@ -53,6 +55,8 @@ pub use build::{COST_BRIDGE, COST_CITY, COST_ROAD, COST_SETTLEMENT, COST_WALL};
 pub use clock::{ClockKind, TimerMode};
 pub use dev_cards::COST_DEV;
 pub use player::{PALETTE, palette_color};
+pub use replay::pack_replay;
+use replay::Recorder;
 pub use scoring::{HARBOURMASTER_MIN, HARBOURMASTER_POINTS, WALL_POINTS};
 pub use settings::{NumSetting, Settings, NUM_SETTINGS};
 pub use trade::Reply;
@@ -216,6 +220,8 @@ pub struct Game {
     special_left: Option<Duration>,
     /// Bonus earned by the action being applied; consumed by `apply_at`.
     bonus: Duration,
+    /// What has happened so far, for the replay (see `replay.rs`).
+    recorder: Option<Box<Recorder>>,
 }
 
 impl Game {
