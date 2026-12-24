@@ -98,7 +98,7 @@ fn a_settlement_is_paid_one_diamond_and_a_city_two_when_the_number_is_rolled() {
     assert_eq!(g.players[P2].diamonds, 0);
     // a mine is not a free pick: no phase of its own, and the roll goes straight on
     assert_eq!(g.phase, Phase::Main);
-    assert!(g.volcano_picks.is_empty());
+    assert!(g.picks_owed().is_empty());
     // the diamonds are not cards, and not from the bank
     assert_eq!(g.players[P0].hand.total() + g.players[P1].hand.total(), 0);
     assert_eq!(g.bank, Res::splat(g.settings.resource_max));

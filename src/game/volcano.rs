@@ -3,18 +3,22 @@
 //! What a hex does here is read from its row in `TERRAIN_SPECS` (terrain.rs): `YieldKind::FreePick` says how many
 //! cards a building gets, `triggers_on` when, `post_roll_effect` what follows the picks of a roll and
 //! `robber_blocks_yield` and `robber_blocks_post_effect` what the robber stops. Gold uses the same queue and the same
-//! `Phase::VolcanoPick` as a volcano; it differs only in its row: no lava flows afterwards (see `Game::advance_volcano`).
+//! `Phase::VolcanoPick` as a volcano; it differs only in its row: no lava flows afterwards (see `Game::finish_pick_hex`).
 //! Its log events are `GoldPicked` and `GoldBlocked`: the two sets of events are named for the terrains there are, and a
 //! hex with free picks but no effect logs the gold way.
 //!
 //! A ranch (`YieldKind::Exchange`) uses the same queue and phase too, but its picks are paid for: when it comes up, each
 //! player's sheep go back to the bank first (`Game::take_exchange`) and they are owed one pick for each.
+//!
+//! The same picks are used by a last starting settlement and by a road that turns mist over. While somebody is
+//! choosing, `Game::pending_pick` says where, who and why (`PickReason`).
 
 use crate::log_event::{LavaEffect, LogEvent};
 use crate::terrain::{PostRollEffect, Trigger};
 use crate::types::{PlayerId, Res, Resource};
 use rand::Rng;
 use serde::Serialize;
+use std::collections::VecDeque;
 use super::{Building, Game, Phase};
 
 /// One lava flow: the volcano, the die that said where it ran, and the corner it ran down to.
@@ -27,7 +31,82 @@ pub struct Lava {
     pub vertex: usize,
 }
 
+/// Why somebody is picking free cards. It decides the log line a pick writes, whether the card counts as dice income,
+/// whether lava follows, and where the game goes when the picking is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickReason {
+    /// The number of a volcano or gold field was rolled.
+    Roll,
+    /// The number of a ranch was rolled: the picks have been paid for with sheep.
+    RanchSwap,
+    /// A player's last starting settlement (or city) touches a volcano or gold field.
+    LastSetupSettlement,
+    /// A road or bridge turned over a gold field or volcano that was under mist.
+    Mist {
+        /// Who picks: the player whose road it was.
+        player: PlayerId,
+        /// The phase the road was built in, which the game goes back to.
+        resume: Phase,
+    },
+}
+
+impl PickReason {
+    /// The phase the game goes to when every pick has been made.
+    fn resume(self) -> Phase {
+        match self {
+            // A number is only rolled on the way to the main phase.
+            PickReason::Roll | PickReason::RanchSwap => Phase::Main,
+            // The player still has the road for their settlement to place.
+            PickReason::LastSetupSettlement => Phase::Setup,
+            PickReason::Mist { resume, .. } => resume,
+        }
+    }
+}
+
+/// Free picks that are being made. A game has one while `Game::phase` is `Phase::VolcanoPick` (and keeps it if it is
+/// won in the middle of one).
+#[derive(Clone, Debug)]
+pub struct PendingPick {
+    pub reason: PickReason,
+    /// The hex being picked at.
+    pub hex: usize,
+    /// Who still takes how many cards here: `(player, cards)`, never empty. Only the first player picks; the bank
+    /// can never be asked for a card it doesn't have, because picks are made one at a time.
+    pub owed: Vec<(PlayerId, u8)>,
+    /// The hexes still to come after this one, in order.
+    pub later: VecDeque<usize>,
+}
+
 impl Game {
+    /// Whose free pick it is, if anybody is picking.
+    pub fn next_picker(&self) -> Option<PlayerId> {
+        self.pending_pick.as_ref().and_then(|pick| pick.owed.first()).map(|&(p, _)| p)
+    }
+
+    /// Why the pick under way is being made, if there is one.
+    pub(super) fn pick_reason(&self) -> Option<PickReason> {
+        self.pending_pick.as_ref().map(|pick| pick.reason)
+    }
+
+    /// Who is still owed cards at the hex being picked at; empty when nobody is picking.
+    #[cfg(test)]
+    pub(super) fn picks_owed(&self) -> &[(PlayerId, u8)] {
+        self.pending_pick.as_ref().map_or(&[], |pick| &pick.owed)
+    }
+
+    /// The hex being picked at.
+    #[cfg(test)]
+    pub(super) fn picking_at(&self) -> Option<usize> {
+        self.pending_pick.as_ref().map(|pick| pick.hex)
+    }
+
+    /// Put the game in the middle of a rolled pick, for tests outside `game/`.
+    #[cfg(test)]
+    pub(crate) fn await_pick_for_test(&mut self, hex: usize, owed: Vec<(PlayerId, u8)>) {
+        self.pending_pick = Some(PendingPick { reason: PickReason::Roll, hex, owed, later: VecDeque::new() });
+        self.phase = Phase::VolcanoPick;
+    }
+
     /// A non-7 was rolled: every hex carrying that number that has free picks or an effect to resolve
     /// (`TerrainSpec::resolves_after_roll`: every volcano and gold field) comes up, one after the
     /// other. For each, the players with a building on it pick their free resources, and then (for a volcano
@@ -36,14 +115,12 @@ impl Game {
     /// them is built on, nothing happens and the phase stays `Main`.
     ///
     /// Gold uses the same queue and the same `Phase::VolcanoPick` as a volcano. The only differences are in its row of
-    /// the table: no lava flows afterwards (see `advance_volcano`) and its log events are `GoldPicked` and `GoldBlocked`.
+    /// the table: no lava flows afterwards (see `finish_pick_hex`) and its log events are `GoldPicked` and `GoldBlocked`.
     pub(super) fn start_volcanoes(&mut self, roll: u8) {
-        self.volcano_queue = (0..self.board.hexes.len())
+        let hexes = (0..self.board.hexes.len())
             .filter(|&h| self.board.hexes[h].terrain.spec().resolves_after_roll() && self.board.hexes[h].number == Some(roll))
             .collect();
-        self.volcano_active = None;
-        self.volcano_picks.clear();
-        self.advance_volcano();
+        self.start_picks(PickReason::Roll, hexes);
     }
 
     /// Whether any player has a settlement or city on a corner of the volcano `hex`.
@@ -54,11 +131,6 @@ impl Game {
     /// Whether the robber is on `hex` and its terrain says that stops the hex's yield.
     fn yield_blocked(&self, hex: usize) -> bool {
         hex == self.robber && self.board.hexes[hex].terrain.spec().robber_blocks_yield
-    }
-
-    /// Whether `hex` swaps cards (a ranch), so its picks are paid for.
-    fn is_ranch(&self, hex: usize) -> bool {
-        self.board.hexes[hex].terrain.spec().exchange_on(Trigger::Roll).is_some()
     }
 
     /// A ranch's number came up. Each player with buildings on `hex` must hand the bank one card of `give` for every swap
@@ -116,86 +188,92 @@ impl Game {
             .collect()
     }
 
-    /// Move the eruption along: wait for the next pick, or let the active volcano's lava flow and start the
-    /// next volcano, or go back to `Main` when there are no more. (While `setup_pick` is set it is the free
-    /// cards for a last starting settlement instead: no lava, and it goes back to `Setup` at the end.)
-    pub(super) fn advance_volcano(&mut self) {
-        loop {
-            if !self.volcano_picks.is_empty() && self.bank.total() == 0 {
-                self.volcano_picks.clear();
-                self.log(LogEvent::VolcanoBankEmpty);
-            }
-            if !self.volcano_picks.is_empty() {
+    /// Go through `hexes` in order until one of them owes somebody a choice, and wait for that. A hex that owes
+    /// nobody is finished on the spot, and after the last the game goes on (`PickReason::resume`).
+    pub(super) fn start_picks(&mut self, mut reason: PickReason, mut hexes: VecDeque<usize>) {
+        self.pending_pick = None;
+        while let Some(hex) = hexes.pop_front() {
+            let Some((why, owed)) = self.open_pick_hex(reason, hex) else { continue };
+            reason = why;
+            if self.anyone_can_pick(&owed) {
                 self.phase = Phase::VolcanoPick;
+                self.pending_pick = Some(PendingPick { reason, hex, owed, later: hexes });
                 return;
             }
-            if let Some(hex) = self.volcano_active.take() {
-                // (the volcanoes beside a starting settlement only give their card; they don't erupt. Neither
-                // does gold: it gives its card and that is all)
-                let spec = self.board.hexes[hex].terrain.spec();
-                if !self.setup_pick
-                    && self.mist_pick.is_none()
-                    && spec.post_roll_effect == PostRollEffect::LavaFlow
-                    && !(hex == self.robber && spec.robber_blocks_post_effect)
-                {
-                    self.erupt(hex);
-                }
-            }
-            if self.volcano_queue.is_empty() {
-                if let Some(m) = self.mist_pick.take() {
-                    // The free picks for hexes a road turned over are done: back to what the player was doing.
-                    self.phase = m.resume;
-                } else if self.setup_pick {
-                    // Back to setup: the player still has the road for their settlement to place.
-                    self.setup_pick = false;
-                    self.phase = Phase::Setup;
-                } else {
-                    // A volcano only erupts straight after a roll, so what comes next is the player's turn.
-                    self.phase = Phase::Main;
-                }
-                return;
-            }
-            let hex = self.volcano_queue.remove(0);
-            if let Some(m) = self.mist_pick {
-                // A hex a road turned over: the free pick of its row for whoever built the road. Nobody need be on
-                // the hex, and the robber can't be (it never goes to a hex under mist), and a volcano doesn't erupt.
-                self.volcano_active = Some(hex);
-                let each = self.board.hexes[hex].terrain.spec().pick_on(Trigger::MistReveal).unwrap_or(1);
-                self.volcano_picks = vec![(m.player, each)];
-                continue;
-            }
+            self.finish_pick_hex(reason, hex);
+        }
+        self.phase = reason.resume();
+    }
+
+    /// Start on `hex` in a run of picks begun for `reason`: what the picks at this hex are for (a rolled number may
+    /// come up on a ranch or on anything else) and who is owed how many. `None` if nothing at all happens there.
+    fn open_pick_hex(&mut self, reason: PickReason, hex: usize) -> Option<(PickReason, Vec<(PlayerId, u8)>)> {
+        let spec = self.board.hexes[hex].terrain.spec();
+        match reason {
+            // A hex a road turned over: the free pick of its row for whoever built the road. Nobody need be on
+            // the hex, and the robber can't be (it never goes to a hex under mist).
+            PickReason::Mist { player, .. } => Some((reason, vec![(player, spec.pick_on(Trigger::MistReveal).unwrap_or(1))])),
             // A volcano nobody is on doesn't erupt. (This is checked as each one comes up, not when the dice
             // were rolled: the lava of an earlier volcano may just have wrecked the last building here.)
-            if !self.volcano_occupied(hex) {
-                continue;
-            }
-            self.volcano_active = Some(hex);
-            let spec = self.board.hexes[hex].terrain.spec();
-            if self.setup_pick {
+            _ if !self.volcano_occupied(hex) => None,
+            PickReason::LastSetupSettlement => {
                 let each = spec.pick_on(Trigger::LastSetupSettlement).unwrap_or(1);
                 let count = each * if self.setup_is_city() { 2 } else { 1 };
-                self.volcano_picks = vec![(self.current, count)];
-            } else if let Some((give, each)) = spec.exchange_on(Trigger::Roll) {
-                self.volcano_picks = self.take_exchange(hex, give, each);
-            } else {
-                let each = spec.pick_on(Trigger::Roll).unwrap_or(0);
-                self.volcano_picks = self.volcano_owed(hex, each);
-                if each > 0 && self.yield_blocked(hex) {
-                    // What the robber cost the players on it: the picks they would have had.
-                    let lost = self.volcano_cards(hex, each, |v| self.robber_stops(hex, v));
-                    for &(p, cards) in &lost {
-                        self.players[p].stats.blocked += u32::from(cards);
-                    }
-                    // (with only walled cities on the hex the robber costs nobody anything, so there is nothing to say)
-                    if !lost.is_empty() {
-                        if self.logs_as_gold(hex) {
-                            self.log(LogEvent::GoldBlocked { hex });
-                        } else {
-                            self.log(LogEvent::VolcanoBlocked { hex });
-                        }
-                    }
+                Some((reason, vec![(self.current, count)]))
+            }
+            PickReason::Roll | PickReason::RanchSwap => Some(match spec.exchange_on(Trigger::Roll) {
+                Some((give, each)) => (PickReason::RanchSwap, self.take_exchange(hex, give, each)),
+                None => (PickReason::Roll, self.rolled_picks(hex)),
+            }),
+        }
+    }
+
+    /// The free picks a volcano or gold field gives when its number is rolled, noting what the robber cost.
+    fn rolled_picks(&mut self, hex: usize) -> Vec<(PlayerId, u8)> {
+        let each = self.board.hexes[hex].terrain.spec().pick_on(Trigger::Roll).unwrap_or(0);
+        let owed = self.volcano_owed(hex, each);
+        if each > 0 && self.yield_blocked(hex) {
+            // What the robber cost the players on it: the picks they would have had.
+            let lost = self.volcano_cards(hex, each, |v| self.robber_stops(hex, v));
+            for &(p, cards) in &lost {
+                self.players[p].stats.blocked += u32::from(cards);
+            }
+            // (with only walled cities on the hex the robber costs nobody anything, so there is nothing to say)
+            if !lost.is_empty() {
+                if self.logs_as_gold(hex) {
+                    self.log(LogEvent::GoldBlocked { hex });
+                } else {
+                    self.log(LogEvent::VolcanoBlocked { hex });
                 }
             }
+        }
+        owed
+    }
+
+    /// Whether there is still a choice to make among the picks in `owed`. With an empty bank there is none, however
+    /// many are owed, and that is said in the log.
+    fn anyone_can_pick(&mut self, owed: &[(PlayerId, u8)]) -> bool {
+        if owed.is_empty() {
+            return false;
+        }
+        if self.bank.total() == 0 {
+            self.log(LogEvent::VolcanoBankEmpty);
+            return false;
+        }
+        true
+    }
+
+    /// The picks at `hex` are over: a volcano whose number was rolled now erupts.
+    fn finish_pick_hex(&mut self, reason: PickReason, hex: usize) {
+        // (the volcanoes beside a starting settlement, or turned over by a road, only give their card; they don't
+        // erupt. Neither does gold: it gives its card and that is all)
+        let rolled = match reason {
+            PickReason::Roll | PickReason::RanchSwap => true,
+            PickReason::LastSetupSettlement | PickReason::Mist { .. } => false,
+        };
+        let spec = self.board.hexes[hex].terrain.spec();
+        if rolled && spec.post_roll_effect == PostRollEffect::LavaFlow && !(hex == self.robber && spec.robber_blocks_post_effect) {
+            self.erupt(hex);
         }
     }
 
@@ -203,39 +281,40 @@ impl Game {
         if self.phase != Phase::VolcanoPick {
             return Err("There is no volcano to take a resource from right now".into());
         }
-        match self.volcano_picks.first() {
-            Some(&(q, _)) if q == p => {}
+        match self.next_picker() {
+            Some(q) if q == p => {}
             Some(_) => return Err("It's not your pick".into()),
             None => return Err("There is nothing to pick".into()),
         }
         if self.bank[r] == 0 {
             return Err(format!("The bank has no {} left", r.name()));
         }
+        let Some(mut pick) = self.pending_pick.take() else { return Err("There is nothing to pick".into()) };
         self.bank[r] -= 1;
         self.players[p].hand[r] += 1;
-        let swap = matches!(self.volcano_active, Some(h) if self.is_ranch(h));
-        if !self.setup_pick && self.mist_pick.is_none() && !swap {
+        if pick.reason == PickReason::Roll {
             // (a starting card is not dice income, like the cards a last starting settlement collects; nor is
             // the card for turning over a hex, nor a card a sheep paid for at a ranch)
             let mut card = Res::ZERO;
             card[r] = 1;
             self.add_dice_income(p, &card);
         }
-        self.volcano_picks[0].1 -= 1;
-        if self.volcano_picks[0].1 == 0 {
-            self.volcano_picks.remove(0);
+        pick.owed[0].1 -= 1;
+        if pick.owed[0].1 == 0 {
+            pick.owed.remove(0);
         }
-        let from_gold = matches!(self.volcano_active, Some(h) if self.logs_as_gold(h));
-        if self.mist_pick.is_some() {
-            self.log(LogEvent::MistPicked { player: p, resource: r });
-        } else if swap {
-            self.log(LogEvent::RanchPicked { player: p, resource: r });
-        } else if from_gold {
-            self.log(LogEvent::GoldPicked { player: p, resource: r });
+        self.log(match pick.reason {
+            PickReason::Mist { .. } => LogEvent::MistPicked { player: p, resource: r },
+            PickReason::RanchSwap => LogEvent::RanchPicked { player: p, resource: r },
+            PickReason::Roll | PickReason::LastSetupSettlement if self.logs_as_gold(pick.hex) => LogEvent::GoldPicked { player: p, resource: r },
+            PickReason::Roll | PickReason::LastSetupSettlement => LogEvent::VolcanoPicked { player: p, resource: r },
+        });
+        if self.anyone_can_pick(&pick.owed) {
+            self.pending_pick = Some(pick);
         } else {
-            self.log(LogEvent::VolcanoPicked { player: p, resource: r });
+            self.finish_pick_hex(pick.reason, pick.hex);
+            self.start_picks(pick.reason, pick.later);
         }
-        self.advance_volcano();
         Ok(())
     }
 

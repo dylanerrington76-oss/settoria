@@ -6,8 +6,8 @@
 //! make no resource of their own), a free card of their choice, or, for a diamond mine, a diamond. A desert gives
 //! nothing. If the bank has none of the resource, nothing is given.
 //!
-//! The pick of a gold field or volcano uses the volcano's own phase and queue (see `Game::advance_volcano`), with
-//! `mist_pick` set so that no lava flows, nothing counts as dice income, and the game goes back to what the
+//! The pick of a gold field or volcano uses the volcano's own phase and queue (see `Game::start_picks`), for the
+//! reason `PickReason::Mist`: no lava flows, nothing counts as dice income, and the game goes back to what the
 //! player was doing afterwards.
 //!
 //! Two rules keep the hidden hexes hidden: no starting settlement may touch one (`Game::setup_spot_free`), and
@@ -18,16 +18,8 @@ use crate::board::Terrain;
 use crate::log_event::LogEvent;
 use crate::terrain::Trigger;
 use crate::types::PlayerId;
-use super::{Game, Phase};
-
-/// Free picks owed to a player for gold fields or volcanoes that a road has just turned over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MistPick {
-    /// Who picks: the player whose road turned the hexes over.
-    pub player: PlayerId,
-    /// The phase to go back to when every pick has been made.
-    pub resume: Phase,
-}
+use super::volcano::PickReason;
+use super::Game;
 
 impl Game {
     /// Whether `hex` is still face down.
@@ -93,11 +85,7 @@ impl Game {
             }
         }
         if !picks.is_empty() {
-            self.mist_pick = Some(MistPick { player: p, resume: self.phase });
-            self.volcano_queue = picks;
-            self.volcano_active = None;
-            self.volcano_picks.clear();
-            self.advance_volcano();
+            self.start_picks(PickReason::Mist { player: p, resume: self.phase }, picks.into());
         }
     }
 }

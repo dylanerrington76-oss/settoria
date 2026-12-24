@@ -2831,7 +2831,7 @@ mod tests {
                 g.apply(p, Action::MoveRobber { hex }).unwrap();
             }
             Phase::VolcanoPick => {
-                let (q, _) = g.volcano_picks[0];
+                let q = g.next_picker().unwrap();
                 let open: Vec<Resource> = Resource::ALL.iter().copied().filter(|&r| g.bank[r] > 0).collect();
                 g.apply(q, Action::VolcanoPick { resource: *open.choose(rng).unwrap() }).unwrap();
             }

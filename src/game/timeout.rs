@@ -76,7 +76,7 @@ impl Game {
             }
             ClockKind::Volcano | ClockKind::Ranch => {
                 // Every pick this player still owes is made at random from what the bank has.
-                while self.phase == Phase::VolcanoPick && matches!(self.volcano_picks.first(), Some(&(q, _)) if q == p) {
+                while self.phase == Phase::VolcanoPick && self.next_picker() == Some(p) {
                     let open: Vec<Resource> = Resource::ALL.iter().copied().filter(|&r| self.bank[r] > 0).collect();
                     let Some(&r) = open.choose(&mut rng) else { break };
                     if self.do_volcano_pick(p, r).is_err() {

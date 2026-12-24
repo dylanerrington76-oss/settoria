@@ -85,7 +85,7 @@ fn a_settlement_returns_a_sheep_and_takes_a_card_of_its_choice() {
     assert_eq!(g.phase, Phase::VolcanoPick);
     assert_eq!(g.players[P0].hand, sheep(1), "the sheep goes back before the pick");
     assert_eq!(g.bank[Resource::Wool], bank[Resource::Wool] + 1);
-    assert_eq!(g.volcano_picks, vec![(P0, 1)]);
+    assert_eq!(g.picks_owed(), vec![(P0, 1)]);
     assert_eq!(g.clock.unwrap().kind, ClockKind::Ranch);
     let shown = g.view(P0, &all_connected(2), &g.longest_roads()).public.volcano.expect("the pick is shown");
     assert_eq!((shown.hex, shown.player, shown.left, shown.setup, shown.mist), (0, P0, 1, false, false));
@@ -101,6 +101,30 @@ fn a_settlement_returns_a_sheep_and_takes_a_card_of_its_choice() {
     assert_eq!(g.players[P0].stats.luck_36ths, 0);
     assert!(g.lava.is_none(), "nothing erupts");
     invariants(&g);
+}
+
+#[test]
+fn a_volcano_that_comes_up_after_a_ranch_in_the_same_roll_is_an_ordinary_pick_again() {
+    let mut g = ranch_game(2);
+    // (set on the board: a map may not put two 8s side by side)
+    g.board.hexes[4].terrain = Terrain::Volcano;
+    g.board.hexes[4].number = Some(NUMBER);
+    build(&mut g, 0, P0, false);
+    let v = g.board.hexes[4].vertices.into_iter().find(|v| !g.board.hexes[0].vertices.contains(v)).unwrap();
+    g.buildings[v] = Some(Building { owner: P1, city: false });
+    g.players[P1].settlements_left -= 1;
+    deal(&mut g, P0, sheep(1));
+
+    come_up(&mut g);
+    assert_eq!(g.clock.unwrap().kind, ClockKind::Ranch);
+    pick(&mut g, P0, Resource::Ore);
+    assert_eq!((g.phase, g.picking_at()), (Phase::VolcanoPick, Some(4)));
+    assert_eq!(g.clock.unwrap().kind, ClockKind::Volcano);
+    pick(&mut g, P1, Resource::Grain);
+    assert_eq!(g.players[P1].stats.dice_income, 1, "a volcano's card is income, unlike the swap before it");
+    assert!(g.lava.is_some_and(|l| l.hex == 4), "and its lava flows");
+    assert_eq!(g.phase, Phase::Main);
+    assert!(g.pending_pick.is_none());
 }
 
 #[test]
@@ -123,7 +147,7 @@ fn a_player_without_sheep_swaps_nothing() {
     let lines = g.log.len();
     come_up(&mut g);
     assert_eq!(g.phase, Phase::Main);
-    assert!(g.volcano_picks.is_empty() && g.volcano_active.is_none());
+    assert!(g.pending_pick.is_none());
     assert_eq!(g.players[P0].hand, Res::new(2, 0, 0, 0, 0));
     assert_eq!(g.log.len(), lines, "nothing to say");
     invariants(&g);
@@ -141,7 +165,7 @@ fn each_building_swaps_once_for_a_settlement_and_twice_for_a_city_as_far_as_the_
         }
         deal(&mut g, P0, sheep(held));
         come_up(&mut g);
-        assert_eq!(g.volcano_picks, vec![(P0, swaps)], "{cities} cities, {settlements} settlements, {held} sheep");
+        assert_eq!(g.picks_owed(), vec![(P0, swaps)], "{cities} cities, {settlements} settlements, {held} sheep");
         assert_eq!(g.players[P0].hand, sheep(held - swaps));
         for _ in 0..swaps {
             pick(&mut g, P0, Resource::Grain);
@@ -162,7 +186,7 @@ fn everyone_returns_their_sheep_first_and_then_picks_in_turn_order() {
     g.current = P1;
     come_up(&mut g);
     assert_eq!(g.players[P0].hand.total() + g.players[P1].hand.total(), 0);
-    let order: Vec<PlayerId> = g.volcano_picks.iter().map(|&(p, _)| p).collect();
+    let order: Vec<PlayerId> = g.picks_owed().iter().map(|&(p, _)| p).collect();
     assert_eq!(order[0], P1, "the player whose turn it is picks first");
     assert_eq!(order.len(), 2);
     pick(&mut g, P1, Resource::Brick);
@@ -188,7 +212,7 @@ fn the_robber_stops_the_swap_except_for_a_walled_city() {
     g.walls.push(walled);
     g.players[P1].walls_left -= 1;
     come_up(&mut g);
-    assert_eq!(g.volcano_picks, vec![(P1, 2)], "a wall keeps the robber out, as it does everywhere");
+    assert_eq!(g.picks_owed(), vec![(P1, 2)], "a wall keeps the robber out, as it does everywhere");
     assert_eq!(g.players[P0].hand, sheep(2));
 }
 
@@ -236,7 +260,7 @@ fn a_starting_settlement_gets_nothing_from_a_ranch() {
     let v = g.board.hexes[0].vertices[0];
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::Setup, "straight on to the road");
-    assert!(g.volcano_picks.is_empty() && returned(&g).is_empty());
+    assert!(g.picks_owed().is_empty() && returned(&g).is_empty());
 }
 
 #[test]

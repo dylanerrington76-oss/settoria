@@ -804,8 +804,8 @@ pub fn choose_with<R: Rng>(g: &Game, me: PlayerId, acted: u32, w: &BotWeights, r
             return Some(Action::Discard { cards: Mind::with_weights(g, me, w).discard(u32::from(need), rng) });
         }
         Phase::VolcanoPick => {
-            return match g.volcano_picks.first() {
-                Some(&(p, _)) if p == me => Mind::with_weights(g, me, w).volcano_pick(rng).map(|resource| Action::VolcanoPick { resource }),
+            return match g.next_picker() {
+                Some(p) if p == me => Mind::with_weights(g, me, w).volcano_pick(rng).map(|resource| Action::VolcanoPick { resource }),
                 _ => None,
             };
         }
@@ -1490,12 +1490,11 @@ mod tests {
         flat(&mut g);
         homestead(&mut g, false);
         g.players[P0].hand = Res::new(0, 0, 3, 1, 0); // a city, one grain short
-        g.phase = Phase::VolcanoPick;
-        g.volcano_picks = vec![(P0, 1)];
+        g.await_pick_for_test(0, vec![(P0, 1)]);
         for pick in all_picks(&g, P0, 0) {
             assert!(matches!(pick, Some(Action::VolcanoPick { resource: Resource::Grain })), "{pick:?}");
         }
-        g.volcano_picks = vec![(P1, 1), (P0, 1)];
+        g.await_pick_for_test(0, vec![(P1, 1), (P0, 1)]);
         assert!(all_picks(&g, P0, 0).iter().all(Option::is_none), "player 1 picks first");
         assert!(all_picks(&g, P1, 0).iter().all(Option::is_some));
     }

@@ -136,7 +136,7 @@ pub enum YieldKind {
     /// One card of this resource for a settlement, two for a city.
     Fixed(Resource),
     /// A free card of the player's choice: `count` for a settlement, twice that for a city (picked one at a time, in
-    /// turn order, see `Game::advance_volcano`).
+    /// turn order, see `Game::start_picks`).
     FreePick { count: u8 },
     /// Diamonds, not cards: `count` for a settlement, twice that for a city. A diamond is kept apart from the hand (it
     /// never counts towards the discard limit and the robber can't take it) and is exchanged for a development card.

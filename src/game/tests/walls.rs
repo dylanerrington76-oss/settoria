@@ -228,7 +228,7 @@ fn a_walled_city_still_picks_at_a_volcano_under_the_robber_and_lava_takes_the_wa
     g.robber = 0;
     g.start_volcanoes(8);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(P0, 2)]);
+    assert_eq!(g.picks_owed(), vec![(P0, 2)]);
     assert_eq!(g.players[P1].stats.blocked, 2);
     assert_eq!(g.players[P0].stats.blocked, 0);
 

@@ -2,6 +2,7 @@
 
 use crate::board::Terrain;
 use crate::game::trade::MAX_OPEN_TRADES;
+use crate::game::PickReason;
 use crate::game::{Action, Building, Game, HARBOURMASTER_MIN, PALETTE, Phase, Reply, Settings, TimerMode};
 use crate::map_def::{MapDef, Slot};
 use crate::types::{PerPlayer, PlayerId, Res, Resource};
@@ -140,13 +141,13 @@ pub(super) fn invariants(g: &Game) {
     } else if !g.special_queue.is_empty() {
         // (a free pick that a road turned over earned pauses a mini-turn, and gives it back)
         assert_eq!(g.phase, Phase::VolcanoPick, "players are waiting for a Special Build Phase that is not on");
-        assert!(g.mist_pick.is_some());
+        assert!(matches!(g.pick_reason(), Some(PickReason::Mist { .. })));
     }
     // A volcano only waits while its phase lasts.
     if g.phase == Phase::VolcanoPick {
-        assert!(g.volcano_active.is_some() && !g.volcano_picks.is_empty());
+        assert!(!g.picks_owed().is_empty());
     } else if g.phase != Phase::GameOver {
-        assert!(g.volcano_queue.is_empty() && g.volcano_active.is_none() && g.volcano_picks.is_empty());
+        assert!(g.pending_pick.is_none(), "a pick is left over outside its phase");
     }
     // Open offers: only during the current player's main phase, always payable by the
     // proposer, never more than the cap, ids unique, accepters always able to pay.
@@ -232,7 +233,7 @@ pub(super) fn play_random(g: &mut Game, rng: &mut impl Rng) {
                     .unwrap();
             }
             Phase::VolcanoPick => {
-                let (q, _) = g.volcano_picks[0];
+                let (q, _) = g.picks_owed()[0];
                 let open: Vec<Resource> = Resource::ALL.iter().copied().filter(|&r| g.bank[r] > 0).collect();
                 g.apply(q, Action::VolcanoPick { resource: pick(&open, rng).unwrap() }).unwrap();
             }

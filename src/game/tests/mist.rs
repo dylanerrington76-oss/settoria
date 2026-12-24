@@ -1,6 +1,7 @@
 //! Mist: hexes that start face down, the starting-settlement rule, and what a road earns by turning one over.
 
 use crate::board::Terrain;
+use crate::game::PickReason;
 use crate::game::{Action, Building, COST_BRIDGE, Game, PALETTE, Phase, Settings, TimerMode};
 use crate::log_event::LogEvent;
 use crate::map_def::HexRef;
@@ -227,8 +228,8 @@ fn gold_turned_over_by_a_road_gives_a_free_pick_and_the_game_carries_on() {
     set(&mut g, 1, Terrain::Gold, Some(5));
     g.apply(P0, Action::BuildRoad { edge: e }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(P0, 1)]);
-    assert!(g.mist_pick.is_some());
+    assert_eq!(g.picks_owed(), vec![(P0, 1)]);
+    assert!(matches!(g.pick_reason(), Some(PickReason::Mist { .. })));
     invariants(&g);
     let v = g.view(P0, &all_connected(2), &g.longest_roads()).public.volcano.expect("the pick is shown");
     assert_eq!((v.hex, v.player, v.left, v.setup, v.mist), (1, P0, 1, false, true));
@@ -238,7 +239,7 @@ fn gold_turned_over_by_a_road_gives_a_free_pick_and_the_game_carries_on() {
     g.apply(P0, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
     assert_eq!(g.players[P0].hand, Res::new(0, 0, 1, 0, 0));
     assert_eq!(g.phase, Phase::Main, "back to the turn");
-    assert!(g.mist_pick.is_none() && g.volcano_active.is_none() && g.volcano_picks.is_empty());
+    assert!(g.pending_pick.is_none());
     assert!(g.lava.is_none());
     assert_eq!(g.players[P0].stats.dice_income, 0);
     assert!(g.log.iter().any(|e| matches!(e, LogEvent::MistPicked { resource: Resource::Ore, .. })));
@@ -326,7 +327,7 @@ fn a_starting_road_turns_over_mist_and_a_gold_pick_comes_before_the_next_placeme
     g.apply(p, Action::BuildRoad { edge: e }).unwrap();
     assert!(!g.hex_hidden(1), "a starting road turns mist over like any other");
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 1)], "the pick is the road builder's, though the next player is up");
+    assert_eq!(g.picks_owed(), vec![(p, 1)], "the pick is the road builder's, though the next player is up");
     assert_ne!(g.current, p);
     let other = g.current;
     assert!(g.apply(other, Action::VolcanoPick { resource: Resource::Ore }).is_err());
