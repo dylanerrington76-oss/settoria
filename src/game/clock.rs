@@ -4,6 +4,7 @@
 use crate::types::PlayerId;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
+use super::volcano::PickReason;
 use super::{Game, Phase};
 
 /// Setup placement budgets, the same in every timer mode.
@@ -111,7 +112,7 @@ impl Game {
             Phase::Discard => Some(ClockKind::Discard),
             Phase::MoveRobber => Some(ClockKind::Robber),
             Phase::Steal => Some(ClockKind::Steal),
-            Phase::VolcanoPick if self.volcano_active.is_some_and(|h| self.board.hexes[h].terrain.gives_exchange()) => Some(ClockKind::Ranch),
+            Phase::VolcanoPick if self.pick_reason() == Some(PickReason::RanchSwap) => Some(ClockKind::Ranch),
             Phase::VolcanoPick => Some(ClockKind::Volcano),
             Phase::Main if self.settings.speed => Some(ClockKind::AutoRoll),
             Phase::Main | Phase::RoadBuilding => Some(ClockKind::Turn),
@@ -123,8 +124,8 @@ impl Game {
     /// Whose action the clock waits for: the player whose turn it is, except while a volcano is waiting
     /// for one particular player's pick.
     fn clock_player(&self) -> PlayerId {
-        match (self.phase, self.volcano_picks.first()) {
-            (Phase::VolcanoPick, Some(&(p, _))) => p,
+        match (self.phase, self.next_picker()) {
+            (Phase::VolcanoPick, Some(p)) => p,
             _ => self.current,
         }
     }

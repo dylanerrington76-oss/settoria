@@ -26,7 +26,7 @@ fn a_last_starting_settlement_beside_a_volcano_picks_one_free_card_then_places_i
     let beside_volcano = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 1)]);
+    assert_eq!(g.picks_owed(), vec![(p, 1)]);
     assert_eq!(g.players[p].hand.total(), beside_volcano, "the producing hexes paid out, the volcano waits for a pick");
     assert!(g.legal(p).roads.is_empty(), "the road comes after the pick");
     let view = g.view(p, &all_connected(2), &g.longest_roads());
@@ -45,8 +45,8 @@ fn a_last_starting_settlement_beside_a_volcano_picks_one_free_card_then_places_i
     assert_eq!(g.phase, Phase::Setup, "back to setup, for the road");
     assert_eq!(g.setup_vertex, Some(v));
     assert_eq!(g.current, p);
-    assert!(!g.setup_pick && g.lava.is_none(), "no eruption");
-    assert!(g.volcano_active.is_none() && g.volcano_picks.is_empty() && g.volcano_queue.is_empty());
+    assert!(g.lava.is_none(), "no eruption");
+    assert!(g.pending_pick.is_none());
     let road = g.legal(p).roads[0];
     g.apply(p, Action::BuildRoad { edge: road }).unwrap();
     assert_eq!(g.setup_vertex, None);
@@ -77,11 +77,11 @@ fn a_last_starting_city_beside_a_volcano_picks_two_free_cards_then_places_its_ro
     let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildCity { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 2)]);
+    assert_eq!(g.picks_owed(), vec![(p, 2)]);
     assert_eq!(g.players[p].hand.total(), beside_producing * 2);
     g.apply(p, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 1)]);
+    assert_eq!(g.picks_owed(), vec![(p, 1)]);
     g.apply(p, Action::VolcanoPick { resource: Resource::Brick }).unwrap();
     assert_eq!(g.phase, Phase::Setup);
     assert_eq!(g.setup_vertex, Some(v));
@@ -98,7 +98,7 @@ fn a_starting_settlement_that_is_not_the_last_gets_nothing_from_a_volcano() {
     let v = g.board.hexes[0].vertices[0];
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::Setup, "only the last starting settlement pays out");
-    assert!(g.volcano_picks.is_empty() && g.players[p].hand.total() == 0);
+    assert!(g.picks_owed().is_empty() && g.players[p].hand.total() == 0);
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn a_last_starting_settlement_picks_once_for_every_volcano_it_touches() {
     assert_eq!(g.phase, Phase::VolcanoPick);
     g.apply(p, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick, "one more volcano to pick for");
-    assert_eq!(g.volcano_picks, vec![(p, 1)]);
+    assert_eq!(g.picks_owed(), vec![(p, 1)]);
     g.apply(p, Action::VolcanoPick { resource: Resource::Wool }).unwrap();
     assert_eq!(g.phase, Phase::Setup);
     assert_eq!(g.setup_vertex, Some(v));
@@ -187,11 +187,11 @@ fn a_volcano_roll_gives_every_building_its_free_picks_one_player_at_a_time_then_
             _ => None,
         })
         .collect();
-    assert_eq!(g.volcano_picks, expected);
+    assert_eq!(g.picks_owed(), expected);
     assert!(g.lava.is_none(), "the lava waits for the picks");
 
     // nobody else may pick, and the bank must have the card
-    let (first_p, _) = g.volcano_picks[0];
+    let (first_p, _) = g.picks_owed()[0];
     let other = if first_p == P0 { P1 } else { P0 };
     assert!(g.apply(other, Action::VolcanoPick { resource: Resource::Ore }).is_err());
     assert!(g.apply(P2, Action::VolcanoPick { resource: Resource::Ore }).is_err());
@@ -203,7 +203,7 @@ fn a_volcano_roll_gives_every_building_its_free_picks_one_player_at_a_time_then_
 
     // everyone picks what they like, two of the same or two different
     while g.phase == Phase::VolcanoPick {
-        let (q, left) = g.volcano_picks[0];
+        let (q, left) = g.picks_owed()[0];
         let r = if left == 2 { Resource::Ore } else { Resource::Grain };
         g.apply(q, Action::VolcanoPick { resource: r }).unwrap();
         invariants(&g);
@@ -215,7 +215,7 @@ fn a_volcano_roll_gives_every_building_its_free_picks_one_player_at_a_time_then_
     let lava = g.lava.expect("the lava flowed after the last pick");
     assert!((1..=6).contains(&lava.die));
     assert_eq!(lava.vertex, g.board.hexes[0].vertices[usize::from(lava.die) - 1]);
-    assert_eq!(g.volcano_active, None);
+    assert_eq!(g.picking_at(), None);
     invariants(&g);
 }
 
@@ -225,11 +225,11 @@ fn a_roll_of_another_number_or_a_seven_leaves_the_volcano_quiet() {
     build_on_volcano(&mut g, 0, P0, false);
     g.resolve_roll(9);
     assert_eq!(g.phase, Phase::Main);
-    assert!(g.lava.is_none() && g.volcano_picks.is_empty());
+    assert!(g.lava.is_none() && g.picks_owed().is_empty());
     let mut g = volcano_game(2);
     build_on_volcano(&mut g, 0, P0, false);
     g.resolve_roll(7);
-    assert!(g.lava.is_none() && g.volcano_picks.is_empty());
+    assert!(g.lava.is_none() && g.picks_owed().is_empty());
     assert_ne!(g.phase, Phase::VolcanoPick);
 }
 
@@ -243,7 +243,7 @@ fn a_volcano_nobody_is_on_does_not_erupt_and_is_not_logged() {
         g.resolve_roll(8);
         assert_eq!(g.phase, Phase::Main);
         assert!(g.lava.is_none(), "no lava from an empty volcano");
-        assert!(g.volcano_active.is_none() && g.volcano_queue.is_empty() && g.volcano_picks.is_empty());
+        assert!(g.pending_pick.is_none());
         assert!(
             !g.log.iter().any(|e| matches!(e, LogEvent::LavaFlow { .. } | LogEvent::VolcanoBlocked { .. } | LogEvent::VolcanoBankEmpty)),
             "nothing about the volcano is logged"
@@ -275,7 +275,7 @@ fn only_the_volcanoes_with_a_building_on_them_erupt() {
     g.players[P1].settlements_left -= 1;
     g.resolve_roll(8);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_active, Some(volcanoes[1]), "the empty one was skipped");
+    assert_eq!(g.picking_at(), Some(volcanoes[1]), "the empty one was skipped");
     g.apply(P1, Action::VolcanoPick { resource: Resource::Wool }).unwrap();
     assert_eq!(g.phase, Phase::Main);
     assert!(matches!(g.lava, Some(l) if l.hex == volcanoes[1]));
@@ -443,7 +443,7 @@ fn a_player_who_runs_out_of_time_gets_random_picks_and_the_next_player_gets_a_fr
     g.resolve_roll(8);
     g.sync_clock(t0);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    let (first, _) = g.volcano_picks[0];
+    let (first, _) = g.picks_owed()[0];
     let timer = g.clock.expect("a clock is running");
     assert_eq!((timer.kind, timer.player), (ClockKind::Volcano, first));
     assert_eq!(timer.total, Duration::from_secs(VOLCANO_SECS));
@@ -453,7 +453,7 @@ fn a_player_who_runs_out_of_time_gets_random_picks_and_the_next_player_gets_a_fr
     assert!(g.players[first].hand.total() > 0);
     assert!(g.log.iter().any(|e| matches!(e, LogEvent::TimedOut { kind: ClockKind::Volcano, player } if *player == first)));
     if g.phase == Phase::VolcanoPick {
-        let (second, _) = g.volcano_picks[0];
+        let (second, _) = g.picks_owed()[0];
         assert_ne!(second, first);
         assert_eq!(g.clock.unwrap().player, second);
         assert!(g.clock.unwrap().deadline > t0 + secs(VOLCANO_SECS));
@@ -475,7 +475,7 @@ fn a_bank_that_runs_dry_drops_the_picks_still_owed() {
     g.bank[Resource::Ore] = 1;
     g.resolve_roll(8);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    let (q, _) = g.volcano_picks[0];
+    let (q, _) = g.picks_owed()[0];
     assert!(g.apply(q, Action::VolcanoPick { resource: Resource::Grain }).is_err());
     g.apply(q, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
     assert_eq!(g.phase, Phase::Main, "no cards left for anyone else's picks");
@@ -511,14 +511,14 @@ fn two_volcanoes_with_the_same_number_erupt_one_after_the_other() {
     g.players[P1].settlements_left -= 1;
     g.resolve_roll(8);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_active, Some(volcanoes[0]));
-    assert_eq!(g.volcano_picks, vec![(P0, 1)]);
+    assert_eq!(g.picking_at(), Some(volcanoes[0]));
+    assert_eq!(g.picks_owed(), vec![(P0, 1)]);
     g.apply(P0, Action::VolcanoPick { resource: Resource::Brick }).unwrap();
     // the first volcano has erupted and the second one now waits for its players
-    assert!(matches!(g.lava, Some(l) if l.hex == volcanoes[0]) || g.volcano_active == Some(volcanoes[1]));
+    assert!(matches!(g.lava, Some(l) if l.hex == volcanoes[0]) || g.picking_at() == Some(volcanoes[1]));
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_active, Some(volcanoes[1]));
-    assert_eq!(g.volcano_picks, vec![(P1, 1)]);
+    assert_eq!(g.picking_at(), Some(volcanoes[1]));
+    assert_eq!(g.picks_owed(), vec![(P1, 1)]);
     g.apply(P1, Action::VolcanoPick { resource: Resource::Wool }).unwrap();
     assert_eq!(g.phase, Phase::Main);
     assert!(matches!(g.lava, Some(l) if l.hex == volcanoes[1]));

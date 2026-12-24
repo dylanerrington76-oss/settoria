@@ -437,7 +437,7 @@ fn sample_game() -> (Game, Value) {
         let p = g.current;
         let legal = g.legal(p);
         if g.phase == Phase::VolcanoPick {
-            act!(g.volcano_picks[0].0, Action::VolcanoPick { resource: Resource::Grain });
+            act!(g.picks_owed()[0].0, Action::VolcanoPick { resource: Resource::Grain });
         } else if g.setup_vertex.is_some() {
             act!(p, Action::BuildRoad { edge: legal.roads[0] });
         } else {

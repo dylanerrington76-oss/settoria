@@ -100,6 +100,11 @@ The usual path is `setup` → (`roll` → `main`)\*, where `roll` may detour thr
 7, and `main` through `volcano_pick` right after production when a volcano or gold number came up (or a ranch with sheep to swap). A Knight sends either
 `roll` or `main` through `move_robber` and back to wherever it came from (`resume_phase`).
 
+`volcano_pick` serves every free pick, not only volcanoes. While it is on, `Game::pending_pick` holds the hex, who is
+still owed cards, the hexes to come and a `PickReason`: `Roll`, `RanchSwap`, `LastSetupSettlement` or `Mist` (which
+also holds who picks and the phase to return to). Income, lava, the log line, the clock and the next phase follow from
+the reason. A new kind of pick is a new variant, and the compiler points at the places that must decide about it.
+
 With the Special Build Phase on (`Settings::special_build_for`: 5 or more players, no Speed mode), ending a turn goes to
 `special_build` instead of `roll`: `special_queue` holds the other players in turn order, `current` is the one up, and
 `end_special_build` (an `end_turn` or the mini-turn's clock) moves on to the next, and after the last to `roll` for

@@ -38,7 +38,7 @@ fn volcano_picks_count_as_dice_income() {
     build_on_volcano(&mut g, 2, P1, true); // 2 cards
     g.resolve_roll(8);
     while g.phase == Phase::VolcanoPick {
-        let (q, _) = g.volcano_picks[0];
+        let (q, _) = g.picks_owed()[0];
         g.apply(q, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
     }
     assert_eq!(g.players[P0].stats.dice_income, 1);
@@ -366,7 +366,7 @@ fn volcano_picks_are_part_of_the_luck_of_the_roll() {
     build_on_volcano(&mut g, 0, P0, false);
     g.resolve_roll(8);
     while g.phase == Phase::VolcanoPick {
-        let (q, _) = g.volcano_picks[0];
+        let (q, _) = g.picks_owed()[0];
         g.apply(q, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
     }
     assert_eq!(g.players[P0].stats.luck_36ths, 36 - ways(8), "one card against the 5/36 that was expected");

@@ -3,6 +3,7 @@
 use crate::log_event::LogEvent;
 use crate::terrain::Trigger;
 use crate::types::{PlayerId, Res};
+use super::volcano::PickReason;
 use super::{Building, Game, Phase};
 
 pub const COST_ROAD: Res = Res::new(1, 1, 0, 0, 0);
@@ -189,12 +190,8 @@ impl Game {
         self.update_harbourmaster();
         self.award_diamonds(p, diamonds);
         if !volcanoes.is_empty() {
-            // Free picks for each volcano or gold field, then back to setup for the road (see `advance_volcano`).
-            self.setup_pick = true;
-            self.volcano_queue = volcanoes;
-            self.volcano_active = None;
-            self.volcano_picks.clear();
-            self.advance_volcano();
+            // Free picks for each volcano or gold field, then back to setup for the road (see `start_picks`).
+            self.start_picks(PickReason::LastSetupSettlement, volcanoes.into());
         }
         Ok(())
     }

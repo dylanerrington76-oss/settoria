@@ -82,13 +82,13 @@ fn a_gold_roll_gives_every_building_its_free_picks_and_nothing_erupts() {
     build_on_gold(&mut g, 2, P1, true); // 2 cards
     g.resolve_roll(8);
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_active, Some(0));
+    assert_eq!(g.picking_at(), Some(0));
     let view = g.view(P0, &all_connected(3), &g.longest_roads());
     assert!(view.volcano.is_some(), "the pick is shown like a volcano's");
     let other = PlayerId::new(2);
     assert!(g.apply(other, Action::VolcanoPick { resource: Resource::Ore }).is_err(), "only the player whose pick it is");
     while g.phase == Phase::VolcanoPick {
-        let (q, _) = g.volcano_picks[0];
+        let (q, _) = g.picks_owed()[0];
         g.apply(q, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
         invariants(&g);
     }
@@ -129,7 +129,7 @@ fn a_roll_of_another_number_or_gold_with_nobody_on_it_does_nothing() {
     // out on a 9; no hex carries a 6)
     g.resolve_roll(6);
     assert_eq!(g.phase, Phase::Main);
-    assert!(g.volcano_picks.is_empty() && g.players[P0].hand.total() == 0);
+    assert!(g.picks_owed().is_empty() && g.players[P0].hand.total() == 0);
     let mut g = gold_game(2);
     g.resolve_roll(8);
     assert_eq!(g.phase, Phase::Main, "nobody is on the gold, so nobody picks");
@@ -159,7 +159,7 @@ fn a_last_starting_settlement_beside_gold_picks_one_free_card_then_places_its_ro
     let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildSettlement { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 1)]);
+    assert_eq!(g.picks_owed(), vec![(p, 1)]);
     assert_eq!(g.players[p].hand.total(), beside_producing, "the producing hexes paid out, the gold waits for a pick");
     g.apply(p, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
     assert_eq!(g.players[p].hand[Resource::Ore], 1);
@@ -194,7 +194,7 @@ fn a_last_starting_city_beside_gold_picks_two_free_cards_then_places_its_road() 
     let beside_producing = g.board.vertices[v].hexes.iter().filter(|&h| g.board.hexes[h].terrain.resource().is_some()).count() as u32;
     g.apply(p, Action::BuildCity { vertex: v }).unwrap();
     assert_eq!(g.phase, Phase::VolcanoPick);
-    assert_eq!(g.volcano_picks, vec![(p, 2)]);
+    assert_eq!(g.picks_owed(), vec![(p, 2)]);
     assert_eq!(g.players[p].hand.total(), beside_producing * 2);
     g.apply(p, Action::VolcanoPick { resource: Resource::Ore }).unwrap();
     g.apply(p, Action::VolcanoPick { resource: Resource::Grain }).unwrap();
@@ -232,7 +232,7 @@ fn a_volcano_and_a_gold_field_with_the_same_number_both_pay_but_only_the_volcano
     g.resolve_roll(8);
     let mut picks = 0;
     while g.phase == Phase::VolcanoPick {
-        let (q, _) = g.volcano_picks[0];
+        let (q, _) = g.picks_owed()[0];
         g.apply(q, Action::VolcanoPick { resource: Resource::Wool }).unwrap();
         picks += 1;
         invariants(&g);

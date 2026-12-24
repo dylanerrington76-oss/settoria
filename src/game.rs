@@ -66,11 +66,12 @@ pub use trade::Reply;
 pub use view::{GameView, LOG_WINDOW};
 pub use view::{PrivateView, PublicView};
 use clock::Clock;
-use mist::MistPick;
 use player::{Player, PlayerStats};
 use trade::Trade;
 use view::{HarbourView, Legal, VpBreakdown};
-use volcano::Lava;
+use volcano::{Lava, PendingPick};
+#[cfg(test)]
+use volcano::PickReason;
 
 use crate::board::Board;
 use crate::log_event::LogEvent;
@@ -93,7 +94,7 @@ pub enum Phase {
     MoveRobber,
     Steal,
     /// A volcano's number was rolled: the players with a building on it pick their free resources, one
-    /// player at a time (see `Game::volcano_picks`), before the lava flows.
+    /// player at a time (see `PendingPick`), before the lava flows.
     VolcanoPick,
     /// After rolling: build, trade, play cards, end turn.
     Main,
@@ -156,25 +157,12 @@ pub struct Game {
     pub setup_vertex: Option<usize>,
     pub discards: Vec<(PlayerId, u8)>,
     pub steal_candidates: Vec<PlayerId>,
-    /// Volcano hexes whose number was rolled and that have not erupted yet, in the order they erupt.
-    pub volcano_queue: Vec<usize>,
-    /// The volcano that is erupting now: its players are picking, then its lava flows.
-    pub volcano_active: Option<usize>,
-    /// Free picks still owed at the active volcano: `(player, cards)`. Only the first player picks; the
-    /// bank can never be asked for a card it doesn't have, because picks are made one at a time.
-    pub volcano_picks: Vec<(PlayerId, u8)>,
-    /// Set while the player placing their last starting settlement picks free cards for the volcanoes it touches
-    /// (one card each, no eruption). The picks use the volcano phase; when they are done the game goes back to
-    /// `Phase::Setup`, where that player still has a road to place.
-    pub setup_pick: bool,
+    /// The free picks being made (volcano, gold, ranch, last starting settlement or mist): see `volcano.rs`.
+    pending_pick: Option<PendingPick>,
     /// Per hex (in the order of `board.hexes`): whether it is still under mist, that is, face down. A hex the map
     /// marks with `mist` starts face down (except the one the robber starts on) and is turned over by the first road
     /// or bridge that reaches one of its corners (see `mist.rs`).
     pub mist: Vec<bool>,
-    /// Set while a player picks the free cards that turning over gold or volcano hexes with a road earned them. The
-    /// picks use the volcano phase (`volcano_queue` holds the hexes still to pick for); when they are done the game
-    /// goes back to `resume`.
-    pub mist_pick: Option<MistPick>,
     /// Settlements that were cities until lava hit them while their owner had no settlement piece left to
     /// put in their place. The settlement stands anyway but is on loan: it holds no piece from the stock,
     /// and its owner may build no other city until it is upgraded again (repaired).

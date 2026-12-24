@@ -6,6 +6,7 @@ use crate::types::{ByResource, DevHand, PerPlayer, PlayerId, Res};
 use serde::Serialize;
 use std::ops::Deref;
 use std::time::Instant;
+use super::volcano::PickReason;
 use super::{Building, ClockKind, Game, Lava, Phase, PlayerStats, Settings, TimerMode, Trade};
 
 /// How many of the newest log events a view carries. A client that is sent patches keeps the same window
@@ -292,8 +293,14 @@ impl Game {
             },
             discards: &self.discards,
             steal_candidates: &self.steal_candidates,
-            volcano: match (self.phase, self.volcano_active, self.volcano_picks.first()) {
-                (Phase::VolcanoPick, Some(hex), Some(&(player, left))) => Some(VolcanoView { hex, player, left, setup: self.setup_pick, mist: self.mist_pick.is_some() }),
+            volcano: match (self.phase, &self.pending_pick) {
+                (Phase::VolcanoPick, Some(pick)) => pick.owed.first().map(|&(player, left)| VolcanoView {
+                    hex: pick.hex,
+                    player,
+                    left,
+                    setup: pick.reason == PickReason::LastSetupSettlement,
+                    mist: matches!(pick.reason, PickReason::Mist { .. }),
+                }),
                 _ => None,
             },
             lava: self.lava,
