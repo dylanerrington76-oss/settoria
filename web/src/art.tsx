@@ -151,6 +151,8 @@ export function CardFace({ res }: { res: number | 'dev' | 'unknown' | 'diamond' 
       <defs>
         <CardDefs id={id} top={tone.top} bottom={tone.bottom} />
       </defs>
+      {/* shown by the stylesheet under `.cc` cards only */}
+      <rect className="card-shadow" x="0.3" y="1.6" width="43.4" height="59.5" rx="5" />
       <rect x="1.1" y="1.1" width="41.8" height="57.8" rx="4" fill={`url(#${id})`} stroke="#3b3b3b" strokeWidth="2.2" />
       <rect x="3.4" y="3.4" width="37.2" height="53.2" rx="2.4" fill="none" stroke={tone.top} strokeWidth="1.2" opacity=".85" />
       {res === 'dev' ? (
