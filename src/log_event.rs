@@ -80,7 +80,15 @@ pub enum LogEvent {
     /// `player`'s road or bridge turned over the hex `hex` (it was under mist) and it is `terrain`. `card` is the
     /// resource they were given for it: `None` for a desert, a gold field or a volcano (those pick, see
     /// `MistPicked`), or when the bank had none of it.
-    MistLifted { player: PlayerId, hex: usize, terrain: Terrain, card: Option<Resource> },
+    /// `second` is the other card of a road along a side of a hex that pays by the corner (left out when there is none).
+    MistLifted {
+        player: PlayerId,
+        hex: usize,
+        terrain: Terrain,
+        card: Option<Resource>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        second: Option<Resource>,
+    },
     /// `player` took the free card for a gold field or volcano their road turned over.
     MistPicked { player: PlayerId, resource: Resource },
 
@@ -189,16 +197,20 @@ mod tests {
             json!({ "type": "bought_dev_card_with_diamond", "player": 0 })
         );
         assert_eq!(
-            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 4, terrain: Terrain::DiamondMine, card: None }),
+            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 4, terrain: Terrain::DiamondMine, card: None, second: None }),
             json!({ "type": "mist_lifted", "player": 0, "hex": 4, "terrain": "diamond_mine", "card": null })
         );
         assert_eq!(
-            wire(&LogEvent::MistLifted { player: PlayerId::new(1), hex: 5, terrain: Terrain::Forest, card: Some(Resource::Lumber) }),
+            wire(&LogEvent::MistLifted { player: PlayerId::new(1), hex: 5, terrain: Terrain::Forest, card: Some(Resource::Lumber), second: None }),
             json!({ "type": "mist_lifted", "player": 1, "hex": 5, "terrain": "forest", "card": 1 })
         );
         assert_eq!(
-            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 2, terrain: Terrain::Gold, card: None }),
+            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 2, terrain: Terrain::Gold, card: None, second: None }),
             json!({ "type": "mist_lifted", "player": 0, "hex": 2, "terrain": "gold", "card": null })
+        );
+        assert_eq!(
+            wire(&LogEvent::MistLifted { player: PlayerId::new(0), hex: 2, terrain: Terrain::AmalgamOfAbundance, card: Some(Resource::Brick), second: Some(Resource::Lumber) }),
+            json!({ "type": "mist_lifted", "player": 0, "hex": 2, "terrain": "amalgam_of_abundance", "card": 0, "second": 1 })
         );
         assert_eq!(
             wire(&LogEvent::MistPicked { player: PlayerId::new(0), resource: Resource::Wool }),

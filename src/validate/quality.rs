@@ -42,8 +42,11 @@ fn resource_warnings(stats: &MapStats) -> Vec<MapWarning> {
     let resources = [Terrain::Forest, Terrain::Hills, Terrain::Mountains, Terrain::Fields, Terrain::Pasture];
     let count = |t: Terrain| stats.terrain.get(&t).copied().unwrap_or(0);
     let missing: Vec<Terrain> = resources.iter().copied().filter(|&t| count(t) == 0).collect();
-    for &terrain in &missing {
-        warnings.push(MapWarning::MissingResource { terrain });
+    // An amalgam of abundance makes all five, so with one on the map none of them is out of reach.
+    if count(Terrain::AmalgamOfAbundance) == 0 {
+        for &terrain in &missing {
+            warnings.push(MapWarning::MissingResource { terrain });
+        }
     }
     if missing.is_empty() {
         let scarce = *resources.iter().min_by_key(|&&t| count(t)).expect("five resources");

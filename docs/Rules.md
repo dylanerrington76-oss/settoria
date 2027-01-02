@@ -2,7 +2,7 @@
 
 This is how Settoria plays, as the server implements it (`src/game/`; the rules engine validates every action, so
 what is written here is what is enforced). The base rules are the familiar ones, plus a handful of Settoria's own: special hexes
-(volcano, gold, diamond mine and ranch), bridges, two trading rules aimed at fairness, and a chosen set of **game settings** the host can
+(volcano, gold, diamond mine, ranch and Amalgam of Abundance), bridges, two trading rules aimed at fairness, and a chosen set of **game settings** the host can
 change in the lobby.
 
 - [The game at a glance](#the-game-at-a-glance)
@@ -12,6 +12,7 @@ change in the lobby.
 - [Special hexes: volcano and gold](#special-hexes-volcano-and-gold)
 - [Diamond mines](#diamond-mines)
 - [Ranches](#ranches)
+- [Amalgam of Abundance](#amalgam-of-abundance)
 - [Mist](#mist)
 - [Bridges](#bridges)
 - [Trading](#trading)
@@ -186,6 +187,20 @@ one: they come with custom maps (the [map editor](Maps.md#the-map-editor) has a 
   turns it over from [mist](#mist).
 - A swap is not dice income, and doesn't count in Luck or Blocked.
 - A ranch takes its number token like any resource hex (no special priority).
+
+## Amalgam of Abundance
+
+A numbered hex made of six sections, one at each corner. Clockwise from the top: **desert, brick, lumber, wool, ore,
+grain**. The order is always the same. None of the built-in maps has one.
+
+- When its number is rolled, each settlement next to it takes 1 card of the resource at **its own corner**, and each city 2.
+  A building on the desert corner gets nothing.
+- The **robber** on it blocks all of its corners. As elsewhere, a walled city is safe.
+- A **last starting settlement** (or city, with `starting_cities`) on it is paid for its corner.
+- With **mist**, a road or bridge that turns it over pays the builder 1 card for each of its corners the road ends on: 2
+  cards for a road along one of its sides. A desert corner pays nothing.
+- It takes its number token like any resource hex. If the bank has run out of a resource, the usual shortage rule applies
+  to rolls, and a mist or setup card of it is not given.
 
 ## Mist
 
@@ -388,6 +403,7 @@ sends it as `setting_specs`) and a test keeps this section in step with it.
 | Setting (`Settings` field) | Default | Allowed | What it does |
 |---|---|---|---|
 | Variable discard limit (`variable_discard`) | off | on/off | The discard limit rises as the game goes on (see [A turn](#a-turn)). |
+| Speed (`speed`) | off | on/off | Plays in [Speed mode](#speed-mode): no turns, and the server rolls the dice. |
 | Variable roll timer (`variable_speed`) | off | on/off | Speed mode only: the time between rolls grows as the game goes on (see [Speed mode](#speed-mode)). |
 | Alchemist card (`alchemist`) | off | on/off | Adds the [Alchemist](#development-cards) to the deck (not in Speed mode). |
 | Friendly Robber (`friendly_robber`) | on | on/off | The robber can't go onto hexes next to players with few points (see [A turn](#a-turn)). |
@@ -407,11 +423,11 @@ dropping the file on them. It is one object using the field names in the tables 
 
     { "points_to_win": 10, "starting_cities": 1, "bridges": true }
 
-A rule the file leaves out is set to its standard value, except the game mode (`speed`), which stays as it is. A file
+A rule the file leaves out is set to its standard value (so a file without `speed` switches Speed off). A file
 with an unknown name, a wrong type or a number out of range is refused whole, and so is a combination that can't be
 played.
 
-**Randomize** draws every rule over its whole allowed range and leaves the game mode, turn timer and map alone. The
+**Randomize** draws every rule over its whole allowed range, Speed included, and leaves the turn timer and map alone. The
 result is always a combination the seated players can start, needs more points than they have after setup, and no more
 than one player could get on paper (the board may still be too small for that).
 
@@ -451,8 +467,8 @@ nothing by itself.
 
 ## Speed mode
 
-**Settoria Speed** is a game mode the host switches on in the lobby (the `speed` field of the [settings](#game-settings),
-shown as *Game mode*). The rules above all apply, except for these:
+**Settoria Speed** is a rule the host switches on in the lobby (**Speed** under *Speed mode* in the game rules, the
+`speed` field of the [settings](#game-settings)). The rules above all apply, except for these:
 
 - **No turns.** Setup is still turn based (same order, same clocks). When it ends, the table is open: every player can
   build, trade with the bank, trade with each other and play development cards at any moment. The turn timer, the

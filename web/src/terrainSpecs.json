@@ -1,6 +1,7 @@
 [
   {
     "article_name": "hills",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -24,6 +25,7 @@
   },
   {
     "article_name": "a forest",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -47,6 +49,7 @@
   },
   {
     "article_name": "mountains",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -70,6 +73,7 @@
   },
   {
     "article_name": "fields",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -93,6 +97,7 @@
   },
   {
     "article_name": "pasture",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -116,6 +121,7 @@
   },
   {
     "article_name": "a desert",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": false,
@@ -135,6 +141,7 @@
   },
   {
     "article_name": "a volcano",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": true,
@@ -154,6 +161,7 @@
   },
   {
     "article_name": "a gold field",
+    "corners": null,
     "diamonds": false,
     "exchange": false,
     "free_pick": true,
@@ -173,6 +181,7 @@
   },
   {
     "article_name": "a diamond mine",
+    "corners": null,
     "diamonds": true,
     "exchange": false,
     "free_pick": false,
@@ -192,6 +201,7 @@
   },
   {
     "article_name": "a ranch",
+    "corners": null,
     "diamonds": false,
     "exchange": true,
     "free_pick": false,
@@ -206,6 +216,33 @@
       "hi": "#d5f1f7"
     },
     "reminder": "Ranch: when its number is rolled, each settlement next to it must return 1 sheep (wool) to the bank and then takes 1 card of your choice from the bank; a city does this twice. You swap only as many sheep as you hold, and with none nothing happens. The robber on the ranch stops the swap. Your starting placements get nothing from a ranch, and nor does a road that turns one over from mist.",
+    "resource": null,
+    "robber_start_eligible": false
+  },
+  {
+    "article_name": "an amalgam of abundance",
+    "corners": [
+      0,
+      1,
+      4,
+      2,
+      3,
+      null
+    ],
+    "diamonds": false,
+    "exchange": false,
+    "free_pick": false,
+    "glyph": null,
+    "has_number": true,
+    "key": "amalgam_of_abundance",
+    "name": "amalgam_of_abundance",
+    "palette": {
+      "border": "#fbf3d6",
+      "center": "#fbf3d6",
+      "edge": "#fbf3d6",
+      "hi": "#fbf3d6"
+    },
+    "reminder": "Amalgam of Abundance: when its number is rolled, each settlement next to it takes 1 card of the resource at its own corner and each city 2. Clockwise from the top the corners are desert (nothing), brick, lumber, wool, ore and grain. The robber on it blocks every corner. Your last starting placement is paid for its corner too, and a road that turns it over from mist pays 1 card for each of its corners the road touches.",
     "resource": null,
     "robber_start_eligible": false
   }

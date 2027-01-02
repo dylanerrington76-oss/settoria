@@ -47,11 +47,19 @@ pub enum Terrain {
     /// owner's choice: the sheep go back to the bank first (see `YieldKind::Exchange`). It is dealt its token like any
     /// resource hex, and only a roll of its number does anything.
     Ranch,
+    /// Six lands in one: each of its corners makes its own resource (the desert corner makes none), so what a building is
+    /// paid depends on which corner it stands on (`YieldKind::Corners`). In map files it is `"amalgam_of_abundance"`.
+    AmalgamOfAbundance,
 }
+
+/// The corners of an Amalgam of Abundance, in the corners' own order (clockwise from the upper right, see `Hex::vertices`):
+/// clockwise from the top they are desert, brick, lumber, wool, ore and grain.
+pub const AMALGAM_CORNERS: [Option<Resource>; 6] =
+    [Some(Resource::Brick), Some(Resource::Lumber), Some(Resource::Wool), Some(Resource::Ore), Some(Resource::Grain), None];
 
 impl Terrain {
     /// Every terrain, in the order of `TERRAIN_SPECS` (which a compile-time check keeps equal to the enum's).
-    pub const ALL: [Terrain; 10] = [
+    pub const ALL: [Terrain; 11] = [
         Terrain::Hills,
         Terrain::Forest,
         Terrain::Mountains,
@@ -62,6 +70,7 @@ impl Terrain {
         Terrain::Gold,
         Terrain::DiamondMine,
         Terrain::Ranch,
+        Terrain::AmalgamOfAbundance,
     ];
 
     /// This terrain's row in `TERRAIN_SPECS`.
@@ -84,7 +93,23 @@ impl Terrain {
     pub fn resource(self) -> Option<Resource> {
         match self.spec().yield_kind {
             YieldKind::Fixed(r) => Some(r),
-            YieldKind::None | YieldKind::FreePick { .. } | YieldKind::Diamonds { .. } | YieldKind::Exchange { .. } => None,
+            YieldKind::None | YieldKind::Corners(_) | YieldKind::FreePick { .. } | YieldKind::Diamonds { .. } | YieldKind::Exchange { .. } => None,
+        }
+    }
+
+    /// What each corner makes, for a hex that pays by the corner (`YieldKind::Corners`).
+    pub fn corners(self) -> Option<[Option<Resource>; 6]> {
+        match self.spec().yield_kind {
+            YieldKind::Corners(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The resource a building on corner `corner` (0 to 5) is made to collect: the hex's own, or that corner's.
+    pub fn resource_at(self, corner: usize) -> Option<Resource> {
+        match self.corners() {
+            Some(c) => c[corner],
+            None => self.resource(),
         }
     }
 
@@ -135,6 +160,8 @@ pub enum YieldKind {
     None,
     /// One card of this resource for a settlement, two for a city.
     Fixed(Resource),
+    /// As `Fixed`, but the resource depends on the corner the building stands on; a corner with `None` pays nothing.
+    Corners([Option<Resource>; 6]),
     /// A free card of the player's choice: `count` for a settlement, twice that for a city (picked one at a time, in
     /// turn order, see `Game::start_picks`).
     FreePick { count: u8 },
@@ -260,6 +287,14 @@ impl TerrainSpec {
         }
     }
 
+    /// The resource a building on corner `corner` is paid when `t` comes up: the hex's fixed yield or that corner's.
+    pub fn card_at(&self, t: Trigger, corner: usize) -> Option<Resource> {
+        match self.yield_kind {
+            YieldKind::Corners(c) if self.triggers_on.fires(t) => c[corner],
+            _ => self.fixed_on(t),
+        }
+    }
+
     /// The free cards a settlement beside it is given when `t` comes up (a city gets twice that).
     pub fn pick_on(&self, t: Trigger) -> Option<u8> {
         match self.yield_kind {
@@ -298,13 +333,14 @@ impl TerrainSpec {
 /// `robber_start_eligible` is for the map editor, which checks a map the way `validate::check_robber` does.
 impl Serialize for TerrainSpec {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let mut o = s.serialize_struct("TerrainSpec", 12)?;
+        let mut o = s.serialize_struct("TerrainSpec", 13)?;
         o.serialize_field("key", &self.terrain)?;
         o.serialize_field("name", self.name)?;
         o.serialize_field("article_name", self.article_name)?;
         o.serialize_field("has_number", &self.has_number)?;
         o.serialize_field("robber_start_eligible", &self.robber_start_eligible)?;
         o.serialize_field("resource", &self.terrain.resource())?;
+        o.serialize_field("corners", &self.terrain.corners())?;
         o.serialize_field("free_pick", &self.terrain.gives_free_pick())?;
         o.serialize_field("diamonds", &self.terrain.gives_diamonds())?;
         o.serialize_field("exchange", &self.terrain.gives_exchange())?;
@@ -478,6 +514,23 @@ pub const TERRAIN_SPECS: &[TerrainSpec] = &[
         ),
         ..BASE
     },
+    TerrainSpec {
+        terrain: Terrain::AmalgamOfAbundance,
+        name: "amalgam_of_abundance",
+        article_name: "an amalgam of abundance",
+        yield_kind: YieldKind::Corners(AMALGAM_CORNERS),
+        triggers_on: Triggers::ALL,
+        // A whole card for a settlement, like a resource hex (the bots skip the desert corner themselves).
+        bot_yield_half_cards: 2,
+        palette: palette("#fbf3d6", "#fbf3d6", "#fbf3d6", "#fbf3d6"),
+        reminder: Some(
+            "Amalgam of Abundance: when its number is rolled, each settlement next to it takes 1 card of the resource at its own \
+             corner and each city 2. Clockwise from the top the corners are desert (nothing), brick, lumber, wool, ore and grain. \
+             The robber on it blocks every corner. Your last starting placement is paid for its corner too, and a road that turns it \
+             over from mist pays 1 card for each of its corners the road touches.",
+        ),
+        ..BASE
+    },
 ];
 
 // `Terrain::spec` indexes the table by the enum's number: the rows must be in the enum's order, one for each.
@@ -570,7 +623,7 @@ mod tests {
         let robber: Vec<Terrain> = Terrain::ALL.into_iter().filter(|t| t.spec().robber_start_eligible).collect();
         assert_eq!(robber, [Terrain::Desert]);
         let resources: Vec<Option<Resource>> = Terrain::ALL.into_iter().map(Terrain::resource).collect();
-        assert_eq!(resources, [Some(Resource::Brick), Some(Resource::Lumber), Some(Resource::Ore), Some(Resource::Grain), Some(Resource::Wool), None, None, None, None, None]);
+        assert_eq!(resources, [Some(Resource::Brick), Some(Resource::Lumber), Some(Resource::Ore), Some(Resource::Grain), Some(Resource::Wool), None, None, None, None, None, None]);
         // Only the ranch swaps, only a roll sets it off, and the robber stops it.
         let swaps: Vec<Terrain> = Terrain::ALL.into_iter().filter(|t| t.gives_exchange()).collect();
         assert_eq!(swaps, [Terrain::Ranch]);
@@ -586,7 +639,15 @@ mod tests {
         assert_eq!(lava, [Terrain::Volcano]);
         assert!(Terrain::Volcano.spec().robber_blocks_yield && !Terrain::Volcano.spec().robber_blocks_post_effect);
         // A roll makes something happen at every hex that yields, and at no desert.
-        assert_eq!(Terrain::ALL.into_iter().filter(|t| t.spec().fixed_on(Trigger::Roll).is_some() || t.spec().resolves_after_roll()).count(), 8);
+        assert_eq!(Terrain::ALL.into_iter().filter(|t| (0..6).any(|c| t.spec().card_at(Trigger::Roll, c).is_some()) || t.spec().resolves_after_roll()).count(), 9);
+        // Only the amalgam pays by the corner, on every trigger, and its top corner (the last) pays nothing.
+        let amalgam = Terrain::AmalgamOfAbundance.spec();
+        for t in [Trigger::Roll, Trigger::LastSetupSettlement, Trigger::MistReveal] {
+            assert_eq!(std::array::from_fn::<_, 6, _>(|c| amalgam.card_at(t, c)), AMALGAM_CORNERS);
+        }
+        assert_eq!(Terrain::ALL.into_iter().filter(|t| t.corners().is_some()).collect::<Vec<_>>(), [Terrain::AmalgamOfAbundance]);
+        assert_eq!((amalgam.has_number, amalgam.token_priority, amalgam.robber_start_eligible), (true, TokenPriority::Standard, false));
+        assert!(amalgam.robber_blocks_yield && !amalgam.resolves_after_roll());
         assert_eq!(Terrain::Volcano.spec().bot_yield_half_cards * 2, Terrain::Gold.spec().bot_yield_half_cards);
         assert_eq!(Terrain::Volcano.spec().pick_on(Trigger::MistReveal), Some(1));
         assert_eq!(Terrain::Forest.spec().fixed_on(Trigger::Roll), Some(Resource::Lumber));
@@ -600,7 +661,7 @@ mod tests {
         assert_eq!(
             forest,
             serde_json::json!({
-                "key": "forest", "name": "forest", "article_name": "a forest", "has_number": true, "robber_start_eligible": false, "resource": 1, "free_pick": false, "diamonds": false, "exchange": false,
+                "key": "forest", "name": "forest", "article_name": "a forest", "has_number": true, "robber_start_eligible": false, "resource": 1, "free_pick": false, "diamonds": false, "exchange": false, "corners": null,
                 "palette": { "center": "#17a047", "edge": "#08893c", "border": "#066a2d", "hi": "#69d252" },
                 "glyph": { "fill": "#3aa24a", "fill2": "#58bd5c", "stroke": "#176d2b" },
                 "reminder": null
@@ -628,7 +689,7 @@ mod tests {
         for s in TERRAIN_SPECS {
             // (the keys of a JSON object come out in alphabetical order)
             let keys: Vec<String> = serde_json::to_value(s).unwrap().as_object().unwrap().keys().cloned().collect();
-            let mut want = ["key", "name", "article_name", "has_number", "robber_start_eligible", "resource", "free_pick", "diamonds", "exchange", "palette", "glyph", "reminder"].map(String::from);
+            let mut want = ["key", "name", "article_name", "has_number", "robber_start_eligible", "resource", "corners", "free_pick", "diamonds", "exchange", "palette", "glyph", "reminder"].map(String::from);
             want.sort();
             assert_eq!(keys, want, "{}", s.name);
         }

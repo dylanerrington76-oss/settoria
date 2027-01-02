@@ -573,7 +573,8 @@ export function checkMap(layout: Layout, meta: Meta): Issue[] {
   for (const [t, n] of Object.entries(pools.terrain)) have[t] = (have[t] ?? 0) + (n ?? 0);
   const resources = ['forest', 'hills', 'mountains', 'fields', 'pasture'];
   const missing = resources.filter((t) => !have[t]);
-  for (const t of missing) issues.push({ level: 'warning', text: `There are no ${t} hexes, so that resource can only be had by trading with the bank.` });
+  // An amalgam of abundance makes all five, so with one on the map none of them is out of reach.
+  if (!have.amalgam_of_abundance) for (const t of missing) issues.push({ level: 'warning', text: `There are no ${t} hexes, so that resource can only be had by trading with the bank.` });
   if (!missing.length) {
     const scarce = resources.reduce((a, b) => (have[b] < have[a] ? b : a));
     const plenty = resources.reduce((a, b) => (have[b] > have[a] ? b : a));
@@ -668,7 +669,7 @@ export function parseMapJson(text: string, fallbackName = 'My map'): ParseResult
       number = h.number;
     }
     if (terrain !== null && !hasNumber(terrain) && number !== null) {
-      notes.push(`The ${terrainSpec(terrain).name.replace('_', ' ')} at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
+      notes.push(`The ${terrainSpec(terrain).name.replace(/_/g, ' ')} at (${h.q}, ${h.r}) had a number on it; the number was dropped.`);
       number = null;
     }
     let mist = false;

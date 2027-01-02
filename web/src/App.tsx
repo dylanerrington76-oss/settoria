@@ -60,7 +60,6 @@ import {
   RES_NAMES,
   SettingSpec,
   Settings,
-  SPEED_ROLL_SECS,
   standardSettings,
   TIMER_MODES,
   TimerMode,
@@ -342,20 +341,14 @@ export function Lobby({
     latest.current = { ...latest.current, ...patch };
     send({ type: 'set_settings', settings: latest.current });
   };
-  // The game mode is not one of the rules that "standard" and a map's suggestions are about: they leave it as it is.
-  const reset = () => {
-    latest.current = { ...standardSettings(specs), speed: latest.current.speed };
-    send({ type: 'set_settings', settings: latest.current });
-  };
+  const reset = () => change(standardSettings(specs));
   // What the server says about the chosen map: the players it is meant for, and the rules it suggests.
   const info = maps.find((m) => m.id === map);
   const suggested = info?.recommended_settings;
   const suggestion = suggested ? settingsDifferences(settings, suggested, specs) : [];
   // Suggested rules are only ever offered. Applying them is the host's choice, made the ordinary way.
   const applySuggested = () => {
-    if (!suggested) return;
-    latest.current = { ...suggested, speed: latest.current.speed };
-    send({ type: 'set_settings', settings: latest.current });
+    if (suggested) change(suggested);
   };
   const wrongCount = !!info && (players.length < info.players_min || players.length > info.players_max);
   const range = info ? playersText(info) : '';
@@ -514,31 +507,6 @@ export function Lobby({
                   <p className="muted note">The host can apply them.</p>
                 )}
               </div>
-            )}
-            {!host && <p className="muted note">Only the host can change this.</p>}
-          </fieldset>
-          <fieldset className="timer-modes" disabled={!host}>
-            <legend>Game mode</legend>
-            <div className="segments" role="radiogroup" aria-label="Game mode">
-              <label className={'segment' + (!settings.speed ? ' on' : '')}>
-                <input type="radio" name="game-mode" value="classic" checked={!settings.speed} onChange={() => change({ speed: false })} />
-                <span className="seg-name">Classic</span>
-                <span className="seg-secs">turns</span>
-              </label>
-              <label className={'segment' + (settings.speed ? ' on' : '')}>
-                <input type="radio" name="game-mode" value="speed" checked={settings.speed} onChange={() => change({ speed: true })} />
-                <span className="seg-name">Speed</span>
-                <span className="seg-secs">roll every {SPEED_ROLL_SECS}s</span>
-              </label>
-            </div>
-            {settings.speed && (
-              <p className="muted note">
-                No turns: the server rolls the dice every {SPEED_ROLL_SECS} seconds
-                {settings.variable_speed &&
-                  settings.speed_roll_cap_secs > SPEED_ROLL_SECS &&
-                  ` at first, then 1 second longer after every ${settings.speed_step_rolls} roll${settings.speed_step_rolls === 1 ? '' : 's'}, up to ${settings.speed_roll_cap_secs} seconds`}
-                , and everyone can build and trade at any time.
-              </p>
             )}
             {!host && <p className="muted note">Only the host can change this.</p>}
           </fieldset>

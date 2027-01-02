@@ -6,6 +6,7 @@ import { Glyph, PortLabel, shade } from './art';
 import { DiamondMineArt, GoldArt, MistArt, VolcanoArt, hexPoints } from './Board';
 import { DesertArt, DesertDefs } from './DesertArt';
 import { RanchArt } from './RanchArt';
+import { AmalgamArt, AmalgamDefs } from './AmalgamArt';
 import { EdHex, PortKind, S } from './mapModel';
 import { hasNumber, terrainSpec, terrainSpecs } from './terrainSpecs';
 
@@ -20,6 +21,7 @@ export function PieceDefs({ uid }: { uid: string }) {
   return (
     <defs>
       <DesertDefs uid={uid} scale={S} />
+      <AmalgamDefs uid={uid} />
       {terrainSpecs().map((t) => (
         <radialGradient key={t.key} id={`${uid}-g-${t.key}`} cx="50%" cy="46%" r="62%">
           <stop offset="0" stopColor={t.palette.center} />
@@ -51,6 +53,8 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
   const res = spec ? spec.resource : null;
   const art = spec ? spec.glyph : null;
   const hot = hex.number === 6 || hex.number === 8;
+  // As on the board, the amalgam's token sits in the middle.
+  const ty = t === 'amalgam_of_abundance' ? 0 : 0.31 * S;
   return (
     <g>
       <polygon points={hexPoints(0, 3, S)} fill="#000" opacity={0.22} />
@@ -59,7 +63,8 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
       <polygon points={hexPoints(0, 0, S * 0.885)} fill={t ? `url(#${uid}-g-${t})` : `url(#${uid}-stripes)`} />
       {t === 'desert' && <DesertArt cx={0} cy={0} uid={uid} scale={S} />}
       {t === 'ranch' && <RanchArt cx={0} cy={0} scale={S} />}
-      <polygon points={hexPoints(0, 0, S * 0.845)} fill="none" stroke={st ? st.hi : '#ffffff'} strokeWidth={1.6} opacity={st ? 0.75 : 0.35} />
+      {t === 'amalgam_of_abundance' && <AmalgamArt cx={0} cy={0} uid={uid} scale={S} />}
+      {t !== 'amalgam_of_abundance' && <polygon points={hexPoints(0, 0, S * 0.845)} fill="none" stroke={st ? st.hi : '#ffffff'} strokeWidth={1.6} opacity={st ? 0.75 : 0.35} />}
       {t && (t === 'pasture' || t === 'fields' || t === 'forest') &&
         [-1, 1].map((d) => (
           <path
@@ -90,8 +95,8 @@ export const HexShape = memo(function HexShape({ hex, uid }: { hex: Pick<EdHex, 
       {t === 'diamond_mine' && <DiamondMineArt cx={0} cy={0} scale={S} lift={false} />}
       {hex.number !== null && hasNumber(t) && (
         <g>
-          <rect x={-21} y={0.31 * S - 20} width="42" height="40" rx="6.5" fill="#eae9e5" stroke="#00000033" />
-          <text x={0} y={0.31 * S} dy="0.36em" textAnchor="middle" fontSize="29" fontWeight="800" fill={hot ? '#cc0000' : '#114613'}>
+          <rect x={-21} y={ty - 20} width="42" height="40" rx="6.5" fill="#eae9e5" stroke="#00000033" />
+          <text x={0} y={ty} dy="0.36em" textAnchor="middle" fontSize="29" fontWeight="800" fill={hot ? '#cc0000' : '#114613'}>
             {hex.number}
           </text>
         </g>

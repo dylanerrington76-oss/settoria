@@ -195,7 +195,7 @@ capabilities, and the rest of the program reads them rather than asking "is it t
   never given a token or counted when tokens are needed, can't have one written on it, and counts as producing nothing),
   `token_priority` (`BestAvailable` takes the best token before the rest are dealt), `spot_rule` (where a pooled hex may go)
   and `robber_start_eligible`.
-- *Gameplay* (`game/`, `bot.rs`): `yield_kind` (nothing, a fixed resource, a free pick of `count` cards, `Diamonds { count }`, or `Exchange { give, count }`), `triggers_on` (a
+- *Gameplay* (`game/`, `bot.rs`): `yield_kind` (nothing, a fixed resource, a resource for each corner (`Corners`, the Amalgam of Abundance; ask `card_at` or `resource_at` with the corner), a free pick of `count` cards, `Diamonds { count }`, or `Exchange { give, count }`), `triggers_on` (a
   roll, the last starting settlement, a road turning it over from mist), `post_roll_effect` (`LavaFlow`; a new effect is a
   variant of `PostRollEffect` and a match arm in `advance_volcano`), `robber_blocks_yield`, `robber_blocks_post_effect` and
   `bot_yield_half_cards` (what the bots think a roll of it is worth).

@@ -557,7 +557,8 @@ function CostsAndReminders({ settings, terrains, mist }: { settings: Settings; /
           <li>
             Mist: a hex with mist is face down, so you can't tell what it makes or what number it carries. No starting settlement or city may be next to
             one, and the robber can't go there. A road or bridge that reaches a corner of a hex with mist turns it over for everyone and
-            pays the builder 1 card of what it makes (a desert or a ranch pays nothing). Turning over a gold field or a volcano gives 1 free card of your
+            pays the builder 1 card of what it makes (a desert or a ranch pays nothing; an amalgam of abundance pays 1 card for each of its corners the
+            road touches). Turning over a gold field or a volcano gives 1 free card of your
             choice instead, and no lava flows.
           </li>
         )}
@@ -601,9 +602,9 @@ export function InfoDialog({ v, specs, onClose }: { v: GameView; specs: SettingS
       {v.settings.speed ? (
         <>
           <div className="cost-row">
-            <span>Game mode</span>
+            <span>Roll timer</span>
             <b>
-              Speed: the dice roll every {v.speed_roll_secs_now}s
+              The dice roll every {v.speed_roll_secs_now}s
               {v.settings.variable_speed &&
                 ` (+1s every ${v.settings.speed_step_rolls} roll${v.settings.speed_step_rolls === 1 ? '' : 's'}, up to ${v.settings.speed_roll_cap_secs}s)`}
             </b>
@@ -1183,8 +1184,14 @@ function describe(e: LogEvent, v: GameView): ReactNode {
             <>
               {' and took a '}
               <MiniCard res={e.card} />
+              {e.second !== undefined && (
+                <>
+                  {' and a '}
+                  <MiniCard res={e.second} />
+                </>
+              )}
             </>
-          ) : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).diamonds || terrainSpec(e.terrain).exchange ? '' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
+          ) : terrainSpec(e.terrain).corners ? ' and took nothing' : terrainSpec(e.terrain).free_pick ? ' and picks a free resource' : terrainSpec(e.terrain).diamonds || terrainSpec(e.terrain).exchange ? '' : terrainSpec(e.terrain).resource === null ? ': nothing there' : ': the bank had none left'}
         </>
       );
     case 'mist_picked':

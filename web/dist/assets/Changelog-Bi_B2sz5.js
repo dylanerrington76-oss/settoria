@@ -1,8 +1,10 @@
-import{j as e,l,r as h}from"./index-DlWLyOD0.js";const c=`### Changelog
+import{j as e,l,r as h}from"./index-tPetluXc.js";const c=`### Changelog
 
 All notable changes to this project will be documented in this file.
 
 ### [Unreleased]
+- new hex **Amalgam of Abundance**: six sections (desert, brick, lumber, wool, ore, grain), one to a corner. When its number is rolled, each settlement or city next to it collects the resource at its own corner (a city twice). The robber blocks the whole hex, and a road that turns it over from mist pays for each of its corners the road touches. It comes with custom maps made in the map editor
+- in the lobby, **Speed** is now an on/off switch in the game rules, under Speed mode, in place of the Classic / Speed game mode picker. Like any other rule, **Reset to standard** switches it off, **Randomize** can switch it on or off, and a settings file or a map's suggested rules can change it
 - smoother play on slower computers and phones: cards, player rows, buttons and the low-time countdown now take much less work to draw
 - **replays**: when a game ends, anyone who played in it can **Download replay** from the results screen, and watch it on the new **Replay** page (linked from the home page): play, pause, step through move by move or drag to any moment, with every player's cards, points and longest road. The file is small and opens in your browser; nothing is uploaded
 - new hex **Ranch**: when its number is rolled, each settlement next to it must return 1 sheep to the bank and takes 1 card of the owner's choice, a city twice. With no sheep nothing happens, and the robber stops it. Ranches come with custom maps made in the map editor

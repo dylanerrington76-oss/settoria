@@ -348,7 +348,7 @@ test('a group or a number the page has never heard of is still listed', () => {
 
 test('the groups come in the order of the rules panel, with the on/off rules among the numbers', () => {
   const titles = [...lobby().html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]);
-  assert.deepEqual(titles, ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Special Build Phase', 'Robber and trading']);
+  assert.deepEqual(titles, ['Winning', 'Points', 'Awards', 'Pieces and supply', 'Bridges', 'Development cards', 'Setup', 'Special Build Phase', 'Speed mode', 'Robber and trading']);
   const robber = text(lobby().html).split('Robber and trading')[1];
   const at = (label) => robber.indexOf(label);
   assert.ok(at('Card discard limit') < at('Variable discard limit') && at('Variable discard limit') < at('Friendly Robber') && at('Friendly Robber') < at('Bank trade ratio'));
@@ -639,13 +639,12 @@ test('the host is offered to upload and randomize the rules, a guest is not', ()
   }
 });
 
-test('a settings file sets what it names, the rest to standard, and leaves the game mode alone', () => {
+test('a settings file sets what it names and the rest to standard, Speed included', () => {
   const r = read({ points_to_win: 8, friendly_robber: false });
   assert.ok(r.ok);
-  const { speed: _, ...rest } = quickRules;
-  assert.deepEqual(r.patch, rest);
+  assert.deepEqual(r.patch, quickRules);
+  assert.equal(r.patch.speed, false);
   assert.equal(read({ speed: true }).patch.speed, true);
-  assert.equal(read({ speed: false }).patch.speed, false);
   assert.ok(read('\uFEFF{}').ok);
 });
 
@@ -662,13 +661,12 @@ test('the example settings file is accepted', () => {
   assert.ok(read(readFileSync(resolve(root, '../examples/settings/quick-game.json'), 'utf8')).ok);
 });
 
-test('random rules are in range, fit the table, can be won and keep the game mode', () => {
+test('random rules are in range, fit the table, can be won, with Speed both on and off', () => {
+  const modes = new Set();
   for (let i = 0; i < 5000; i++) {
     const players = 1 + (i % 15);
-    const speed = i % 2 === 0;
-    const patch = randomSettings(SETTING_SPECS, players, speed);
-    assert.ok(!('speed' in patch));
-    const s = { ...patch, speed };
+    const s = randomSettings(SETTING_SPECS, players);
+    modes.add(s.speed);
     for (const sp of SETTING_SPECS) assert.ok(s[sp.key] >= sp.min && s[sp.key] <= sp.max, `${sp.key} ${s[sp.key]}`);
     assert.ok(s.starting_settlements <= s.max_settlements && s.starting_cities <= s.max_cities);
     assert.ok((s.starting_settlements + s.starting_cities) * Math.max(players, 2) <= 75);
@@ -676,16 +674,27 @@ test('random rules are in range, fit the table, can be won and keep the game mod
     assert.ok(s.points_to_win <= mostPoints(s));
     assert.ok(s.points_to_win > s.starting_settlements * s.settlement_points + s.starting_cities * s.city_points);
   }
+  assert.equal(modes.size, 2);
 });
 
 test('random rules reach both ends of every range', () => {
   for (const random of [() => 0, () => 0.999999]) {
-    const patch = randomSettings(SETTING_SPECS, 4, false, random);
-    assert.equal(Object.keys(patch).length, Object.keys(STANDARD).length - 1);
+    const patch = randomSettings(SETTING_SPECS, 4, random);
+    assert.equal(Object.keys(patch).length, Object.keys(STANDARD).length);
   }
   const seen = new Set();
-  for (let i = 0; i < 20000; i++) seen.add(randomSettings(SETTING_SPECS, 4, false).bank_ratio);
+  for (let i = 0; i < 20000; i++) seen.add(randomSettings(SETTING_SPECS, 4).bank_ratio);
   assert.equal(seen.size, 8);
+});
+
+test('Speed is a switch among the game rules, not a game mode of its own', () => {
+  const off = lobby().html;
+  assert.ok(!off.includes('Game mode'));
+  assert.ok(off.includes('name="setting-speed"'));
+  assert.ok(off.includes('Turn timer'));
+  const on = lobby({ settings: { ...STANDARD, speed: true } }).html;
+  assert.ok(!on.includes('Turn timer'), 'a game with no turns has no turn timer to set');
+  assert.ok(text(on).includes('1 rule changed from standard'));
 });
 
 // ---------------------------------------------------------------- ranch

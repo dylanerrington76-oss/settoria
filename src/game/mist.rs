@@ -4,7 +4,8 @@
 //! until a road or bridge is built with one of its ends on a corner of the hex; then the hex is turned over for
 //! everybody and its builder gets a card for it: 1 of the hex's resource, or, for a gold field or a volcano (which
 //! make no resource of their own), a free card of their choice, or, for a diamond mine, a diamond. A desert gives
-//! nothing. If the bank has none of the resource, nothing is given.
+//! nothing. An amalgam of abundance gives 1 card for each of its corners the road ends on. If the bank has none of a resource,
+//! that card is not given.
 //!
 //! The pick of a gold field or volcano uses the volcano's own phase and queue (see `Game::start_picks`), for the
 //! reason `PickReason::Mist`: no lava flows, nothing counts as dice income, and the game goes back to what the
@@ -68,17 +69,25 @@ impl Game {
             self.mist[h] = false;
             let terrain = self.board.hexes[h].terrain;
             let spec = terrain.spec();
-            let mut card = None;
-            if let Some(r) = spec.fixed_on(Trigger::MistReveal) {
+            // A hex that pays by the corner owes a card for each of its corners the road ends on (two, for a road along
+            // one of its sides); any other resource hex owes 1 card however many of its corners are touched.
+            let corners = self.board.hexes[h].vertices;
+            let owed: Vec<_> = match terrain.corners() {
+                Some(_) => ends.iter().filter_map(|&v| corners.iter().position(|&x| x == v)).filter_map(|c| spec.card_at(Trigger::MistReveal, c)).collect(),
+                None => spec.fixed_on(Trigger::MistReveal).into_iter().collect(),
+            };
+            let mut paid = vec![];
+            for r in owed {
                 if self.bank[r] > 0 {
                     self.bank[r] -= 1;
                     self.players[p].hand[r] += 1;
-                    card = Some(r);
+                    paid.push(r);
                 }
-            } else if spec.pick_on(Trigger::MistReveal).is_some() {
+            }
+            if spec.pick_on(Trigger::MistReveal).is_some() {
                 picks.push(h);
             }
-            self.log(LogEvent::MistLifted { player: p, hex: h, terrain, card });
+            self.log(LogEvent::MistLifted { player: p, hex: h, terrain, card: paid.first().copied(), second: paid.get(1).copied() });
             if let Some(each) = spec.diamonds_on(Trigger::MistReveal) {
                 // A diamond mine turned over pays its diamond to whoever's road did it (there is no bank to run short).
                 self.award_diamonds(p, u32::from(each));
