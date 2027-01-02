@@ -190,9 +190,25 @@ fn hex_value_with(g: &Game, hex: usize, pip: i32) -> i32 {
     pips(h.number) * pip * h.terrain.spec().bot_yield_half_cards / 2
 }
 
+/// Whether a building on corner `v` gets nothing from `hex` because the hex pays by the corner and that one pays nothing.
+/// (A hex under mist says nothing of the kind: a bot doesn't know what it is.)
+fn idle_corner(g: &Game, hex: usize, v: usize) -> bool {
+    let h = &g.board.hexes[hex];
+    !g.hex_hidden(hex) && h.terrain.corners().is_some() && h.resource_at(v).is_none()
+}
+
+/// `hex_value_with` for a building on corner `v`.
+fn hex_value_at(g: &Game, hex: usize, v: usize, pip: i32) -> i32 {
+    if idle_corner(g, hex, v) {
+        0
+    } else {
+        hex_value_with(g, hex, pip)
+    }
+}
+
 /// Production at a corner, in score units: what a settlement there yields, and what a city there yields extra.
 fn spot_production_with(g: &Game, v: usize, pip: i32) -> i32 {
-    g.board.vertices[v].hexes.iter().map(|h| hex_value_with(g, h, pip)).sum()
+    g.board.vertices[v].hexes.iter().map(|h| hex_value_at(g, h, v, pip)).sum()
 }
 
 #[cfg(test)]
@@ -277,7 +293,7 @@ impl<'a> Mind<'a> {
         for (v, b) in g.buildings.iter().enumerate() {
             if matches!(b, Some(b) if b.owner == me) {
                 for h in &g.board.vertices[v].hexes {
-                    if let Some(r) = g.board.hexes[h].terrain.resource() {
+                    if let Some(r) = g.board.hexes[h].resource_at(v) {
                         produced[r] = true;
                     }
                 }
@@ -306,7 +322,7 @@ impl<'a> Mind<'a> {
         let mut score = spot_production_with(g, v, self.w.pip);
         let mut here = ByResource::splat(false);
         for h in g.board.vertices[v].hexes.iter().filter(|&h| !g.hex_hidden(h)) {
-            if let Some(r) = g.board.hexes[h].terrain.resource() {
+            if let Some(r) = g.board.hexes[h].resource_at(v) {
                 if !self.produced[r] && !here[r] {
                     score += self.w.new_resource_bonus;
                 }
@@ -468,7 +484,6 @@ impl<'a> Mind<'a> {
     /// a city, weighted toward whoever is closest to winning), less a lot for each building of the bot's own.
     fn robber_value(&self, hex: usize) -> i32 {
         let g = self.g;
-        let value = hex_value_with(g, hex, self.w.pip);
         let mut score = 0;
         for &v in &g.board.hexes[hex].vertices {
             let Some(b) = g.buildings[v] else { continue };
@@ -476,6 +491,10 @@ impl<'a> Mind<'a> {
                 continue; // the robber does nothing to a walled city
             }
             let size = if b.city { 2 } else { 1 };
+            let value = hex_value_at(g, hex, v, self.w.pip);
+            if value == 0 && idle_corner(g, hex, v) {
+                continue; // nothing to block on this corner
+            }
             if b.owner == self.me {
                 score -= OWN_HEX_PENALTY + value * size;
             } else {
@@ -488,14 +507,13 @@ impl<'a> Mind<'a> {
     /// Production of the bot's own that the robber is sitting on.
     fn blocked(&self) -> i32 {
         let g = self.g;
-        let value = hex_value_with(g, g.robber, self.w.pip);
         g.board.hexes[g.robber]
             .vertices
             .iter()
             .filter(|&&v| !g.has_wall(v))
-            .filter_map(|&v| g.buildings[v])
-            .filter(|b| b.owner == self.me)
-            .map(|b| value * if b.city { 2 } else { 1 })
+            .filter_map(|&v| g.buildings[v].map(|b| (v, b)))
+            .filter(|(_, b)| b.owner == self.me)
+            .map(|(v, b)| hex_value_at(g, g.robber, v, self.w.pip) * if b.city { 2 } else { 1 })
             .sum()
     }
 
@@ -570,7 +588,7 @@ impl<'a> Mind<'a> {
             // A ranch swaps only what there is to give: the bot counts its own sheep (nobody else's hand is its to see).
             let mut spare = spec.exchange_on(Trigger::Roll).map(|(give, _)| i32::from(g.players[self.me].hand[give]));
             for &v in &hex.vertices {
-                if g.robber_stops(hi, v) {
+                if g.robber_stops(hi, v) || idle_corner(g, hi, v) {
                     continue;
                 }
                 if let Some(b) = g.buildings[v] {
@@ -1630,6 +1648,13 @@ mod tests {
             start(3, "standard", Settings::default(), |def| {
                 def.terrain_pool.insert(Terrain::Fields, 2);
                 def.terrain_pool.insert(Terrain::Ranch, 2);
+            })
+        });
+        check_games("amalgam/3", || {
+            start(3, "standard", Settings::default(), |def| {
+                def.terrain_pool.insert(Terrain::Fields, 2);
+                def.terrain_pool.insert(Terrain::AmalgamOfAbundance, 2);
+                def.hexes.iter_mut().step_by(3).for_each(|h| h.mist = true);
             })
         });
         check_games("earth/4 bridges", || start(4, "earth", Settings { bridges: true, ..Settings::default() }, |_| {}));

@@ -8,6 +8,7 @@ import type { MapZoomApi, ZoomEdge } from './mapZoom';
 import { seenBoard } from './mist';
 import { terrainSpec, terrainSpecs } from './terrainSpecs';
 import { RanchArt } from './RanchArt';
+import { AmalgamArt, AmalgamDefs } from './AmalgamArt';
 import { GameView, HexTerrain, TerrainSpec, Vertex, diceWays } from './types';
 
 // What a terrain looks like (its colors, and the resource symbol on it) is read from the table of terrains
@@ -561,6 +562,7 @@ const StaticDefs = memo(function StaticDefs({ specs }: { specs: readonly Terrain
         <stop offset="1" stopColor={MIST_STYLE.edge} />
       </radialGradient>
       <DesertDefs uid="bd" scale={S} />
+      <AmalgamDefs uid="bd" />
       {/* black copies of the resource symbols: drawn translucent and a little lower, they are the symbols' shadows */}
       {[0, 1, 2, 3, 4].map((r) => (
         <g key={r} id={`gs-${r}`}>
@@ -658,14 +660,16 @@ const HexTile = memo(function HexTile({ x, y, terrain, number, spec, showPips }:
   const art = spec?.glyph ?? null;
   const hot = number === 6 || number === 8;
   const pips = number ? diceWays(number) : 0;
-  const ty = cy + 0.31 * S;
+  // The amalgam's token goes in the middle: lower down it would cover the bottom corner's field.
+  const ty = terrain === 'amalgam_of_abundance' ? cy : cy + 0.31 * S;
   return (
     <g>
       <polygon points={hexPoints(cx, cy, S * 0.935)} fill={st.border} />
       <polygon points={hexPoints(cx, cy, S * 0.885)} fill={`url(#g-${terrain})`} />
       {terrain === 'desert' && <DesertArt cx={cx} cy={cy} uid="bd" scale={S} />}
       {terrain === 'ranch' && <RanchArt cx={cx} cy={cy} />}
-      <polygon points={hexPoints(cx, cy, S * 0.845)} fill="none" stroke={st.hi} strokeWidth={1.6} opacity={0.75} />
+      {terrain === 'amalgam_of_abundance' && <AmalgamArt cx={cx} cy={cy} uid="bd" />}
+      {terrain !== 'amalgam_of_abundance' && <polygon points={hexPoints(cx, cy, S * 0.845)} fill="none" stroke={st.hi} strokeWidth={1.6} opacity={0.75} />}
 
       {/* decorations */}
       {(terrain === 'pasture' || terrain === 'fields' || terrain === 'forest') &&

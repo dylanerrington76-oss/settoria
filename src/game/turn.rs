@@ -146,16 +146,14 @@ impl Game {
         }
         for (hi, hex) in self.board.hexes.iter().enumerate() {
             let spec = hex.terrain.spec();
-            if spec.fixed_on(Trigger::Roll).is_none() && spec.pick_on(Trigger::Roll).is_none() {
-                continue;
-            }
             let Some(number) = hex.number else { continue };
             let ways = dice_ways(number);
             if ways <= 0 {
                 continue;
             }
-            for &v in &hex.vertices {
-                if self.robber_stops(hi, v) {
+            for (corner, &v) in hex.vertices.iter().enumerate() {
+                let pays = spec.card_at(Trigger::Roll, corner).is_some() || spec.pick_on(Trigger::Roll).is_some();
+                if !pays || self.robber_stops(hi, v) {
                     continue;
                 }
                 if let Some(b) = self.buildings[v] {
@@ -203,8 +201,8 @@ impl Game {
                 }
                 continue;
             }
-            let Some(r) = spec.fixed_on(Trigger::Roll) else { continue };
-            for &v in &hex.vertices {
+            for (corner, &v) in hex.vertices.iter().enumerate() {
+                let Some(r) = spec.card_at(Trigger::Roll, corner) else { continue };
                 if let Some(b) = self.buildings[v] {
                     let cards: u32 = if b.city { 2 } else { 1 };
                     if self.robber_stops(hi, v) {

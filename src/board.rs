@@ -41,6 +41,13 @@ pub struct Hex {
     pub vertices: [usize; 6],
 }
 
+impl Hex {
+    /// The resource a building on corner `v` collects from this hex; `None` if `v` is not one of its corners or gets nothing.
+    pub fn resource_at(&self, v: usize) -> Option<Resource> {
+        self.vertices.iter().position(|&x| x == v).and_then(|c| self.terrain.resource_at(c))
+    }
+}
+
 /// Fixed-capacity inline list of board indices (`u16`), avoiding per-vertex heap allocations.
 /// `MAX_HEXES = 500` keeps all hex, vertex, and edge indices well within `u16`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

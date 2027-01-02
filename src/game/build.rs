@@ -169,7 +169,8 @@ impl Game {
             let hexes = self.board.vertices[v].hexes;
             for h in hexes {
                 let spec = self.board.hexes[h].terrain.spec();
-                if let Some(r) = spec.fixed_on(Trigger::LastSetupSettlement) {
+                let card = self.board.hexes[h].vertices.iter().position(|&x| x == v).and_then(|c| spec.card_at(Trigger::LastSetupSettlement, c));
+                if let Some(r) = card {
                     let take = amount.min(self.bank[r]);
                     if take > 0 {
                         self.bank[r] -= take;

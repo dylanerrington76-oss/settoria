@@ -324,7 +324,7 @@ export interface TimerView {
   sent?: number;
 }
 
-export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold' | 'diamond_mine' | 'ranch';
+export type Terrain = 'hills' | 'forest' | 'mountains' | 'fields' | 'pasture' | 'desert' | 'volcano' | 'gold' | 'diamond_mine' | 'ranch' | 'amalgam_of_abundance';
 /** What the board says a hex is: a terrain, or `'mist'` for a hex that is face down (see mist.ts). */
 export type HexTerrain = Terrain | 'mist';
 
@@ -361,6 +361,8 @@ export interface TerrainSpec {
   robber_start_eligible: boolean;
   /** The resource it makes (an index into the five resources), or null for a hex that makes none. */
   resource: number | null;
+  /** For a hex that pays by the corner (the amalgam): each corner's resource, clockwise from the upper right, null where a corner gets nothing. Null for every other hex. */
+  corners: (number | null)[] | null;
   /** It gives its buildings a free card of their choice instead (volcano, gold). */
   free_pick: boolean;
   /** It pays its buildings diamonds, not cards (diamond mine): 1 for a settlement, 2 for a city. */
@@ -593,7 +595,7 @@ export type LogEvent =
   | { type: 'ranch_picked'; player: number; resource: number }
   | { type: 'ranch_blocked'; hex: number }
   /** A road or bridge turned a hex over; `card` is the resource it paid the builder (null: a desert, an empty bank, or a free pick to come). */
-  | { type: 'mist_lifted'; player: number; hex: number; terrain: Terrain; card: number | null }
+  | { type: 'mist_lifted'; player: number; hex: number; terrain: Terrain; card: number | null; second?: number }
   | { type: 'mist_picked'; player: number; resource: number }
   | { type: 'volcano_bank_empty' }
   | { type: 'lava_flow'; hex: number; die: number; effect: LavaEffect; owner: number | null }

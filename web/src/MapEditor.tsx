@@ -194,6 +194,7 @@ const TILES: { piece: Piece; label: string}[] = [
   { piece: 'gold', label: 'Gold'},
   { piece: 'diamond_mine', label: 'Diamond' },
   { piece: 'ranch', label: 'Ranch' },
+  { piece: 'amalgam_of_abundance', label: 'Amalgam' },
 ];
 
 const pieceName = (p: Piece) => (p === 'wild' ? 'Striped' : (TILES.find((t) => t.piece === p)?.label ?? p));

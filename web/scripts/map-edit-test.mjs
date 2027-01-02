@@ -373,7 +373,7 @@ const withOasis = (body) => {
 
 test('which hexes carry a number is the table\'s say: only the desert is without one until the table says otherwise', () => {
   assert.deepEqual(T.terrainSpecs().filter((s) => !s.has_number).map((s) => s.key), ['desert']);
-  assert.deepEqual(M.terrainKeys(), ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold', 'diamond_mine']);
+  assert.deepEqual(M.terrainKeys(), ['hills', 'forest', 'mountains', 'fields', 'pasture', 'desert', 'volcano', 'gold', 'diamond_mine', 'ranch', 'amalgam_of_abundance']);
   assert.equal(T.hasNumber(null), true, 'a hex whose terrain is open is not one that is known to have none');
 });
 

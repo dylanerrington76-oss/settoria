@@ -63,7 +63,7 @@ type NumRow = NumLook & Omit<SettingSpec, 'key'> & { kind: 'num'; key: NumKey; h
 /** An on/off rule. Switches are not in the server's table: each has a default in `SWITCH_DEFAULTS`, and needs no range. */
 interface ToggleRow {
   kind: 'toggle';
-  key: Exclude<SwitchKey, 'speed'>;
+  key: SwitchKey;
   label: string;
   hint?: string;
   /** The heading it is listed under. */
@@ -113,6 +113,13 @@ const TOGGLES: ToggleRow[] = [
     label: `Special Build Phase (${SPECIAL_BUILD_MIN_PLAYERS}+ players)`,
     hint: `Only with ${SPECIAL_BUILD_MIN_PLAYERS} or more players. After each turn, every other player in turn order gets a timed mini-turn to build or buy a development card with the cards in their hand: 15 seconds on Very Fast, 20 on Fast, 30 on Normal, 45 on Slow. No trading and no development cards played. Reaching the points to win counts only on your own regular turn.`,
     when: (s) => !s.speed,
+  },
+  {
+    kind: 'toggle',
+    key: 'speed',
+    group: 'Speed mode',
+    label: 'Speed',
+    hint: `No turns and no turn timer: the server rolls the dice every ${SPEED_ROLL_SECS} seconds, and everyone can build and trade at any time.`,
   },
   {
     kind: 'toggle',
@@ -489,10 +496,10 @@ export function GameSettingsPanel({
             <button
               type="button"
               className="small"
-              title="Draw every rule at random (the game mode, turn timer and map stay as they are)"
+              title="Draw every rule at random (the turn timer and map stay as they are)"
               onClick={() => {
                 setReport(null);
-                onChange(randomSettings(specs, players, settings.speed));
+                onChange(randomSettings(specs, players));
               }}
             >
               Randomize

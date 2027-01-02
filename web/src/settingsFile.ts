@@ -9,13 +9,13 @@ import { HARBOURMASTER_POINTS, MAX_SETUP_SETTLEMENTS_TOTAL, MIN_PLAYERS, WALL_PO
 export const MAX_SETTINGS_BYTES = 16 * 1024;
 
 export type SettingsFileResult =
-  /** `patch` is what to change: every rule, except the game mode when the file doesn't name it. */
+  /** `patch` is what to change: every rule. */
   { ok: true; patch: Partial<Settings> } | { ok: false; issues: string[] };
 
 /**
  * Reads the text of a settings file. A rule the file leaves out is set to its standard value, so one file always gives
- * the same rules; the game mode (`speed`) is the exception and stays as it is. Every problem found is listed. The rules
- * that relate one setting to another are not checked here: the server does that (`Settings::validate`).
+ * the same rules. Every problem found is listed. The rules that relate one setting to another are not checked here: the
+ * server does that (`Settings::validate`).
  */
 export function parseSettingsFile(text: string, specs: readonly SettingSpec[]): SettingsFileResult {
   const fail = (...issues: string[]): SettingsFileResult => ({ ok: false, issues });
@@ -31,7 +31,6 @@ export function parseSettingsFile(text: string, specs: readonly SettingSpec[]): 
   const standard = standardSettings(specs);
   const patch: Record<string, number | boolean> = { ...standard };
   const issues: string[] = [];
-  let namesSpeed = false;
   for (const [key, value] of Object.entries(json)) {
     if (!Object.prototype.hasOwnProperty.call(standard, key)) {
       issues.push(`“${key}” is not a setting.`);
@@ -43,13 +42,11 @@ export function parseSettingsFile(text: string, specs: readonly SettingSpec[]): 
       else issues.push(`${spec.label} (“${key}”) must be a whole number from ${spec.min} to ${spec.max}.`);
     } else if (typeof value === 'boolean') {
       patch[key] = value;
-      if (key === 'speed') namesSpeed = true;
     } else {
       issues.push(`“${key}” must be true or false.`);
     }
   }
   if (issues.length > 0) return fail(...issues);
-  if (!namesSpeed) delete patch.speed;
   return { ok: true, patch: patch as Partial<Settings> };
 }
 
@@ -73,11 +70,11 @@ export function mostPoints(s: Settings): number {
 }
 
 /**
- * Random game rules over the whole allowed range of every setting. The game mode is left out, as it is for "standard".
+ * Random game rules over the whole allowed range of every setting.
  * What comes back is always accepted by the server, lets `players` people start, needs more points than they have after
  * setup, and no more than they could ever get.
  */
-export function randomSettings(specs: readonly SettingSpec[], players: number, speed: boolean, random: () => number = Math.random): Partial<Settings> {
+export function randomSettings(specs: readonly SettingSpec[], players: number, random: () => number = Math.random): Partial<Settings> {
   const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
   const spec = (key: NumKey): SettingSpec => specs.find((sp) => sp.key === key)!;
   const seated = Math.max(players, MIN_PLAYERS);
@@ -89,7 +86,6 @@ export function randomSettings(specs: readonly SettingSpec[], players: number, s
     for (const sp of specs) s[sp.key] = int(sp.min, sp.max);
     for (const key of Object.keys(s)) if (typeof s[key] === 'boolean') s[key] = random() < 0.5;
     const r = s as unknown as Settings;
-    r.speed = speed;
 
     // The rules that tie two settings together (`Settings::validate` and `check_players` in src/game/settings.rs).
     const settlements = spec('starting_settlements');
@@ -105,11 +101,8 @@ export function randomSettings(specs: readonly SettingSpec[], players: number, s
     if (lowest > highest) continue;
     r.points_to_win = int(lowest, highest);
 
-    const patch: Partial<Settings> = r;
-    delete patch.speed;
-    return patch;
+    return r;
   }
   // Only reachable with a `random` that isn't one.
-  const { speed: _, ...standard } = standardSettings(specs);
-  return standard;
+  return standardSettings(specs);
 }

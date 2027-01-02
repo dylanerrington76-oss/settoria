@@ -88,6 +88,7 @@ whoever has the most public points among the others.
 ## Special hexes and bridges
 
 - A **ranch's** roll counts as 1 half-card (a swap adds no card). When weighing a roll, a bot counts its own ranch swaps only as far as its sheep go.
+- An **Amalgam of Abundance** is valued by the corner: 1 card for a settlement, of that corner's resource, and nothing on the desert corner, for placing and for the robber alike.
 - A **diamond mine's** roll counts as 4 half-cards (`bot_yield_half_cards`); its diamonds are spent on development cards. A **volcano's** production counts for **half**, because its lava can wreck the building, and a **gold** field counts in
   full, because gold gives the same free pick with no lava. Both are valued by their number's pips. See
   [Rules](Rules.md#special-hexes-volcano-and-gold).

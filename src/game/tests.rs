@@ -1,6 +1,7 @@
 //! The unit tests of the rules, in groups. `support.rs` holds what several groups share.
 
 mod alchemist;
+mod amalgam;
 mod bridges;
 mod diamonds;
 mod export;
